@@ -113,16 +113,15 @@ Word errors: ${errorList || 'none'}
 Acoustic phoneme edits (position, expected, heard): ${JSON.stringify(body.phoneComparison?.edits?.slice(0, 12) ?? [])}`;
     let feedback: FeedbackResponse;
     try {
-      const { model, thinkingConfig } = await resolveModelFromRequest(
+      const { model } = await resolveModelFromRequest(
         req,
         body,
         'pronunciation-feedback',
       );
+      // Skip slow reasoning/thinking tokens for a 1-sentence pronunciation tip.
       const result = await callLLM(
         { model, system: systemPrompt, prompt: userPrompt },
         'pronunciation-feedback',
-        undefined,
-        thinkingConfig,
       );
       const text = result.text.trim();
       const jsonMatch = text.match(/\{[\s\S]*\}/);

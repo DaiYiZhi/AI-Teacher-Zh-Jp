@@ -95,6 +95,7 @@ export function PronunciationView({ content, sceneId, stageId, title }: Pronunci
   const [canStop, setCanStop] = useState(false);
   const stopRecording = useRef<(() => void) | null>(null);
   const pending = useRef<AbortController | null>(null);
+  const feedbackPending = useRef<AbortController | null>(null);
   const stopExample = useRef<(() => void) | null>(null);
 
   useEffect(() => {
@@ -132,6 +133,7 @@ export function PronunciationView({ content, sceneId, stageId, title }: Pronunci
     return () => {
       mountedRef.current = false;
       pending.current?.abort();
+      feedbackPending.current?.abort();
       stopExample.current?.();
     };
   }, [stageId, sceneId, bindScene]);
@@ -140,6 +142,9 @@ export function PronunciationView({ content, sceneId, stageId, title }: Pronunci
   const clampedIndex = targetCount > 0 ? Math.min(activeIndex, targetCount - 1) : 0;
   const activeTarget = content.targets[clampedIndex];
   useEffect(() => {
+    feedbackPending.current?.abort();
+    feedbackPending.current = null;
+    setFeedbackLoading(false);
     setResult(null);
     setFeedback(null);
     setError(null);
@@ -199,6 +204,9 @@ export function PronunciationView({ content, sceneId, stageId, title }: Pronunci
     )
       return;
     stopExample.current?.();
+    feedbackPending.current?.abort();
+    feedbackPending.current = null;
+    setFeedbackLoading(false);
     const controller = new AbortController();
     pending.current = controller;
     setAssessing(true);
@@ -235,22 +243,34 @@ export function PronunciationView({ content, sceneId, stageId, title }: Pronunci
       // the TA console's backend summary.
       void syncClassAttemptsToServer(stageId, nextAttempts);
 
-      // AI teacher decides whether to repeat and how to improve.
+      // Fetch AI teacher advice asynchronously so buttons unlock immediately after local scoring.
+      const fbController = new AbortController();
+      feedbackPending.current = fbController;
       setFeedbackLoading(true);
-      try {
-        const advice = await requestPronunciationFeedback({
-          referenceText: activeTarget.text,
-          language: content.language,
-          passThreshold,
-          result: assessment,
-          adviceLanguage: provider === 'local' ? 'zh-CN' : locale,
+      void requestPronunciationFeedback({
+        referenceText: activeTarget.text,
+        language: content.language,
+        passThreshold,
+        result: assessment,
+        adviceLanguage: provider === 'local' ? 'zh-CN' : locale,
+        signal: fbController.signal,
+      })
+        .then((advice) => {
+          if (mountedRef.current && !fbController.signal.aborted) {
+            setFeedback(advice);
+          }
+        })
+        .catch((err) => {
+          if (!fbController.signal.aborted) {
+            log.warn('Pronunciation feedback unavailable:', err);
+          }
+        })
+        .finally(() => {
+          if (feedbackPending.current === fbController) {
+            feedbackPending.current = null;
+            if (mountedRef.current) setFeedbackLoading(false);
+          }
         });
-        if (mountedRef.current && !controller.signal.aborted) setFeedback(advice);
-      } catch (err) {
-        log.warn('Pronunciation feedback unavailable:', err);
-      } finally {
-        if (mountedRef.current) setFeedbackLoading(false);
-      }
     } catch (err) {
       if (!mountedRef.current || controller.signal.aborted) return;
       const message = err instanceof Error ? err.message : String(err);

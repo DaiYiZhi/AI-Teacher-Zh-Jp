@@ -303,6 +303,7 @@ function Room({
 
   const audio = useRef<AbortController | null>(null);
   const task = useRef<AbortController | null>(null);
+  const feedbackTasks = useRef<Map<string, AbortController>>(new Map());
   const finish = useRef<(() => void) | null>(null);
   const readNext = useRef(false);
   const threadScroller = useRef<HTMLDivElement>(null);
@@ -355,6 +356,8 @@ function Room({
     () => () => {
       audio.current?.abort();
       task.current?.abort();
+      feedbackTasks.current.forEach((c) => c.abort());
+      feedbackTasks.current.clear();
     },
     [],
   );
@@ -540,41 +543,55 @@ function Room({
 
       const key = `${step}/${index}`;
       const passedLine = result.scores.pronScore >= passThreshold;
+      let attemptNumber = 1;
       await updateLesson(record.id, (v) => {
         const prevAttempts = v.scores[key]?.attempts ?? 0;
+        attemptNumber = prevAttempts + 1;
         v.scores[key] = {
           value: result.scores.pronScore,
           completeness: result.scores.completenessScore,
           recognizedText: result.recognizedText,
           hint,
           edits: edits.slice(0, 6),
-          attempts: prevAttempts + 1,
+          attempts: attemptNumber,
         };
         if (passedLine) {
           v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
         }
       });
 
-      try {
-        const teacher = await requestPronunciationFeedback({
-          referenceText: line.ja,
-          language: 'ja-JP',
-          passThreshold,
-          adviceLanguage: 'zh-CN',
-          result,
-          signal,
-        });
-        signal.throwIfAborted();
-        if (teacher.advice) {
-          await updateLesson(record.id, (v) => {
-            if (v.scores[key]) {
-              v.scores[key] = { ...v.scores[key], hint: teacher.advice };
+      // Release the busy lock immediately once local acoustic scoring is saved;
+      // refine the coaching tip asynchronously in the background without blocking UI actions.
+      feedbackTasks.current.get(key)?.abort();
+      const fbCtl = new AbortController();
+      feedbackTasks.current.set(key, fbCtl);
+      const recordId = record.id;
+      const expectedAttempt = attemptNumber;
+      void requestPronunciationFeedback({
+        referenceText: line.ja,
+        language: 'ja-JP',
+        passThreshold,
+        adviceLanguage: 'zh-CN',
+        result,
+        signal: fbCtl.signal,
+      })
+        .then(async (teacher) => {
+          if (fbCtl.signal.aborted || !teacher.advice) return;
+          await updateLesson(recordId, (v) => {
+            const cur = v.scores[key];
+            if (cur && (cur.attempts ?? 1) === expectedAttempt) {
+              v.scores[key] = { ...cur, hint: teacher.advice };
             }
           });
-        }
-      } catch {
-        /* Local acoustic phoneme feedback stays visible offline. */
-      }
+        })
+        .catch(() => {
+          /* Local acoustic phoneme feedback stays visible offline or on timeout. */
+        })
+        .finally(() => {
+          if (feedbackTasks.current.get(key) === fbCtl) {
+            feedbackTasks.current.delete(key);
+          }
+        });
     });
   }
 

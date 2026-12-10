@@ -37,10 +37,14 @@ export function teacherModelHeaders() {
 export async function requestPronunciationFeedback(
   input: PronunciationFeedbackInput,
 ): Promise<PronunciationFeedback> {
+  const timeoutSignal = AbortSignal.timeout(10_000);
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, timeoutSignal])
+    : timeoutSignal;
   const response = await fetch('/api/pronunciation/feedback', {
     method: 'POST',
     headers: teacherModelHeaders(),
-    signal: input.signal,
+    signal,
     body: JSON.stringify({
       referenceText: input.referenceText,
       language: input.language,
