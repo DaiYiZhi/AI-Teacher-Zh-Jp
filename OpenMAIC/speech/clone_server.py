@@ -1,4 +1,4 @@
-"""Local RTX GPU zero-shot cross-lingual (ZH + JA) voice cloning server using Qwen3-TTS-0.6B-Base."""
+"""Local RTX GPU speech accelerator: Kokoro-82M FP16 (CUDA ~250ms) + Qwen3-TTS-0.6B zero-shot cloning."""
 import io
 import json
 import os
@@ -16,6 +16,7 @@ PORT = int(os.getenv("VOICE_CLONE_PORT", "18766"))
 HERE = Path(__file__).resolve().parent
 WORKSPACE_ROOT = HERE.parents[1]
 VOICE_REF_DIR = Path(os.getenv("VOICE_REF_DIR", str(WORKSPACE_ROOT / "data" / "voice_ref")))
+KOKORO_DIR = Path(os.getenv("KOKORO_MODEL_DIR", str(WORKSPACE_ROOT / "data" / "kokoro")))
 MODEL_DIR = Path(
     os.getenv(
         "QWEN3_TTS_MODEL_DIR",
@@ -24,6 +25,42 @@ MODEL_DIR = Path(
 )
 AUDIO_EXTS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
 _GPU_LOCK = threading.Lock()
+_KOKORO_GPU_LOCK = threading.Lock()
+_CUDA_DLLS_LOADED = False
+_ZH_PUNCT_FOR_KOKORO = str.maketrans({
+    "，": ", ",
+    "。": ". ",
+    "！": "! ",
+    "？": "? ",
+    "、": ", ",
+    "；": "; ",
+    "：": ": ",
+    "（": " ",
+    "）": " ",
+    "「": " ",
+    "」": " ",
+    "『": " ",
+    "』": " ",
+    "【": " ",
+    "】": " ",
+})
+
+
+def _preload_cuda_dlls():
+    """Expose PyTorch's bundled CUDA 12 + cuDNN 9 DLLs so onnxruntime-gpu uses CUDAExecutionProvider cleanly."""
+    global _CUDA_DLLS_LOADED
+    if _CUDA_DLLS_LOADED:
+        return
+    try:
+        import torch
+        torch_lib = Path(torch.__file__).resolve().parent / "lib"
+        if torch_lib.is_dir():
+            if hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(str(torch_lib))
+            os.environ["PATH"] = str(torch_lib) + os.pathsep + os.environ.get("PATH", "")
+    except Exception:
+        pass
+    _CUDA_DLLS_LOADED = True
 
 
 def _pcm16_wav(samples: np.ndarray, sample_rate: int) -> bytes:
@@ -47,7 +84,6 @@ def _discover_profiles() -> dict[str, dict]:
     if not VOICE_REF_DIR.is_dir():
         return profiles
 
-    # 1. Explicit JSON manifests take priority
     claimed_audio: set[Path] = set()
     for meta_path in sorted(VOICE_REF_DIR.glob("*.json")):
         try:
@@ -75,7 +111,6 @@ def _discover_profiles() -> dict[str, dict]:
             "mtime": max(meta_path.stat().st_mtime, audio_path.stat().st_mtime),
         }
 
-    # 2. Fallback: raw audio files not claimed by a manifest
     for file_path in sorted(VOICE_REF_DIR.iterdir()):
         if not file_path.is_file() or file_path.suffix.lower() not in AUDIO_EXTS:
             continue
@@ -120,6 +155,125 @@ def _load_audio_array(audio_path: Path) -> tuple[np.ndarray, int]:
             if not chunks:
                 raise ValueError(f"Empty audio file: {audio_path.name}")
             return np.concatenate(chunks).astype(np.float32), 24000
+
+
+class KokoroGpuEngine:
+    """Kokoro-82M FP16 on CUDAExecutionProvider (~250ms per sentence on RTX 5060)."""
+
+    def __init__(self, kokoro_dir: Path):
+        self.kokoro_dir = kokoro_dir
+        self._kokoro = None
+        self._ja_g2p = None
+        self._zh_g2p = None
+        self.provider = ""
+        self.model_name = ""
+        self.ready = False
+
+    def _find_model(self) -> tuple[Path | None, Path | None]:
+        voices = self.kokoro_dir / "voices-v1.0.bin"
+        if not voices.is_file():
+            return None, None
+        # Prefer FP16/FP32 on CUDA Tensor Cores to avoid INT8 CPU-fallback memcpy overhead.
+        for name in ("kokoro-v1.0.fp16.onnx", "kokoro-v1.0.onnx", "kokoro-v1.0.int8.onnx"):
+            cand = self.kokoro_dir / name
+            if cand.is_file():
+                return cand, voices
+        return None, None
+
+    def ensure_loaded(self):
+        if self._kokoro is not None:
+            return self._kokoro
+        model_path, voices_path = self._find_model()
+        if not model_path or not voices_path:
+            return None
+        _preload_cuda_dlls()
+        import onnxruntime as ort
+        from kokoro_onnx import Kokoro
+
+        opts = ort.SessionOptions()
+        opts.log_severity_level = 3
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        sess = ort.InferenceSession(str(model_path), sess_options=opts, providers=providers)
+        active = sess.get_providers()
+        self.provider = active[0] if active else "CPUExecutionProvider"
+        self.model_name = model_path.name
+        self._kokoro = Kokoro.from_session(sess, str(voices_path))
+        self.ready = self.provider == "CUDAExecutionProvider"
+        print(f"Kokoro-82M GPU engine loaded: {self.model_name} via {self.provider}", flush=True)
+        return self._kokoro
+
+    def _get_g2p(self, language: str):
+        if language == "ja":
+            if self._ja_g2p is None:
+                from misaki import ja as misaki_ja
+                g2p_cls = getattr(misaki_ja, "JAG2P", None) or getattr(misaki_ja, "G2P", None)
+                self._ja_g2p = g2p_cls() if g2p_cls else None
+            return self._ja_g2p
+        if self._zh_g2p is None:
+            from misaki import zh as misaki_zh
+            g2p_cls = getattr(misaki_zh, "ZHG2P", None) or getattr(misaki_zh, "G2P", None)
+            self._zh_g2p = g2p_cls() if g2p_cls else None
+        return self._zh_g2p
+
+    def synthesize(
+        self,
+        text: str,
+        language: str,
+        voice: str = "",
+        speed: float = 1.0,
+        blend_voice: str = "",
+        blend_ratio: float = 0.0,
+    ) -> bytes:
+        lang = "ja" if (language or "").lower().startswith("ja") else "zh"
+        spd = max(0.5, min(2.0, float(speed or 1.0)))
+        with _KOKORO_GPU_LOCK:
+            kokoro = self.ensure_loaded()
+            if kokoro is None:
+                raise RuntimeError("Kokoro GPU weights unavailable")
+            g2p = self._get_g2p(lang)
+            if g2p is None:
+                raise RuntimeError(f"Misaki {lang} G2P unavailable")
+            out = g2p(text)
+            phonemes = out[0] if isinstance(out, tuple) else str(out or "")
+            if lang == "zh":
+                phonemes = phonemes.translate(_ZH_PUNCT_FOR_KOKORO)
+                phonemes = re.sub(r"\s+", " ", phonemes)
+            phonemes = phonemes.strip()
+            if not phonemes:
+                raise ValueError("Empty phonemes after G2P")
+            available = set(kokoro.get_voices())
+            primary = (voice or "").strip().lower()
+            if primary not in available:
+                primary = "jf_alpha" if lang == "ja" else "zf_xiaoxiao"
+            ratio = max(0.0, min(1.0, float(blend_ratio or 0.0)))
+            partner = (blend_voice or "").strip().lower()
+            if ratio > 0.0 and partner in available and partner != primary:
+                v1 = kokoro.get_voice_style(primary)
+                v2 = kokoro.get_voice_style(partner)
+                style = ((1.0 - ratio) * v1 + ratio * v2).astype(np.float32)
+            else:
+                style = primary
+            samples, rate = kokoro.create(phonemes, voice=style, speed=spd, is_phonemes=True)
+        if samples is None or len(samples) == 0 or int(rate or 0) <= 0:
+            raise RuntimeError("Kokoro GPU returned empty audio")
+        return _pcm16_wav(samples, int(rate))
+
+    def warm(self):
+        with _KOKORO_GPU_LOCK:
+            try:
+                kokoro = self.ensure_loaded()
+                if kokoro is None:
+                    return
+                ja_g2p = self._get_g2p("ja")
+                zh_g2p = self._get_g2p("zh")
+                if ja_g2p is not None:
+                    ph = ja_g2p("こんにちは")
+                    kokoro.create(ph[0] if isinstance(ph, tuple) else str(ph), voice="jf_alpha", speed=1.0, is_phonemes=True)
+                if zh_g2p is not None:
+                    zh_g2p("你好")
+                print(f"Kokoro-82M GPU warm & ready ({self.provider}, {self.model_name})", flush=True)
+            except Exception as exc:
+                print(f"Kokoro GPU warmup note: {exc}", file=sys.stderr, flush=True)
 
 
 class Qwen3CloneEngine:
@@ -172,7 +326,6 @@ class Qwen3CloneEngine:
             ref_text=profile["ref_text"] or None,
             x_vector_only_mode=profile["x_vector_only"],
         )
-        # Keep cache clean for updated profiles
         self._prompt_cache = {k: v for k, v in self._prompt_cache.items() if k[0] != profile["id"]}
         self._prompt_cache[key] = prompt
         return prompt
@@ -184,7 +337,6 @@ class Qwen3CloneEngine:
         profile = profiles.get(voice_id) or next(iter(profiles.values()))
         lang_lower = (language or "").strip().lower()
         lang_name = "Japanese" if lang_lower.startswith("ja") else "Chinese"
-        # Cap generation tokens (12 Hz codec -> ~12 tokens/sec) to prevent runaway decoding loops.
         max_tokens = max(72, min(360, len(text) * 8))
         import torch
         with _GPU_LOCK, torch.inference_mode():
@@ -201,6 +353,8 @@ class Qwen3CloneEngine:
         return _pcm16_wav(wavs[0], int(sr))
 
     def warm(self):
+        if not self.model_dir.is_dir() or not _discover_profiles():
+            return
         with _GPU_LOCK:
             try:
                 self.ensure_loaded()
@@ -236,7 +390,10 @@ class CloneHandler(BaseHTTPRequestHandler):
                     "ready": True,
                     "service": "openmaic-voice-clone",
                     "device": self.server.engine._device,
-                    "gpu": self.server.engine._gpu_name,
+                    "gpu": self.server.engine._gpu_name or self.server.kokoro.provider,
+                    "kokoroGpu": self.server.kokoro.ready,
+                    "kokoroProvider": self.server.kokoro.provider,
+                    "kokoroModel": self.server.kokoro.model_name,
                     "voices": [
                         {"id": p["id"], "name": p["name"], "gender": p["gender"]}
                         for p in profiles.values()
@@ -250,7 +407,9 @@ class CloneHandler(BaseHTTPRequestHandler):
                 {
                     "ready": True,
                     "device": self.server.engine._device,
-                    "gpu": self.server.engine._gpu_name,
+                    "gpu": self.server.engine._gpu_name or self.server.kokoro.provider,
+                    "kokoroGpu": self.server.kokoro.ready,
+                    "kokoroProvider": self.server.kokoro.provider,
                     "voices": [
                         {
                             "id": p["id"],
@@ -268,7 +427,7 @@ class CloneHandler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Unknown path"})
 
     def do_POST(self):
-        if self.path not in ("/v1/clone", "/v1/audio/speech"):
+        if self.path not in ("/v1/clone", "/v1/kokoro", "/v1/audio/speech"):
             return self.reply(404, {"error": "Unknown path"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -280,6 +439,16 @@ class CloneHandler(BaseHTTPRequestHandler):
             text = str(payload.get("text") or payload.get("input") or "").strip()
             if not 0 < len(text) <= 1000:
                 raise ValueError("文本长度需在 1 至 1000 字之间。")
+            if self.path == "/v1/kokoro":
+                wav_bytes = self.server.kokoro.synthesize(
+                    text=text,
+                    language=str(payload.get("language") or "ja"),
+                    voice=str(payload.get("voice") or ""),
+                    speed=float(payload.get("speed") or 1.0),
+                    blend_voice=str(payload.get("blendVoice") or ""),
+                    blend_ratio=float(payload.get("blendRatio") or 0.0),
+                )
+                return self.reply(200, wav_bytes, "audio/wav")
             voice_id = str(payload.get("voice") or "").strip()
             language = str(payload.get("language") or "").strip().lower()
             if not language:
@@ -291,15 +460,24 @@ class CloneHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             return
         except Exception as exc:
-            self.log_error(f"Voice clone failed: {exc}")
-            self.reply(500, {"error": f"本地克隆推理失败：{exc}"})
+            self.log_error(f"GPU speech synthesis failed: {exc}")
+            self.reply(500, {"error": f"本地 GPU 语音推理失败：{exc}"})
 
 
 if __name__ == "__main__":
-    engine = Qwen3CloneEngine(MODEL_DIR)
-    threading.Thread(target=engine.warm, daemon=True).start()
+    kokoro_gpu = KokoroGpuEngine(KOKORO_DIR)
+    clone_engine = Qwen3CloneEngine(MODEL_DIR)
+
+    def _startup_warm():
+        # Warm Kokoro FP16 GPU first (~1.3s) so classroom playback is instant immediately,
+        # then warm Qwen3-TTS clone prompt if reference clips exist.
+        kokoro_gpu.warm()
+        clone_engine.warm()
+
+    threading.Thread(target=_startup_warm, daemon=True).start()
     with ThreadingHTTPServer((HOST, PORT), CloneHandler) as server:
         server.daemon_threads = True
-        server.engine = engine
-        print(f"Qwen3-TTS voice clone server ready on http://{HOST}:{PORT}", flush=True)
+        server.engine = clone_engine
+        server.kokoro = kokoro_gpu
+        print(f"GPU speech server (Kokoro FP16 + Qwen3-TTS) ready on http://{HOST}:{PORT}", flush=True)
         server.serve_forever()

@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import time
 import urllib.request
 import wave
 from functools import lru_cache
@@ -38,6 +39,7 @@ DEFAULT_JA_VOICE = os.getenv("JA_TTS_VOICE", "jf_alpha")
 DEFAULT_ZH_VOICE = os.getenv("ZH_TTS_VOICE", "melo_zh")
 VOICE_CLONE_URL = os.getenv("VOICE_CLONE_URL", "http://127.0.0.1:18766").rstrip("/")
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_GPU_KOKORO_DOWN_UNTIL = 0.0
 _ZH_PUNCT_FOR_KOKORO = str.maketrans({
     "，": ", ",
     "。": ". ",
@@ -116,7 +118,7 @@ def mandarin_voice():
 _ZH_REPLACE = str.maketrans({
     "①": "1", "②": "2", "③": "3", "④": "4", "⑤": "5",
     "⑥": "6", "⑦": "7", "⑧": "8", "⑨": "9", "⑩": "10",
-    "→": "，", "⇒": "，", "｜": "，", "|": "，", "/": "，",
+    "→": "，", "⇒": "，", "｜": "，", "|": "，", "/": "，", "：": "，", ":": "，",
     "「": " ", "」": " ", "『": " ", "』": " ", "【": " ", "】": " ",
     "［": " ", "］": " ", "（": "，", "）": "，", "(": "，", ")": "，",
     "～": " ", "〜": " ", "·": " ", "•": " ",
@@ -213,7 +215,7 @@ def ja_tts_backend():
 
 
 def _fetch_clone_voices():
-    """Query the local GPU Qwen3-TTS voice-cloning sidecar when running."""
+    """Query the local GPU speech sidecar (Kokoro FP16 CUDA + Qwen3-TTS clone) when running."""
     try:
         with _LOCAL_OPENER.open(f"{VOICE_CLONE_URL}/v1/voices", timeout=1.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -221,11 +223,50 @@ def _fetch_clone_voices():
                 return {
                     "ready": True,
                     "gpu": str(data.get("gpu") or data.get("device") or ""),
+                    "kokoroGpu": bool(data.get("kokoroGpu")),
                     "voices": list(data.get("voices") or []),
                 }
     except Exception:
         pass
-    return {"ready": False, "gpu": "", "voices": []}
+    return {"ready": False, "gpu": "", "kokoroGpu": False, "voices": []}
+
+
+def _synth_kokoro_gpu(text, language, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    """Accelerate Kokoro-82M via local RTX CUDA sidecar (~250ms) when available; return None to fall back to CPU."""
+    global _GPU_KOKORO_DOWN_UNTIL
+    now = time.monotonic()
+    if now < _GPU_KOKORO_DOWN_UNTIL:
+        return None, 0
+    payload = json.dumps(
+        {
+            "text": text,
+            "language": language,
+            "voice": voice,
+            "speed": speed,
+            "blendVoice": blend_voice,
+            "blendRatio": blend_ratio,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{VOICE_CLONE_URL}/v1/kokoro",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with _LOCAL_OPENER.open(req, timeout=15) as resp:
+            wav_bytes = resp.read()
+        with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+            rate = wav.getframerate()
+            raw = wav.readframes(wav.getnframes())
+        if not raw or rate <= 0:
+            return None, 0
+        return np.frombuffer(raw, dtype="<i2").astype(np.float32), int(rate)
+    except Exception:
+        # Back off briefly if GPU sidecar is not installed/running (e.g. CPU portable ZIP)
+        _GPU_KOKORO_DOWN_UNTIL = now + 15.0
+        return None, 0
 
 
 def _synth_voice_clone(text, language, voice_id):
@@ -297,6 +338,7 @@ def list_local_voices():
     return {
         "kokoroReady": ja_ready,
         "kokoroZhReady": zh_ready,
+        "kokoroGpu": clone_info["kokoroGpu"],
         "cloneReady": clone_info["ready"],
         "cloneGpu": clone_info["gpu"],
         "clonedVoices": cloned_voices,
@@ -407,6 +449,12 @@ def _resolve_kokoro_style(kokoro, primary_voice, fallback_voice, blend_voice="",
 
 
 def _synth_kokoro(text, language, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    # Prefer local RTX CUDA FP16 sidecar (~250ms); fall back seamlessly to local CPU ONNX.
+    gpu_pcm, gpu_rate = _synth_kokoro_gpu(
+        text, language, voice=voice, speed=speed, blend_voice=blend_voice, blend_ratio=blend_ratio
+    )
+    if gpu_pcm is not None and len(gpu_pcm) > 0 and gpu_rate > 0:
+        return gpu_pcm, gpu_rate
     with _KOKORO_LOCK:
         kokoro = kokoro_core()
         if kokoro is None:
