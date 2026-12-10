@@ -1,0 +1,36 @@
+# Secrets & local provider configs (NEVER commit)
+.env
+.env.*
+!.env.example
+**/server-providers.yml
+**/server-providers-*.yml
+
+# Private voice reference recordings & cloned GPU assets
+data/voice_ref/
+data/voice_clone/
+data/kokoro/
+
+# Large build artifacts & portable release ZIPs (upload to GitHub Releases instead)
+release/
+日语课堂/
+
+# OpenMAIC local runtime, build caches & dependencies
+OpenMAIC/node_modules/
+OpenMAIC/.next/
+OpenMAIC/out/
+OpenMAIC/data/
+OpenMAIC/logs/
+OpenMAIC/.tools/
+OpenMAIC/coverage/
+OpenMAIC/public/vendor/maic-importer/
+
+# Python & OS artifacts
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+*.tmp
+*.part

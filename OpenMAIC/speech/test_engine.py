@@ -1,0 +1,160 @@
+import io
+import json
+from http.client import HTTPConnection
+from http.server import HTTPServer
+import threading
+import unittest
+import wave
+from unittest.mock import Mock
+
+import numpy as np
+
+from engine import (
+    RATE,
+    _normalize_ja_tts,
+    _resolve_ja_voice,
+    compare_phones,
+    pcm_audio,
+    reference_wav,
+    speech_phones,
+)
+from server import SpeechHandler
+
+
+def wave_bytes(silent=False):
+    samples = np.zeros(8000) if silent else np.sin(np.arange(8000) / 12) * 5000
+    output = io.BytesIO()
+    with wave.open(output, "wb") as stream:
+        stream.setparams((1, 2, 8000, 0, "NONE", ""))
+        stream.writeframes(samples.astype("<i2").tobytes())
+    return output.getvalue()
+
+
+class SpeechTests(unittest.TestCase):
+    def test_symbol_only_reference_wav_returns_valid_silent_wav(self):
+        for lang, text in (("zh", "→"), ("zh", "「」"), ("ja", "（　）")):
+            wav = reference_wav(text, lang)
+            with wave.open(io.BytesIO(wav), "rb") as stream:
+                self.assertGreater(stream.getframerate(), 0)
+                self.assertGreater(stream.getnframes(), 0)
+
+    def test_japanese_tts_normalization_and_voice_resolution(self):
+        self.assertEqual(_normalize_ja_tts("大丈夫（だいじょうぶ）です。"), "大丈夫です。")
+        self.assertEqual(_normalize_ja_tts("切手(きって)を二枚ください。"), "切手を二枚ください。")
+        self.assertEqual(_resolve_ja_voice("jm_kumo"), "jm_kumo")
+        self.assertEqual(_resolve_ja_voice("JF_GONGITSUNE"), "jf_gongitsune")
+        self.assertEqual(_resolve_ja_voice("zf_xiaoxiao"), "jf_alpha")
+
+    def test_voices_catalog_endpoint_and_blended_reference_fields(self):
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            thread = threading.Thread(target=lambda: (server.handle_request(), server.handle_request()), daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=20)
+            try:
+                conn.request("GET", "/v1/voices")
+                resp1 = conn.getresponse()
+                self.assertEqual(resp1.status, 200)
+                catalog = json.load(resp1)
+                self.assertIn("zhVoices", catalog)
+                self.assertIn("jaVoices", catalog)
+                self.assertTrue(any(v["id"] == "melo_zh" for v in catalog["zhVoices"]))
+
+                body = (
+                    b'--X\r\nContent-Disposition: form-data; name="referenceText"\r\n\r\n\xe2\x86\x92'
+                    b'\r\n--X\r\nContent-Disposition: form-data; name="language"\r\n\r\nzh'
+                    b'\r\n--X\r\nContent-Disposition: form-data; name="voice"\r\n\r\nzf_xiaoxiao'
+                    b'\r\n--X\r\nContent-Disposition: form-data; name="blendVoice"\r\n\r\njf_alpha'
+                    b'\r\n--X\r\nContent-Disposition: form-data; name="blendRatio"\r\n\r\n0.35'
+                    b'\r\n--X\r\nContent-Disposition: form-data; name="speed"\r\n\r\n1.05\r\n--X--\r\n'
+                )
+                conn.request("POST", "/v1/reference", body, {"Content-Type": "multipart/form-data; boundary=X"})
+                resp2 = conn.getresponse()
+                wav_data = resp2.read()
+                self.assertEqual(resp2.status, 200)
+                with wave.open(io.BytesIO(wav_data), "rb") as w:
+                    self.assertGreater(w.getnframes(), 0)
+            finally:
+                conn.close()
+                thread.join(10)
+
+    def test_format_and_silence(self):
+        self.assertEqual(len(pcm_audio(wave_bytes())), RATE)
+        for invalid in (wave_bytes(True), b"not audio", wave_bytes()[:-40]):
+            with self.assertRaises(ValueError):
+                pcm_audio(invalid)
+
+    def test_phone_alignment_tracks_missing_sokuon_and_extra_sound(self):
+        expected = speech_phones(["sil", "k", "I", "cl", "t", "e", "pau"])
+        scores, comparison = compare_phones(expected, ["k", "i", "t", "e", "N"])
+        self.assertEqual(comparison["edits"], [
+            {"at": 2, "expected": "cl", "heard": ""}, {"at": 5, "expected": "", "heard": "N"}])
+        self.assertEqual(scores, {"pronScore": 60, "accuracyScore": 60, "completenessScore": 80})
+        self.assertEqual(compare_phones(expected, expected)[0]["pronScore"], 100)
+        with self.assertRaises(ValueError):
+            compare_phones(expected, [])
+
+    def test_local_transcription_accepts_openmaic_multipart(self):
+        # Real transport, deterministic substitute for the separately downloaded model.
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            server.engine.transcribe.return_value = "切手をください。"
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            body = (b'--X\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+                    b'Content-Type: audio/wav\r\n\r\n' + wave_bytes()
+                    + b'\r\n--X\r\nContent-Disposition: form-data; name="language"\r\n\r\nja\r\n--X--\r\n')
+            conn = HTTPConnection(*server.server_address, timeout=5)
+            try:
+                conn.request("POST", "/v1/audio/transcriptions", body,
+                             {"Content-Type": "multipart/form-data; boundary=X"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(json.load(response), {"text": "切手をください。"})
+                audio, lang = server.engine.transcribe.call_args.args
+                self.assertEqual((len(audio), lang), (RATE, "ja"))
+            finally:
+                conn.close()
+                thread.join(5)
+
+    def test_lemonade_compatible_speech_and_whisper_alias(self):
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            server.engine.transcribe.return_value = "こんにちは"
+            thread = threading.Thread(target=lambda: (server.handle_request(), server.handle_request()), daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=15)
+            try:
+                # 1. OpenAI/Lemonade /v1/audio/speech JSON endpoint
+                speech_body = json.dumps({
+                    "model": "kokoro-v1",
+                    "input": "→",
+                    "voice": "zf_xiaoxiao",
+                    "speed": 1.0,
+                    "response_format": "wav",
+                }).encode("utf-8")
+                conn.request("POST", "/v1/audio/speech", speech_body, {"Content-Type": "application/json"})
+                resp1 = conn.getresponse()
+                wav_data = resp1.read()
+                self.assertEqual(resp1.status, 200)
+                self.assertEqual(resp1.getheader("Content-Type"), "audio/wav")
+                with wave.open(io.BytesIO(wav_data), "rb") as w:
+                    self.assertGreater(w.getnframes(), 0)
+
+                # 2. Lemonade ASR Whisper-* model alias on /v1/audio/transcriptions
+                body = (b'--X\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+                        b'Content-Type: audio/wav\r\n\r\n' + wave_bytes()
+                        + b'\r\n--X\r\nContent-Disposition: form-data; name="model"\r\n\r\nWhisper-Base'
+                        + b'\r\n--X\r\nContent-Disposition: form-data; name="language"\r\n\r\nja\r\n--X--\r\n')
+                conn.request("POST", "/v1/audio/transcriptions", body,
+                             {"Content-Type": "multipart/form-data; boundary=X"})
+                resp2 = conn.getresponse()
+                self.assertEqual(resp2.status, 200)
+                self.assertEqual(json.load(resp2), {"text": "こんにちは"})
+            finally:
+                conn.close()
+                thread.join(10)
+
+
+if __name__ == "__main__":
+    unittest.main()

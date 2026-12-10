@@ -1,0 +1,131 @@
+'use client';
+
+import { teacherModelHeaders } from '@/lib/pronunciation/feedback';
+import { recordWav } from '@/lib/pronunciation/local-client';
+import type { DueReviewHint, Lesson, SrsSignal } from './lesson';
+
+export async function askTeacher<T>(
+  action: 'plan' | 'lesson' | 'turn',
+  input: unknown,
+  signal: AbortSignal,
+): Promise<T> {
+  const res = await fetch(`/api/japanese-classroom/${action}`, {
+    method: 'POST',
+    headers: teacherModelHeaders(),
+    body: JSON.stringify(input),
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '教学模型未能完成请求，请重试。');
+  return data.result;
+}
+
+export async function takeDictation(
+  signal: AbortSignal,
+  onRecording: (stop: (() => void) | null) => void,
+) {
+  const audio = await recordWav(signal, onRecording);
+  const form = new FormData();
+  form.set('audio', audio, 'classroom.wav');
+  form.set('providerId', 'funasr-asr');
+  form.set('modelId', 'sensevoice');
+  form.set('language', 'auto');
+  const res = await fetch('/api/transcription', { method: 'POST', body: form, signal });
+  const data = await res.json();
+  if (!res.ok || typeof data.text !== 'string' || !data.text.trim())
+    throw new Error(data.error || '没有听清这句话，请重说或打字。');
+  return data.text.trim() as string;
+}
+
+export interface WorkspaceUnitMeta {
+  unit_id: string;
+  level: string;
+  order: number;
+  theme: string;
+  title: string;
+  file: string;
+  role?: string;
+  lesson_guide?: string;
+  counts: { vocab: number; grammar: number; kanji: number; conjugations?: number };
+}
+
+export interface WorkspaceCatalog {
+  available: boolean;
+  today?: string;
+  currentUnit?: string;
+  totalUnits?: number;
+  summary?: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
+  units?: WorkspaceUnitMeta[];
+  progress?: {
+    current_unit: string;
+    lessons_completed: number;
+    total_tracked_items: number;
+    active_weak_count: number;
+  } | null;
+  due?: DueReviewHint[];
+  dueMeta?: { totalOverdue: number; deferred: number; weakIncluded: number };
+  weakCount?: number;
+  weakPreview?: {
+    id: string;
+    unit: string;
+    label: string;
+    reading: string;
+    note: string;
+    confusedWith: string;
+    lastMistake: string;
+  }[];
+}
+
+export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog> {
+  const res = await fetch('/api/japanese-classroom/workspace?mode=catalog', { signal });
+  if (!res.ok) return { available: false };
+  const data = await res.json();
+  return data;
+}
+
+export async function fetchWorkspaceUnit(
+  unitId: string,
+  signal?: AbortSignal,
+): Promise<{
+  unit: WorkspaceUnitMeta & { grammar: unknown[]; vocab: unknown[] };
+  dueReviews: DueReviewHint[];
+  outlineText: string;
+  instantLesson: Lesson;
+}> {
+  const res = await fetch(
+    `/api/japanese-classroom/workspace?mode=unit&unitId=${encodeURIComponent(unitId)}`,
+    { signal },
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `无法加载单元 ${unitId}`);
+  return data;
+}
+
+export async function archiveLessonToSrs(
+  payload: {
+    unitId?: string;
+    lessonTitle: string;
+    decision: 'PASS' | 'CONDITIONAL_PASS' | 'HOLD';
+    weakPoints: string[];
+    signals: SrsSignal[];
+    advanceUnit?: string;
+    summaryLine?: string;
+  },
+  signal?: AbortSignal,
+): Promise<{
+  ok: boolean;
+  today: string;
+  recorded: number;
+  logPath: string;
+  events: { id: string; event: string; next_review: string; weak: boolean }[];
+}> {
+  const res = await fetch('/api/japanese-classroom/workspace', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'archive', ...payload }),
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '归档艾宾浩斯账本失败。');
+  return data;
+}

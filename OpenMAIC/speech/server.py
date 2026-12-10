@@ -1,0 +1,137 @@
+"""Loopback API for OpenMAIC's existing FunASR adapter and Japanese practice pages."""
+import json
+import threading
+from email import policy
+from email.parser import BytesParser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from engine import (
+    ClassroomSpeech,
+    DATA,
+    ja_tts_backend,
+    list_local_voices,
+    pcm_audio,
+    reference_wav_with_meta,
+    synthesize_bilingual_wav,
+    warm_voices,
+)
+
+HOST, PORT = "127.0.0.1", 18765
+MAX_BYTES = 6 * 1024 * 1024
+
+
+class SpeechHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(60)
+
+    def reply(self, status, payload, content_type="application/json", extra_headers=None):
+        data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra_headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/health":
+            self.reply(200, {"ready": True, "service": "openmaic-japanese-speech", "jaTts": ja_tts_backend()})
+        elif self.path == "/v1/voices":
+            self.reply(200, list_local_voices())
+        else:
+            self.reply(404, {"error": "Unknown path"})
+
+    def do_POST(self):
+        if self.path not in ("/v1/audio/transcriptions", "/v1/audio/speech", "/v1/assess", "/v1/reference"):
+            return self.reply(404, {"error": "Unknown path"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            max_limit = (
+                65536 if self.path == "/v1/audio/speech"
+                else 8192 if self.path == "/v1/reference"
+                else MAX_BYTES
+            )
+            if not 0 < size <= max_limit:
+                return self.reply(413, {"error": "Recording or reference exceeds the limit"})
+            content_type = self.headers.get("Content-Type", "")
+            if self.path == "/v1/audio/speech":
+                if not content_type.startswith("application/json"):
+                    return self.reply(415, {"error": "Expected application/json"})
+                payload = json.loads(self.rfile.read(size).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("Invalid JSON body for speech synthesis")
+                text = str(payload.get("input") or "").strip()
+                if not 0 < len(text) <= 4000:
+                    raise ValueError("朗读文本需在 1 至 4000 字之间。")
+                voice = str(payload.get("voice") or "")
+                speed = float(payload.get("speed") or 1.0)
+                return self.reply(200, synthesize_bilingual_wav(text, voice=voice, speed=speed), "audio/wav")
+            if not content_type.startswith("multipart/form-data;"):
+                return self.reply(415, {"error": "Expected multipart/form-data"})
+            data = self.rfile.read(size)
+            form = BytesParser(policy=policy.default).parsebytes(
+                b"Content-Type: " + content_type.encode("ascii") + b"\r\n\r\n" + data)
+            fields = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True)
+                      for p in form.iter_parts()}
+            if self.path == "/v1/audio/transcriptions":
+                model = fields.get("model", b"sensevoice").decode("utf-8", "ignore").strip().lower()
+                if model and not (model == "sensevoice" or model.startswith("whisper")):
+                    raise ValueError("This service provides sensevoice and whisper-compatible local ASR")
+                lang = fields.get("language", b"auto").decode().lower().split("-")[0]
+                if lang not in ("auto", "zh", "ja", "en", "ko", "yue"):
+                    lang = "auto"
+                audio = pcm_audio(fields.get("file", b""))
+                return self.reply(200, {"text": self.server.engine.transcribe(audio, lang)})
+            text = fields.get("referenceText", b"").decode().strip()
+            max_len = 240 if self.path == "/v1/reference" else 180
+            if not 0 < len(text) <= max_len:
+                raise ValueError(f"请使用 1 至 {max_len} 个字符的朗读文本。")
+            if self.path == "/v1/reference":
+                language = fields.get("language", b"ja").decode().lower().split("-")[0]
+                voice = fields.get("voice", b"").decode("utf-8", "ignore").strip()
+                blend_voice = fields.get("blendVoice", b"").decode("utf-8", "ignore").strip()
+                try:
+                    speed = float(fields.get("speed", b"1.0").decode("utf-8", "ignore").strip() or "1.0")
+                except ValueError:
+                    speed = 1.0
+                try:
+                    blend_ratio = float(fields.get("blendRatio", b"0.0").decode("utf-8", "ignore").strip() or "0.0")
+                except ValueError:
+                    blend_ratio = 0.0
+                wav_bytes, actual_engine = reference_wav_with_meta(
+                    text,
+                    language,
+                    voice=voice,
+                    speed=speed,
+                    blend_voice=blend_voice,
+                    blend_ratio=blend_ratio,
+                )
+                return self.reply(
+                    200,
+                    wav_bytes,
+                    "audio/wav",
+                    extra_headers={"X-Voice-Actual": actual_engine},
+                )
+            audio = pcm_audio(fields.get("audio", b""), max_seconds=25)
+            self.reply(200, self.server.engine.assess(text, audio))
+        except (ValueError, UnicodeError) as exc:
+            self.reply(422, {"error": str(exc)})
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            return
+        except Exception:
+            self.log_error("Speech inference failed")
+            self.reply(500, {"error": "本地语音推理失败。请运行 python speech/manage.py check。"})
+
+
+if __name__ == "__main__":
+    engine = ClassroomSpeech(DATA / "models")
+    # Pre-warm Mandarin MeloTTS and Japanese Kokoro-82M safely behind locks.
+    threading.Thread(target=warm_voices, daemon=True).start()
+    with ThreadingHTTPServer((HOST, PORT), SpeechHandler) as server:
+        server.daemon_threads = True
+        server.engine = engine
+        print(f"Japanese speech ready on http://{HOST}:{PORT}", flush=True)
+        server.serve_forever()

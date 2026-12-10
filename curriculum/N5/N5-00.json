@@ -1,0 +1,330 @@
+{
+  "unit_id": "N5-00",
+  "level": "N5",
+  "order": 0,
+  "theme": "语音基础与动词变形总览",
+  "title": "前置基础块：五十音・特殊拍・音调认知・动词三类与核心变形",
+  "role": "foundation_reference",
+  "notes_for_agent": "供零基础起跑或 N4+ 学员查漏补缺使用。遇到动词变形混淆或促音/拨音/长音发音错误时，按需引用本块，不必一次性通讲。",
+  "phonology": {
+    "rows_hiragana": [
+      "あ い う え お",
+      "か き く け こ",
+      "さ し す せ そ",
+      "た ち つ て と",
+      "な に ぬ ね の",
+      "は ひ ふ へ ほ",
+      "ま み む め も",
+      "や ゆ よ",
+      "ら り る れ ろ",
+      "わ を ん"
+    ],
+    "special_morae": [
+      {
+        "name": "浊音・半浊音",
+        "examples": [
+          "が/か",
+          "ざ/さ",
+          "だ/た",
+          "ば/ぱ/は"
+        ],
+        "zh_tip": "中文母语者注意区分清音不送气与日语真正声带振动的浊音（如 じ vs し、で vs て）。"
+      },
+      {
+        "name": "拗音",
+        "examples": [
+          "きゃ/きゅ/きょ",
+          "しゃ/しゅ/しょ",
+          "ちゃ/ちゅ/ちょ",
+          "りゅ"
+        ],
+        "zh_tip": "合为一拍顺滑发出，不要拆成两个音节。"
+      },
+      {
+        "name": "促音（っ）",
+        "examples": [
+          "きって",
+          "がっこう",
+          "ちょっと",
+          "まよった"
+        ],
+        "zh_tip": "在下一个辅音前屏气停顿完整一拍；本机 HuBERT 模型会直接检出漏拍（cl）。"
+      },
+      {
+        "name": "拨音（ん）",
+        "examples": [
+          "にほんご",
+          "かいしゃいん",
+          "んです"
+        ],
+        "zh_tip": "独占一拍，不要被前面的元音吞掉；本机 HuBERT 模型会直接检出（N）。"
+      },
+      {
+        "name": "长音",
+        "examples": [
+          "ちゅうごく",
+          "とうきょう",
+          "どうぞ",
+          "おかあさん"
+        ],
+        "zh_tip": "拉满两拍长度，否则易与短音词混淆（如 おばさん vs おばあさん）。"
+      }
+    ],
+    "pitch_accent_note": "词库中的 pitch 字段（如 ⓪①②）供理解东京式高低重音参考；本机语音评测引擎（OpenJTalk + HuBERT）只评音素准确度与完整度，不评音高重音。"
+  },
+  "verb_group_rules": [
+    {
+      "group": "一类动词（五段动词）",
+      "rule": "词尾为 う段假名；若以 る 结尾，倒数第二个假名在 あ/う/お 段（含少量例外如 帰る、走る、知る、入る、切る）。",
+      "te_form_pattern": "う・つ・る→って；む・ぶ・ぬ→んで；く→いて（行く→行って）；ぐ→いで；す→して"
+    },
+    {
+      "group": "二类动词（一段动词）",
+      "rule": "以 る 结尾，且倒数第二个假名在 い/え 段（如 食べる、見る、起きる、寝る）。",
+      "te_form_pattern": "直接去 る + て / た / ない / ます"
+    },
+    {
+      "group": "三类动词（不规则动词）",
+      "rule": "只有 する（以及 动名词+する 如 勉強する）和 来る（くる）两个。",
+      "te_form_pattern": "する→して/した/しない/します；来る→きて/きた/こない/きます"
+    }
+  ],
+  "conjugation_examples": [
+    {
+      "id": "verb-001",
+      "verbDictionaryForm": "行く",
+      "reading": "いく",
+      "meaning": "去",
+      "verbGroup": "一类动词",
+      "forms": {
+        "masu": "行きます",
+        "masen": "行きません",
+        "mashita": "行きました",
+        "masenDeshita": "行きませんでした",
+        "te": "行って",
+        "nai": "行かない",
+        "ta": "行った"
+      },
+      "examples": [
+        {
+          "form": "ます形",
+          "japanese": "学校に行きます。",
+          "chinese": "去学校。"
+        }
+      ]
+    },
+    {
+      "id": "verb-002",
+      "verbDictionaryForm": "飲む",
+      "reading": "のむ",
+      "meaning": "喝",
+      "verbGroup": "一类动词",
+      "forms": {
+        "masu": "飲みます",
+        "masen": "飲みません",
+        "mashita": "飲みました",
+        "masenDeshita": "飲みませんでした",
+        "te": "飲んで",
+        "nai": "飲まない",
+        "ta": "飲んだ"
+      },
+      "examples": [
+        {
+          "form": "ました",
+          "japanese": "水を飲みました。",
+          "chinese": "喝了水。"
+        }
+      ]
+    },
+    {
+      "id": "verb-003",
+      "verbDictionaryForm": "買う",
+      "reading": "かう",
+      "meaning": "买",
+      "verbGroup": "一类动词",
+      "forms": {
+        "masu": "買います",
+        "masen": "買いません",
+        "mashita": "買いました",
+        "masenDeshita": "買いませんでした",
+        "te": "買って",
+        "nai": "買わない",
+        "ta": "買った"
+      },
+      "examples": [
+        {
+          "form": "ません",
+          "japanese": "今日は買いません。",
+          "chinese": "今天不买。"
+        }
+      ]
+    },
+    {
+      "id": "verb-004",
+      "verbDictionaryForm": "読む",
+      "reading": "よむ",
+      "meaning": "读",
+      "verbGroup": "一类动词",
+      "forms": {
+        "masu": "読みます",
+        "masen": "読みません",
+        "mashita": "読みました",
+        "masenDeshita": "読みませんでした",
+        "te": "読んで",
+        "nai": "読まない",
+        "ta": "読んだ"
+      },
+      "examples": [
+        {
+          "form": "ない形",
+          "japanese": "この本は読まないです。",
+          "chinese": "这本书不读。"
+        }
+      ]
+    },
+    {
+      "id": "verb-005",
+      "verbDictionaryForm": "食べる",
+      "reading": "たべる",
+      "meaning": "吃",
+      "verbGroup": "二类动词",
+      "forms": {
+        "masu": "食べます",
+        "masen": "食べません",
+        "mashita": "食べました",
+        "masenDeshita": "食べませんでした",
+        "te": "食べて",
+        "nai": "食べない",
+        "ta": "食べた"
+      },
+      "examples": [
+        {
+          "form": "ます形",
+          "japanese": "パンを食べます。",
+          "chinese": "吃面包。"
+        }
+      ]
+    },
+    {
+      "id": "verb-006",
+      "verbDictionaryForm": "見る",
+      "reading": "みる",
+      "meaning": "看",
+      "verbGroup": "二类动词",
+      "forms": {
+        "masu": "見ます",
+        "masen": "見ません",
+        "mashita": "見ました",
+        "masenDeshita": "見ませんでした",
+        "te": "見て",
+        "nai": "見ない",
+        "ta": "見た"
+      },
+      "examples": [
+        {
+          "form": "ました",
+          "japanese": "映画を見ました。",
+          "chinese": "看了电影。"
+        }
+      ]
+    },
+    {
+      "id": "verb-007",
+      "verbDictionaryForm": "起きる",
+      "reading": "おきる",
+      "meaning": "起床",
+      "verbGroup": "二类动词",
+      "forms": {
+        "masu": "起きます",
+        "masen": "起きません",
+        "mashita": "起きました",
+        "masenDeshita": "起きませんでした",
+        "te": "起きて",
+        "nai": "起きない",
+        "ta": "起きた"
+      },
+      "examples": [
+        {
+          "form": "ます形",
+          "japanese": "七時に起きます。",
+          "chinese": "七点起床。"
+        }
+      ]
+    },
+    {
+      "id": "verb-008",
+      "verbDictionaryForm": "寝る",
+      "reading": "ねる",
+      "meaning": "睡觉",
+      "verbGroup": "二类动词",
+      "forms": {
+        "masu": "寝ます",
+        "masen": "寝ません",
+        "mashita": "寝ました",
+        "masenDeshita": "寝ませんでした",
+        "te": "寝て",
+        "nai": "寝ない",
+        "ta": "寝た"
+      },
+      "examples": [
+        {
+          "form": "ませんでした",
+          "japanese": "昨日は早く寝ませんでした。",
+          "chinese": "昨天没有早睡。"
+        }
+      ]
+    },
+    {
+      "id": "verb-009",
+      "verbDictionaryForm": "する",
+      "reading": "する",
+      "meaning": "做",
+      "verbGroup": "三类动词",
+      "forms": {
+        "masu": "します",
+        "masen": "しません",
+        "mashita": "しました",
+        "masenDeshita": "しませんでした",
+        "te": "して",
+        "nai": "しない",
+        "ta": "した"
+      },
+      "examples": [
+        {
+          "form": "ます形",
+          "japanese": "勉強します。",
+          "chinese": "学习。"
+        }
+      ]
+    },
+    {
+      "id": "verb-010",
+      "verbDictionaryForm": "来る",
+      "reading": "くる",
+      "meaning": "来",
+      "verbGroup": "三类动词",
+      "forms": {
+        "masu": "来ます",
+        "masen": "来ません",
+        "mashita": "来ました",
+        "masenDeshita": "来ませんでした",
+        "te": "来て",
+        "nai": "来ない",
+        "ta": "来た"
+      },
+      "examples": [
+        {
+          "form": "ました",
+          "japanese": "友だちが来ました。",
+          "chinese": "朋友来了。"
+        }
+      ]
+    }
+  ],
+  "counts": {
+    "vocab": 0,
+    "grammar": 0,
+    "kanji": 0,
+    "conjugations": 10
+  }
+}

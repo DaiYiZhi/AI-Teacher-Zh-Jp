@@ -1,0 +1,710 @@
+"""Japanese classroom speech inference. All inference inputs are local files."""
+import io
+import itertools
+import json
+import math
+import os
+import re
+import sys
+import threading
+import urllib.request
+import wave
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from scipy.signal import resample_poly
+
+RATE = 16000
+ROOT = Path(__file__).resolve().parents[1]
+DATA = ROOT / "data" / "japanese-speech"
+_JTALK_LOCK = threading.Lock()
+_MANDARIN_LOCK = threading.Lock()
+_KOKORO_LOCK = threading.Lock()
+_ASR_LOCK = threading.Lock()
+_PHONE_LOCK = threading.Lock()
+KOKORO_JA_VOICES = ("jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo")
+KOKORO_ZH_VOICES = (
+    "zf_xiaoxiao",
+    "zf_xiaobei",
+    "zf_xiaoni",
+    "zf_xiaoyi",
+    "zm_yunxi",
+    "zm_yunjian",
+    "zm_yunxia",
+    "zm_yunyang",
+)
+DEFAULT_JA_VOICE = os.getenv("JA_TTS_VOICE", "jf_alpha")
+DEFAULT_ZH_VOICE = os.getenv("ZH_TTS_VOICE", "melo_zh")
+VOICE_CLONE_URL = os.getenv("VOICE_CLONE_URL", "http://127.0.0.1:18766").rstrip("/")
+_LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_ZH_PUNCT_FOR_KOKORO = str.maketrans({
+    "，": ", ",
+    "。": ". ",
+    "！": "! ",
+    "？": "? ",
+    "、": ", ",
+    "；": "; ",
+    "：": ": ",
+    "（": " ",
+    "）": " ",
+    "「": " ",
+    "」": " ",
+    "『": " ",
+    "』": " ",
+    "【": " ",
+    "】": " ",
+})
+
+def native_path(path):
+    """Windows narrow-file APIs can open ASCII paths relative to a Unicode working directory."""
+    path = Path(path)
+    if os.name == "nt" and path.is_absolute() and not str(path).isascii():
+        base = Path.cwd().resolve()
+        resolved = path.resolve()
+        if resolved.is_relative_to(base):
+            relative = resolved.relative_to(base)
+            if str(relative).isascii():
+                return str(relative)
+    return str(path)
+
+
+@lru_cache(maxsize=1)
+def open_jtalk():
+    import pyopenjtalk
+    if os.name == "nt":
+        # Both factories read these byte paths on their first call.
+        for key in ("DEFAULT_HTS_VOICE", "OPEN_JTALK_DICT_DIR"):
+            filename = native_path(os.fsdecode(getattr(pyopenjtalk, key)))
+            setattr(pyopenjtalk, key, filename.encode("utf-8"))
+    return pyopenjtalk
+
+
+def pcm_audio(data, max_seconds=40):
+    try:
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            rate, frames, channels = wav.getframerate(), wav.getnframes(), wav.getnchannels()
+            if not (8000 <= rate <= 96000 and channels in (1, 2) and wav.getsampwidth() == 2
+                    and rate // 8 <= frames <= rate * max_seconds):
+                raise ValueError("请使用 16 位 PCM WAV，录一段简短的语音再试。")
+            raw = wav.readframes(frames)
+    except (wave.Error, EOFError) as exc:
+        raise ValueError("录音不是可读取的 PCM WAV。") from exc
+    if len(raw) != frames * channels * 2:
+        raise ValueError("录音不完整，请重新录制。")
+    samples = np.frombuffer(raw, dtype="<i2").reshape(-1, channels).mean(axis=1).astype(np.float32) / 32768
+    if rate != RATE:
+        common = math.gcd(rate, RATE)
+        samples = resample_poly(samples, RATE // common, rate // common)
+    if np.max(np.abs(samples)) < 0.001:
+        raise ValueError("录音中未检测到声音。请检查麦克风后再试。")
+    return samples
+
+
+@lru_cache(maxsize=1)
+def mandarin_voice():
+    import sherpa_onnx as sherpa
+    root = DATA / "models" / "mandarin"
+    vits = sherpa.OfflineTtsVitsModelConfig(
+        model=native_path(root / "model.int8.onnx"), lexicon=native_path(root / "lexicon.txt"),
+        tokens=native_path(root / "tokens.txt"), dict_dir=native_path(root / "dict"))
+    model = sherpa.OfflineTtsModelConfig(vits=vits, num_threads=2, provider="cpu")
+    rules = ",".join(native_path(root / name) for name in ("phone.fst", "date.fst", "number.fst"))
+    return sherpa.OfflineTts(sherpa.OfflineTtsConfig(model=model, rule_fsts=rules))
+
+
+_ZH_REPLACE = str.maketrans({
+    "①": "1", "②": "2", "③": "3", "④": "4", "⑤": "5",
+    "⑥": "6", "⑦": "7", "⑧": "8", "⑨": "9", "⑩": "10",
+    "→": "，", "⇒": "，", "｜": "，", "|": "，", "/": "，",
+    "「": " ", "」": " ", "『": " ", "』": " ", "【": " ", "】": " ",
+    "［": " ", "］": " ", "（": "，", "）": "，", "(": "，", ")": "，",
+    "～": " ", "〜": " ", "·": " ", "•": " ",
+})
+
+
+def _find_kokoro_files():
+    """Locate Kokoro ONNX model & voices.bin in either speech models dir or workspace data/kokoro."""
+    candidates = [
+        DATA / "models" / "kokoro",
+        ROOT.parent / "data" / "kokoro",
+    ]
+    model_names = ("kokoro-v1.0.int8.onnx", "kokoro-v1.0.fp16.onnx", "kokoro-v1.0.onnx")
+    for folder in candidates:
+        voices = folder / "voices-v1.0.bin"
+        if not voices.is_file():
+            continue
+        for mname in model_names:
+            model = folder / mname
+            if model.is_file():
+                return model, voices
+    return None, None
+
+
+def _ensure_kokoro_site_packages():
+    """Allow Kokoro/Misaki packages to live alongside weights when the speech venv is read-only."""
+    for folder in (DATA / "models" / "kokoro" / "site-packages", ROOT.parent / "data" / "kokoro" / "site-packages"):
+        if folder.is_dir():
+            text_path = str(folder)
+            if text_path not in sys.path:
+                sys.path.append(text_path)
+
+
+@lru_cache(maxsize=1)
+def kokoro_core():
+    """Lazy-load shared Kokoro-82M ONNX runtime (supports ZH, JA, EN, and cross-lingual blending)."""
+    model_path, voices_path = _find_kokoro_files()
+    if not model_path or not voices_path:
+        return None
+    _ensure_kokoro_site_packages()
+    try:
+        from kokoro_onnx import Kokoro
+        return Kokoro(native_path(model_path), native_path(voices_path))
+    except Exception as exc:
+        print(f"Kokoro ONNX unavailable: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
+@lru_cache(maxsize=1)
+def kokoro_ja_g2p():
+    _ensure_kokoro_site_packages()
+    try:
+        from misaki import ja as misaki_ja
+        g2p_cls = getattr(misaki_ja, "JAG2P", None) or getattr(misaki_ja, "G2P", None)
+        if g2p_cls is None:
+            print("Kokoro JA G2P disabled: misaki.ja exposes neither JAG2P nor G2P", file=sys.stderr, flush=True)
+            return None
+        return g2p_cls()
+    except Exception as exc:
+        print(f"Kokoro JA G2P unavailable: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
+@lru_cache(maxsize=1)
+def kokoro_zh_g2p():
+    _ensure_kokoro_site_packages()
+    try:
+        from misaki import zh as misaki_zh
+        g2p_cls = getattr(misaki_zh, "ZHG2P", None) or getattr(misaki_zh, "G2P", None)
+        if g2p_cls is None:
+            return None
+        return g2p_cls()
+    except Exception as exc:
+        print(f"Kokoro ZH G2P unavailable: {exc}", file=sys.stderr, flush=True)
+        return None
+
+
+@lru_cache(maxsize=1)
+def kokoro_ja():
+    """Backwards-compatible tuple (Kokoro, JAG2P) loader."""
+    kokoro = kokoro_core()
+    g2p = kokoro_ja_g2p() if kokoro is not None else None
+    if kokoro is None or g2p is None:
+        return None
+    return kokoro, g2p
+
+
+def ja_tts_backend():
+    """Return active Japanese TTS engine identifier for diagnostics and health checks."""
+    with _KOKORO_LOCK:
+        if kokoro_ja() is not None:
+            return f"kokoro-82m ({_resolve_ja_voice()})"
+    return "openjtalk"
+
+
+def _fetch_clone_voices():
+    """Query the local GPU Qwen3-TTS voice-cloning sidecar when running."""
+    try:
+        with _LOCAL_OPENER.open(f"{VOICE_CLONE_URL}/v1/voices", timeout=1.0) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict) and data.get("ready"):
+                return {
+                    "ready": True,
+                    "gpu": str(data.get("gpu") or data.get("device") or ""),
+                    "voices": list(data.get("voices") or []),
+                }
+    except Exception:
+        pass
+    return {"ready": False, "gpu": "", "voices": []}
+
+
+def _synth_voice_clone(text, language, voice_id):
+    """Synthesize text via the local RTX Qwen3-TTS voice-cloning server."""
+    payload = json.dumps(
+        {"text": text, "language": language, "voice": voice_id},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{VOICE_CLONE_URL}/v1/clone",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    with _LOCAL_OPENER.open(req, timeout=45) as resp:
+        wav_bytes = resp.read()
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        rate = wav.getframerate()
+        frames = wav.getnframes()
+        raw = wav.readframes(frames)
+    if not raw or rate <= 0:
+        return None, 0
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32), int(rate)
+
+
+def list_local_voices():
+    """Return available offline ZH, JA, and local GPU cloned voices for classroom voice matching."""
+    with _KOKORO_LOCK:
+        kokoro = kokoro_core()
+        ja_ready = kokoro is not None and kokoro_ja_g2p() is not None
+        zh_ready = kokoro is not None and kokoro_zh_g2p() is not None
+        available_kokoro = set(kokoro.get_voices()) if kokoro is not None else set()
+
+    clone_info = _fetch_clone_voices()
+    cloned_voices = clone_info["voices"]
+
+    zh_voices = [
+        {"id": "melo_zh", "name": "MeloTTS 标准中文女声", "engine": "melo", "gender": "female", "blendable": False},
+    ]
+    zh_meta = [
+        ("zf_xiaoxiao", "晓晓 (Kokoro 女 · 清亮自然)", "female"),
+        ("zf_xiaoni", "晓妮 (Kokoro 女 · 温润柔和)", "female"),
+        ("zf_xiaobei", "晓贝 (Kokoro 女 · 轻快清晰)", "female"),
+        ("zf_xiaoyi", "晓伊 (Kokoro 女 · 温柔知性)", "female"),
+        ("zm_yunxi", "云希 (Kokoro 男 · 清朗温和)", "male"),
+        ("zm_yunjian", "云健 (Kokoro 男 · 沉稳有力)", "male"),
+        ("zm_yunxia", "云夏 (Kokoro 男 · 年轻明快)", "male"),
+        ("zm_yunyang", "云扬 (Kokoro 男 · 播报稳重)", "male"),
+    ]
+    if zh_ready:
+        for vid, label, gender in zh_meta:
+            if vid in available_kokoro:
+                zh_voices.append({"id": vid, "name": label, "engine": "kokoro", "gender": gender, "blendable": True})
+
+    ja_meta = [
+        ("jf_alpha", "Alpha (Kokoro 女 · 清亮标准)", "female"),
+        ("jf_gongitsune", "Gongitsune (Kokoro 女 · 柔和叙事)", "female"),
+        ("jf_nezumi", "Nezumi (Kokoro 女 · 轻快活泼)", "female"),
+        ("jf_tebukuro", "Tebukuro (Kokoro 女 · 温润沉稳)", "female"),
+        ("jm_kumo", "Kumo (Kokoro 男 · 沉稳清晰)", "male"),
+    ]
+    ja_voices = []
+    if ja_ready:
+        for vid, label, gender in ja_meta:
+            if vid in available_kokoro:
+                ja_voices.append({"id": vid, "name": label, "engine": "kokoro", "gender": gender, "blendable": True})
+    ja_voices.append({"id": "openjtalk", "name": "OpenJTalk Mei (旧版机械音对比)", "engine": "openjtalk", "gender": "female", "blendable": False})
+
+    return {
+        "kokoroReady": ja_ready,
+        "kokoroZhReady": zh_ready,
+        "cloneReady": clone_info["ready"],
+        "cloneGpu": clone_info["gpu"],
+        "clonedVoices": cloned_voices,
+        "defaultZhVoice": DEFAULT_ZH_VOICE,
+        "defaultJaVoice": _resolve_ja_voice(),
+        "zhVoices": zh_voices,
+        "jaVoices": ja_voices,
+        "allKokoroVoices": sorted(available_kokoro),
+    }
+
+
+def warm_voices():
+    """Thread-safe startup pre-warm for Mandarin MeloTTS and Japanese/Chinese Kokoro neural TTS."""
+    with _MANDARIN_LOCK:
+        try:
+            mandarin_voice()
+        except Exception as exc:
+            print(f"Mandarin TTS warmup skipped: {exc}", file=sys.stderr, flush=True)
+    with _KOKORO_LOCK:
+        try:
+            if kokoro_ja() is not None:
+                zh_ok = kokoro_zh_g2p() is not None
+                print(
+                    f"Japanese neural TTS ready: Kokoro-82M ({_resolve_ja_voice()})"
+                    + (" + Kokoro ZH cross-lingual blending" if zh_ok else ""),
+                    flush=True,
+                )
+        except Exception as exc:
+            print(f"Kokoro TTS warmup skipped: {exc}", file=sys.stderr, flush=True)
+
+
+def warm_mandarin():
+    """Backwards-compatible alias for warm_voices()."""
+    warm_voices()
+
+
+def _normalize_zh_tts(text):
+    cleaned = text.translate(_ZH_REPLACE)
+    cleaned = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"百分之\1", cleaned)
+    cleaned = re.sub(r"[%#@*_`~^\\]+", " ", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ，,。、")
+    return cleaned
+
+
+def _silent_wav(rate=RATE, duration_ms=120):
+    frames = max(1, int(rate * duration_ms / 1000))
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((1, 2, int(rate), 0, "NONE", "not compressed"))
+        wav.writeframes(bytes(frames * 2))
+    return out.getvalue()
+
+
+def _normalize_pcm_rms(samples, target_rms=3600.0, max_peak=29500.0):
+    """Match perceived loudness across MeloTTS, Kokoro ZH/JA, OpenJTalk, and Qwen3-TTS clone."""
+    arr = np.asarray(samples, dtype=np.float32)
+    if arr.size == 0:
+        return arr
+    # Measure RMS over active non-silent samples so trailing silence does not skew loudness
+    active = arr[np.abs(arr) > 120.0]
+    rms = float(np.sqrt(np.mean(active * active))) if active.size > 64 else float(np.sqrt(np.mean(arr * arr)))
+    if rms < 1.0:
+        return arr
+    gain = min(target_rms / rms, 8.0)
+    peak = float(np.max(np.abs(arr)))
+    if peak * gain > max_peak:
+        gain = max_peak / peak
+    return arr * gain
+
+
+def _pcm16_wav(samples, rate):
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((1, 2, int(rate), 0, "NONE", "not compressed"))
+        wav.writeframes(np.clip(samples, -32768, 32767).astype("<i2").tobytes())
+    return out.getvalue()
+
+
+def _resample_audio(samples, src_rate, dst_rate):
+    samples = np.asarray(samples, dtype=np.float32)
+    if len(samples) == 0 or src_rate == dst_rate:
+        return samples
+    common = math.gcd(int(src_rate), int(dst_rate))
+    return resample_poly(samples, int(dst_rate) // common, int(src_rate) // common).astype(np.float32)
+
+
+def _resolve_ja_voice(voice=""):
+    v = (voice or "").strip().lower()
+    if v in KOKORO_JA_VOICES:
+        return v
+    if DEFAULT_JA_VOICE in KOKORO_JA_VOICES:
+        return DEFAULT_JA_VOICE
+    return "jf_alpha"
+
+
+def _resolve_kokoro_style(kokoro, primary_voice, fallback_voice, blend_voice="", blend_ratio=0.0):
+    available = set(kokoro.get_voices())
+    primary = (primary_voice or "").strip().lower()
+    if primary not in available:
+        primary = fallback_voice if fallback_voice in available else next(iter(available))
+    ratio = max(0.0, min(1.0, float(blend_ratio or 0.0)))
+    partner = (blend_voice or "").strip().lower()
+    if ratio > 0.0 and partner in available and partner != primary:
+        v1 = kokoro.get_voice_style(primary)
+        v2 = kokoro.get_voice_style(partner)
+        return ((1.0 - ratio) * v1 + ratio * v2).astype(np.float32)
+    return primary
+
+
+def _synth_kokoro(text, language, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    with _KOKORO_LOCK:
+        kokoro = kokoro_core()
+        if kokoro is None:
+            return None, 0
+        g2p = kokoro_ja_g2p() if language == "ja" else kokoro_zh_g2p()
+        if g2p is None:
+            return None, 0
+        out = g2p(text)
+        phonemes = out[0] if isinstance(out, tuple) else str(out or "")
+        if language == "zh":
+            phonemes = phonemes.translate(_ZH_PUNCT_FOR_KOKORO)
+            phonemes = re.sub(r"\s+", " ", phonemes)
+        phonemes = phonemes.strip()
+        if not phonemes:
+            return None, 0
+        fallback = _resolve_ja_voice() if language == "ja" else "zf_xiaoxiao"
+        style = _resolve_kokoro_style(kokoro, voice, fallback, blend_voice=blend_voice, blend_ratio=blend_ratio)
+        samples, rate = kokoro.create(
+            phonemes,
+            voice=style,
+            speed=speed,
+            is_phonemes=True,
+        )
+    if samples is None or len(samples) == 0 or int(rate or 0) <= 0:
+        return None, 0
+    return np.asarray(samples, dtype=np.float32) * 32767.0, int(rate)
+
+
+def _synth_ja_kokoro(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    return _synth_kokoro(text, "ja", voice=voice, speed=speed, blend_voice=blend_voice, blend_ratio=blend_ratio)
+
+
+def _normalize_ja_tts(text):
+    # Strip inline furigana readings like 大丈夫（だいじょうぶ） so TTS does not read kanji twice.
+    cleaned = re.sub(r"([\u4e00-\u9fff々])[（(][\u3040-\u30ffー・\s]+[）)]", r"\1", text)
+    cleaned = re.sub(r"[［］\[\]（）()　]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _synth_segment_pcm(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0):
+    pcm, rate, _ = _synth_segment_pcm_meta(
+        text, language, speed=speed, voice=voice, blend_voice=blend_voice, blend_ratio=blend_ratio
+    )
+    return pcm, rate
+
+
+def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0):
+    spd = max(0.5, min(2.0, float(speed or 1.0)))
+    req_voice = (voice or "").strip()
+    req_voice_lower = req_voice.lower()
+    if language == "zh":
+        cleaned = _normalize_zh_tts(text)
+        if not cleaned or not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", cleaned):
+            return None, 0, "silent"
+        effective_zh = req_voice_lower or DEFAULT_ZH_VOICE.strip().lower()
+        if effective_zh.startswith("clone:"):
+            pcm, rate = _synth_voice_clone(cleaned, "zh", req_voice or DEFAULT_ZH_VOICE.strip())
+            return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{req_voice or DEFAULT_ZH_VOICE.strip()}"
+        if effective_zh and effective_zh != "melo_zh":
+            try:
+                audio, rate = _synth_kokoro(
+                    cleaned,
+                    "zh",
+                    voice=effective_zh,
+                    speed=spd,
+                    blend_voice=blend_voice,
+                    blend_ratio=blend_ratio,
+                )
+                if audio is not None and len(audio) > 0 and rate > 0:
+                    tag = f"kokoro-zh:{effective_zh}"
+                    if blend_voice and float(blend_ratio or 0) > 0:
+                        tag += f"+{blend_voice}@{round(float(blend_ratio) * 100)}%"
+                    return _normalize_pcm_rms(audio), rate, tag
+            except Exception as exc:
+                print(f"Kokoro ZH synth failed, falling back to MeloTTS: {exc}", file=sys.stderr, flush=True)
+        with _MANDARIN_LOCK:
+            generated = mandarin_voice().generate(cleaned, sid=0, speed=spd)
+        samples = getattr(generated, "samples", None)
+        rate = int(getattr(generated, "sample_rate", 0) or 0)
+        if not samples or rate <= 0:
+            return None, 0, "silent"
+        return _normalize_pcm_rms(np.asarray(samples, dtype=np.float32) * 32767.0), rate, "melo-zh"
+    if language == "ja":
+        cleaned = _normalize_ja_tts(text)
+        if not cleaned or not re.search(r"[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]", cleaned):
+            return None, 0, "silent"
+        effective_ja = req_voice_lower or DEFAULT_JA_VOICE.strip().lower()
+        if effective_ja.startswith("clone:"):
+            pcm, rate = _synth_voice_clone(cleaned, "ja", req_voice or DEFAULT_JA_VOICE.strip())
+            return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{req_voice or DEFAULT_JA_VOICE.strip()}"
+        if req_voice_lower != "openjtalk":
+            # Prefer Kokoro-82M neural Japanese voice; fall back cleanly to OpenJTalk if unavailable.
+            try:
+                audio, rate = _synth_kokoro(
+                    cleaned,
+                    "ja",
+                    voice=req_voice_lower,
+                    speed=spd,
+                    blend_voice=blend_voice,
+                    blend_ratio=blend_ratio,
+                )
+                if audio is not None and len(audio) > 0 and rate > 0:
+                    tag = f"kokoro-ja:{req_voice_lower or _resolve_ja_voice()}"
+                    if blend_voice and float(blend_ratio or 0) > 0:
+                        tag += f"+{blend_voice}@{round(float(blend_ratio) * 100)}%"
+                    return _normalize_pcm_rms(audio), rate, tag
+            except Exception as exc:
+                print(f"Kokoro JA synth failed, falling back to OpenJTalk: {exc}", file=sys.stderr, flush=True)
+        with _JTALK_LOCK:
+            try:
+                audio, rate = open_jtalk().tts(cleaned, speed=spd)
+            except TypeError:
+                audio, rate = open_jtalk().tts(cleaned)
+        if audio is None or len(audio) == 0 or int(rate or 0) <= 0:
+            return None, 0, "silent"
+        return _normalize_pcm_rms(np.asarray(audio, dtype=np.float32)), int(rate), "openjtalk"
+    raise ValueError("示范朗读支持中文和日语。")
+
+
+def _split_bilingual_segments(text, voice=""):
+    """Split arbitrary text into (lang, chunk) pairs for seamless ZH/JA synthesis."""
+    cleaned = re.sub(r"[*_`#]+", "", text).strip()
+    if not cleaned:
+        return []
+    voice_lower = (voice or "").strip().lower()
+    prefer_ja = voice_lower.startswith(("jf_", "jm_", "ja"))
+
+    if prefer_ja:
+        raw_parts = [("ja", cleaned)]
+    else:
+        # Check if the text looks predominantly Japanese (contains kana with few non-Japanese hints)
+        has_kana = bool(re.search(r"[\u3040-\u30ff]", cleaned))
+        if not has_kana:
+            raw_parts = [("zh", cleaned)]
+        else:
+            raw_parts = []
+            for part in re.split(r"(「[^」]*[\u3040-\u30ff][^」]*」)", cleaned):
+                if not part:
+                    continue
+                if re.match(r"^「[^」]*[\u3040-\u30ff][^」]*」$", part):
+                    raw_parts.append(("ja", part[1:-1]))
+                else:
+                    for sub in re.split(r"([～〜]?[\u3040-\u30ffー]+(?:[・、\s]?[\u3040-\u30ffー]+)*)", part):
+                        if not sub:
+                            continue
+                        lang = "ja" if re.search(r"[\u3040-\u30ff]", sub) else "zh"
+                        raw_parts.append((lang, sub))
+
+    # Bound each chunk <= 140 chars along sentence punctuation for fast, clean synthesis
+    chunks = []
+    for lang, part in raw_parts:
+        buf = ""
+        for sent in re.findall(r"[^。！？!?；;\n]+[。！？!?；;\n]*", part) or [part]:
+            if buf and len(buf) + len(sent) > 140:
+                chunks.append((lang, buf.strip()))
+                buf = ""
+            for ch in sent:
+                if len(buf) >= 140:
+                    chunks.append((lang, buf.strip()))
+                    buf = ""
+                buf += ch
+        if buf.strip():
+            chunks.append((lang, buf.strip()))
+    return chunks
+
+
+def synthesize_bilingual_wav(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    """OpenAI-compatible /v1/audio/speech synthesizer combining Kokoro/MeloTTS (ZH) and Kokoro/OpenJTalk (JA)."""
+    out_rate = 24000
+    pause = np.zeros(int(out_rate * 0.08), dtype=np.float32)
+    pieces = []
+    req_voice = (voice or "").strip().lower()
+    for lang, chunk in _split_bilingual_segments(text, voice=req_voice):
+        seg_voice = req_voice
+        seg_blend = blend_voice
+        seg_ratio = blend_ratio
+        if lang == "ja" and req_voice.startswith(("zf_", "zm_")):
+            # Gender-match JA voice & apply subtle cross-lingual timbre blend when caller selected a Kokoro ZH voice.
+            seg_voice = "jm_kumo" if req_voice.startswith("zm_") else _resolve_ja_voice()
+            if not seg_blend:
+                seg_blend = req_voice
+                seg_ratio = seg_ratio or 0.3
+        elif lang == "zh" and req_voice.startswith(("jf_", "jm_")):
+            seg_voice = "zm_yunxi" if req_voice.startswith("jm_") else "zf_xiaoxiao"
+            if not seg_blend:
+                seg_blend = req_voice
+                seg_ratio = seg_ratio or 0.3
+        pcm, rate = _synth_segment_pcm(
+            chunk, lang, speed=speed, voice=seg_voice, blend_voice=seg_blend, blend_ratio=seg_ratio
+        )
+        if pcm is None or rate <= 0:
+            continue
+        if pieces:
+            pieces.append(pause)
+        pieces.append(_resample_audio(pcm, rate, out_rate))
+    if not pieces:
+        return _silent_wav(rate=out_rate)
+    return _pcm16_wav(np.concatenate(pieces), out_rate)
+
+
+def reference_wav_with_meta(text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    pcm, rate, actual = _synth_segment_pcm_meta(
+        text, language, speed=speed, voice=voice, blend_voice=blend_voice, blend_ratio=blend_ratio
+    )
+    if pcm is None or rate <= 0:
+        return _silent_wav(), actual
+    return _pcm16_wav(pcm, rate), actual
+
+
+def reference_wav(text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
+    wav, _ = reference_wav_with_meta(
+        text, language=language, voice=voice, speed=speed, blend_voice=blend_voice, blend_ratio=blend_ratio
+    )
+    return wav
+
+
+def compare_phones(expected, heard):
+    """Minimum-edit alignment; offsets refer to the expected phoneme sequence."""
+    if not expected or not heard:
+        raise ValueError("未能提取可比较的日语音素，请重新朗读。")
+    rows, cols = len(expected), len(heard)
+    cost = [list(range(cols + 1))]
+    for i, target in enumerate(expected, 1):
+        prev = cost[-1]
+        row = [i]
+        for j, actual in enumerate(heard, 1):
+            row.append(min(prev[j-1] + (target != actual), prev[j] + 1, row[-1] + 1))
+        cost.append(row)
+    i, j = rows, cols
+    edits = []
+    while i or j:
+        if i and j and cost[i][j] == cost[i-1][j-1] + (expected[i-1] != heard[j-1]):
+            i, j = i-1, j-1
+            if expected[i] != heard[j]:
+                edits.append(dict(at=i, expected=expected[i], heard=heard[j]))
+        elif i and cost[i][j] == cost[i-1][j] + 1:
+            i -= 1
+            edits.append(dict(at=i, expected=expected[i], heard=""))
+        else:
+            j -= 1
+            edits.append(dict(at=i, expected="", heard=heard[j]))
+    edits.reverse()
+    score = round(100 * max(0, 1 - len(edits) / rows))
+    completeness = round(100 * (1 - sum(not edit["heard"] for edit in edits) / rows))
+    return ({"pronScore": score, "accuracyScore": score, "completenessScore": completeness},
+            {"expected": expected, "heard": heard, "edits": edits})
+
+
+def speech_phones(symbols):
+    # OpenJTalk marks devoiced vowels in upper case. Both are accepted here.
+    skip = {"PAD", "UNK", "SOS", "EOS", "sil", "pau", "sp", "|", ""}
+    return [s.lower() if s in ("I", "U") else s for s in symbols if s not in skip]
+
+
+class ClassroomSpeech:
+    def __init__(self, models):
+        import onnxruntime as ort
+        self.models = models
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        self.phone_model = ort.InferenceSession(str(models / "model_q4.onnx"), options,
+                                                providers=["CPUExecutionProvider"])
+        vocab = json.loads((models / "vocab.json").read_text(encoding="utf-8"))
+        self.symbols = {value: key for key, value in vocab.items()}
+        self.recognizer("ja")
+
+    @lru_cache(maxsize=2)
+    def recognizer(self, language):
+        import sherpa_onnx
+        return sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=native_path(self.models / "model.int8.onnx"), tokens=native_path(self.models / "tokens.txt"),
+            language=language, use_itn=True, num_threads=2, provider="cpu")
+
+    def transcribe(self, audio, language):
+        with _ASR_LOCK:
+            recognizer = self.recognizer(language)
+            stream = recognizer.create_stream()
+            stream.accept_waveform(RATE, audio)
+            recognizer.decode_stream(stream)
+            return re.sub(r"<\|[^|]*\|>", "", stream.result.text).strip()
+
+    def assess(self, text, audio):
+        with _JTALK_LOCK:
+            expected = speech_phones(open_jtalk().g2p(text).split())
+        # The model card specifies unnormalised 16 kHz mono audio; short
+        # syllables benefit from 150 ms silence on either side.
+        samples = np.pad(audio, (2400, 2400))[None, :].astype(np.float32)
+        feed = {}
+        for item in self.phone_model.get_inputs():
+            if item.name == "input_values":
+                feed[item.name] = samples
+            elif item.name == "attention_mask":
+                feed[item.name] = np.ones(samples.shape, dtype=np.int64)
+            else:
+                raise RuntimeError("Unexpected Japanese phoneme model input: " + item.name)
+        with _PHONE_LOCK:
+            logits = self.phone_model.run(["logits"], feed)[0][0]
+        heard = speech_phones(self.symbols[int(k)] for k, _ in itertools.groupby(logits.argmax(axis=-1)))
+        scores, comparison = compare_phones(expected, heard)
+        return dict(referenceText=text, recognizedText=self.transcribe(audio, "ja"), language="ja-JP",
+                    scores=scores, words=[], phoneComparison=comparison)

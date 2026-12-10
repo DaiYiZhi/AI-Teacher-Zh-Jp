@@ -1,0 +1,28 @@
+"""Exercise real local models on a short synthesized Japanese utterance."""
+from engine import ClassroomSpeech, DATA, pcm_audio, reference_wav
+
+text = "切手を二枚ください。"
+audio = pcm_audio(reference_wav(text))
+engine = ClassroomSpeech(DATA / "models")
+result = engine.assess(text, audio)
+if not result["recognizedText"] or not result["phoneComparison"]["heard"]:
+    raise SystemExit("Japanese speech inference returned no transcript or phonemes.")
+print("Reference:", text)
+print("SenseVoice:", result["recognizedText"])
+print("Reference phonemes:", " ".join(result["phoneComparison"]["expected"]))
+print("Recorded phonemes:", " ".join(result["phoneComparison"]["heard"]))
+print("Practice match:", result["scores"]["pronScore"])
+
+matched = engine.assess("切手", pcm_audio(reference_wav("切手")))
+omitted = engine.assess("切手", pcm_audio(reference_wav("来て")))
+missing_closure = any(edit["expected"] == "cl" and not edit["heard"]
+                      for edit in omitted["phoneComparison"]["edits"])
+if not missing_closure or matched["scores"]["pronScore"] <= omitted["scores"]["pronScore"]:
+    raise SystemExit("Sokuon contrast failed: expected 切手 and 来て to be distinguished.")
+print("Sokuon contrast: 切手 vs 来て", omitted["phoneComparison"]["edits"])
+
+mandarin = pcm_audio(reference_wav("今天我们一起学习日语。", "zh"))
+transcript = engine.transcribe(mandarin, "zh")
+if not transcript.strip():
+    raise SystemExit("Mandarin classroom voice returned no usable speech.")
+print("Mandarin teacher:", transcript)

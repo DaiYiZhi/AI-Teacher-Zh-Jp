@@ -1,0 +1,522 @@
+'use client';
+
+import { playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
+import {
+  DEFAULT_TTS_VOICES,
+  TTS_PROVIDERS,
+  resolveTTSModelForVoice,
+} from '@/lib/audio/constants';
+import { getVoxCPMProviderOptions } from '@/lib/audio/voxcpm-voices';
+import { useSettingsStore } from '@/lib/store/settings';
+import type { Pair, Section } from './lesson';
+
+export type SpeechLine = { lang: 'ja' | 'zh'; text: string };
+export type ClassroomVoiceEngine = 'local' | 'openmaic-tts';
+
+export interface ClassroomVoicePrefs {
+  /** 'local': offline Kokoro-82M + MeloTTS with cross-lingual style blending
+   *  'openmaic-tts': follow OpenMAIC TTS Settings (MiniMax / ElevenLabs / Azure / OpenAI / Qwen Clone / VoxCPM2 / Custom) */
+  engine: ClassroomVoiceEngine;
+  zhVoice: string;
+  jaVoice: string;
+  /** 0.0 - 0.65: symmetric style-vector blend between Kokoro ZH and Kokoro JA voices */
+  crossBlend: number;
+  speed: number;
+  /** When engine === 'openmaic-tts', share one multilingual/cloned voice across ZH & JA */
+  sharedExternalVoice: boolean;
+  externalZhVoice: string;
+  externalJaVoice: string;
+}
+
+export interface LocalVoiceOption {
+  id: string;
+  name: string;
+  engine: 'kokoro' | 'melo' | 'openjtalk' | 'qwen3-clone';
+  gender: 'female' | 'male';
+  blendable: boolean;
+  hasRefText?: boolean;
+}
+
+export interface LocalVoicesCatalog {
+  backendStatus: 'ok' | 'stale' | 'offline';
+  kokoroReady: boolean;
+  kokoroZhReady: boolean;
+  cloneReady: boolean;
+  cloneGpu: string;
+  clonedVoices: LocalVoiceOption[];
+  defaultZhVoice: string;
+  defaultJaVoice: string;
+  zhVoices: LocalVoiceOption[];
+  jaVoices: LocalVoiceOption[];
+  allKokoroVoices: string[];
+}
+
+export interface VoicePreset {
+  id: string;
+  name: string;
+  tag: string;
+  zhVoice: string;
+  jaVoice: string;
+  crossBlend: number;
+}
+
+export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v1';
+
+export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
+  engine: 'local',
+  zhVoice: 'zf_xiaoxiao',
+  jaVoice: 'jf_alpha',
+  crossBlend: 0.35,
+  speed: 1.0,
+  sharedExternalVoice: true,
+  externalZhVoice: '',
+  externalJaVoice: '',
+};
+
+export const VOICE_PRESETS: VoicePreset[] = [
+  {
+    id: 'bright-female',
+    name: '清亮女师',
+    tag: '晓晓 + Alpha · 35%融合',
+    zhVoice: 'zf_xiaoxiao',
+    jaVoice: 'jf_alpha',
+    crossBlend: 0.35,
+  },
+  {
+    id: 'warm-female',
+    name: '温润女师',
+    tag: '晓妮 + Tebukuro · 35%融合',
+    zhVoice: 'zf_xiaoni',
+    jaVoice: 'jf_tebukuro',
+    crossBlend: 0.35,
+  },
+  {
+    id: 'lively-female',
+    name: '轻快女师',
+    tag: '晓贝 + Nezumi · 30%融合',
+    zhVoice: 'zf_xiaobei',
+    jaVoice: 'jf_nezumi',
+    crossBlend: 0.3,
+  },
+  {
+    id: 'calm-male',
+    name: '沉稳男师',
+    tag: '云希 + Kumo · 35%融合',
+    zhVoice: 'zm_yunxi',
+    jaVoice: 'jm_kumo',
+    crossBlend: 0.35,
+  },
+  {
+    id: 'midpoint-clone',
+    name: '极度贴近（中点同人感）',
+    tag: '晓伊 + Gongitsune · 50%中点',
+    zhVoice: 'zf_xiaoyi',
+    jaVoice: 'jf_gongitsune',
+    crossBlend: 0.5,
+  },
+  {
+    id: 'classic-split',
+    name: '经典清晰（不融合）',
+    tag: 'MeloTTS + Alpha · 0%',
+    zhVoice: 'melo_zh',
+    jaVoice: 'jf_alpha',
+    crossBlend: 0,
+  },
+];
+
+export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
+  backendStatus: 'offline',
+  kokoroReady: true,
+  kokoroZhReady: true,
+  cloneReady: false,
+  cloneGpu: '',
+  clonedVoices: [],
+  defaultZhVoice: 'zf_xiaoxiao',
+  defaultJaVoice: 'jf_alpha',
+  zhVoices: [
+    { id: 'zf_xiaoxiao', name: '晓晓 (Kokoro 女 · 清亮自然)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zf_xiaoni', name: '晓妮 (Kokoro 女 · 温润柔和)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zf_xiaobei', name: '晓贝 (Kokoro 女 · 轻快清晰)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zf_xiaoyi', name: '晓伊 (Kokoro 女 · 温柔知性)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zm_yunxi', name: '云希 (Kokoro 男 · 清朗温和)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunjian', name: '云健 (Kokoro 男 · 沉稳有力)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunxia', name: '云夏 (Kokoro 男 · 年轻明快)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunyang', name: '云扬 (Kokoro 男 · 播报稳重)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'melo_zh', name: 'MeloTTS 标准中文女声', engine: 'melo', gender: 'female', blendable: false },
+  ],
+  jaVoices: [
+    { id: 'jf_alpha', name: 'Alpha (Kokoro 女 · 清亮标准)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'jf_gongitsune', name: 'Gongitsune (Kokoro 女 · 柔和叙事)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'jf_nezumi', name: 'Nezumi (Kokoro 女 · 轻快活泼)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'jf_tebukuro', name: 'Tebukuro (Kokoro 女 · 温润沉稳)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'jm_kumo', name: 'Kumo (Kokoro 男 · 沉稳清晰)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'openjtalk', name: 'OpenJTalk Mei (旧版机械音对比)', engine: 'openjtalk', gender: 'female', blendable: false },
+  ],
+  allKokoroVoices: [],
+};
+
+export function isKokoroVoiceId(voiceId: string): boolean {
+  const v = voiceId.trim().toLowerCase();
+  return Boolean(v) && v !== 'melo_zh' && v !== 'openjtalk' && !v.startsWith('clone:');
+}
+
+export function loadVoicePrefs(): ClassroomVoicePrefs {
+  if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
+  try {
+    const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_VOICE_PREFS };
+    const parsed = JSON.parse(raw) as Partial<ClassroomVoicePrefs>;
+    return {
+      engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
+      zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
+      jaVoice: typeof parsed.jaVoice === 'string' && parsed.jaVoice.trim() ? parsed.jaVoice.trim() : DEFAULT_VOICE_PREFS.jaVoice,
+      crossBlend:
+        typeof parsed.crossBlend === 'number' && Number.isFinite(parsed.crossBlend)
+          ? Math.max(0, Math.min(0.65, parsed.crossBlend))
+          : DEFAULT_VOICE_PREFS.crossBlend,
+      speed:
+        typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
+          ? Math.max(0.75, Math.min(1.35, parsed.speed))
+          : DEFAULT_VOICE_PREFS.speed,
+      sharedExternalVoice:
+        typeof parsed.sharedExternalVoice === 'boolean'
+          ? parsed.sharedExternalVoice
+          : DEFAULT_VOICE_PREFS.sharedExternalVoice,
+      externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
+      externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
+    };
+  } catch {
+    return { ...DEFAULT_VOICE_PREFS };
+  }
+}
+
+export function saveVoicePrefs(prefs: ClassroomVoicePrefs): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(VOICE_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoicesCatalog> {
+  try {
+    const res = await fetch('/api/japanese-classroom/voices', {
+      method: 'GET',
+      cache: 'no-store',
+      signal,
+    });
+    if (res.status === 404) {
+      return {
+        ...FALLBACK_LOCAL_CATALOG,
+        backendStatus: 'stale',
+        kokoroZhReady: false,
+      };
+    }
+    if (!res.ok) return { ...FALLBACK_LOCAL_CATALOG, backendStatus: 'offline' };
+    const data = (await res.json()) as Partial<LocalVoicesCatalog>;
+    if (!Array.isArray(data.zhVoices) || !Array.isArray(data.jaVoices)) {
+      return { ...FALLBACK_LOCAL_CATALOG, backendStatus: 'stale', kokoroZhReady: false };
+    }
+    return {
+      backendStatus: 'ok',
+      kokoroReady: Boolean(data.kokoroReady),
+      kokoroZhReady: Boolean(data.kokoroZhReady),
+      cloneReady: Boolean(data.cloneReady),
+      cloneGpu: typeof data.cloneGpu === 'string' ? data.cloneGpu : '',
+      clonedVoices: Array.isArray(data.clonedVoices) ? data.clonedVoices : [],
+      defaultZhVoice: data.defaultZhVoice || DEFAULT_VOICE_PREFS.zhVoice,
+      defaultJaVoice: data.defaultJaVoice || DEFAULT_VOICE_PREFS.jaVoice,
+      zhVoices: data.zhVoices,
+      jaVoices: data.jaVoices,
+      allKokoroVoices: Array.isArray(data.allKokoroVoices) ? data.allKokoroVoices : [],
+    };
+  } catch {
+    return { ...FALLBACK_LOCAL_CATALOG, backendStatus: 'offline' };
+  }
+}
+
+export const aloud = (p: Pair): SpeechLine[] => [
+  { lang: 'zh', text: p.zh },
+  { lang: 'ja', text: p.ja },
+];
+
+export function lectureSpeech(section: Section): SpeechLine[] {
+  return [
+    ...aloud(section.teacher),
+    ...section.examples.flatMap((e) => [
+      { lang: 'ja' as const, text: e.ja },
+      { lang: 'zh' as const, text: e.zh },
+    ]),
+    ...aloud(section.question),
+  ];
+}
+
+function cleanForSpeech(raw: string): string {
+  return raw
+    .replace(/[*_`#]+/g, '')
+    .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, (ch) => String('①②③④⑤⑥⑦⑧⑨⑩'.indexOf(ch) + 1))
+    .replace(/[→⇒]/g, '，')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function hasSpeakableContent(text: string, lang: 'ja' | 'zh'): boolean {
+  if (lang === 'ja') {
+    return /[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]/u.test(text);
+  }
+  return /[A-Za-z0-9\u4e00-\u9fff]/u.test(text);
+}
+
+export function speechChunks(lines: SpeechLine[]) {
+  const chunks: SpeechLine[] = [];
+  for (const line of lines) {
+    const cleaned = cleanForSpeech(line.text);
+    // Split quoted Japanese phrases first, then isolate any unquoted Japanese kana runs
+    // so Mandarin engines never receive Japanese kana (which are OOV for MeloTTS / ZHG2P).
+    const rawPieces: SpeechLine[] =
+      line.lang === 'zh'
+        ? cleaned.split(/(「[^」]*[ぁ-ヿ][^」]*」)/u).flatMap((part): SpeechLine[] => {
+            if (/^「[^」]*[ぁ-ヿ][^」]*」$/u.test(part)) {
+              return [{ lang: 'ja', text: part.slice(1, -1) }];
+            }
+            return part
+              .split(/([～〜]?[ぁ-ヿー]+(?:[・、\s]?[ぁ-ヿー]+)*)/u)
+              .filter(Boolean)
+              .map((sub): SpeechLine => ({
+                lang: /[ぁ-ヿ]/u.test(sub) ? 'ja' : 'zh',
+                text: sub,
+              }));
+          })
+        : [{ lang: line.lang, text: cleaned }];
+
+    for (const piece of rawPieces) {
+      const lang = piece.lang;
+      const text = piece.text.trim();
+      if (!hasSpeakableContent(text, lang)) continue;
+      let buffer = '';
+      for (const sentence of text.match(/[^。！？!?；;]+[。！？!?；;]*/gu) || [text]) {
+        if (buffer && (buffer + sentence).length > 140) {
+          if (hasSpeakableContent(buffer, lang)) chunks.push({ lang, text: buffer.trim() });
+          buffer = '';
+        }
+        for (const ch of sentence) {
+          if ((buffer + ch).length > 140) {
+            if (hasSpeakableContent(buffer, lang)) chunks.push({ lang, text: buffer.trim() });
+            buffer = '';
+          }
+          buffer += ch;
+        }
+      }
+      if (buffer.trim() && hasSpeakableContent(buffer, lang)) {
+        chunks.push({ lang, text: buffer.trim() });
+      }
+    }
+  }
+  return chunks;
+}
+
+async function synthesizeLocalChunk(
+  text: string,
+  lang: 'ja' | 'zh',
+  prefs: ClassroomVoicePrefs,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const form = new FormData();
+  form.set('referenceText', text);
+  form.set('language', lang);
+  const voice = lang === 'zh' ? prefs.zhVoice : prefs.jaVoice;
+  if (voice) form.set('voice', voice);
+  form.set('speed', String(prefs.speed || 1.0));
+  if (prefs.crossBlend > 0 && isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice)) {
+    const partner = lang === 'zh' ? prefs.jaVoice : prefs.zhVoice;
+    if (partner && partner !== voice) {
+      form.set('blendVoice', partner);
+      form.set('blendRatio', String(prefs.crossBlend));
+    }
+  }
+  const res = await fetch('/api/pronunciation/local/reference', {
+    method: 'POST',
+    body: form,
+    signal,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error || `Speech service: HTTP ${res.status}`);
+  }
+  return res.blob();
+}
+
+async function synthesizeOpenMAICChunk(
+  text: string,
+  lang: 'ja' | 'zh',
+  prefs: ClassroomVoicePrefs,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const state = useSettingsStore.getState();
+  const providerId = state.ttsProviderId;
+  const providerConfig = state.ttsProvidersConfig[providerId];
+  const providerMeta = TTS_PROVIDERS[providerId as keyof typeof TTS_PROVIDERS];
+  const defaultVoice =
+    state.ttsVoice ||
+    DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
+    'default';
+
+  const voice = prefs.sharedExternalVoice
+    ? defaultVoice
+    : (lang === 'zh' ? prefs.externalZhVoice.trim() : prefs.externalJaVoice.trim()) || defaultVoice;
+
+  const modelId = resolveTTSModelForVoice(
+    providerId,
+    voice,
+    providerConfig?.modelId || providerMeta?.defaultModelId || '',
+  );
+
+  const providerOptions =
+    providerId === 'voxcpm-tts'
+      ? {
+          ...(providerConfig?.providerOptions || {}),
+          ...(await getVoxCPMProviderOptions(voice, {
+            role: 'teacher',
+            locale: lang === 'ja' ? 'ja-JP' : 'zh-CN',
+          })),
+        }
+      : providerConfig?.providerOptions;
+
+  const body: Record<string, unknown> = {
+    text,
+    audioId: `jp-${lang}`,
+    ttsProviderId: providerId,
+    ttsModelId: modelId,
+    ttsVoice: voice,
+    ttsSpeed: prefs.speed || state.ttsSpeed || 1.0,
+  };
+  if (providerConfig?.apiKey?.trim()) body.ttsApiKey = providerConfig.apiKey;
+  const customBaseUrl = providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl || '';
+  if (customBaseUrl.trim()) body.ttsBaseUrl = customBaseUrl;
+  if (providerOptions) body.ttsProviderOptions = providerOptions;
+
+  const res = await fetch('/api/generate/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  });
+  const data = await res.json().catch(() => ({ error: res.statusText }));
+  if (!res.ok || !data.base64) {
+    throw new Error(data.error || `OpenMAIC TTS failed (HTTP ${res.status})`);
+  }
+  const binaryStr = atob(data.base64 as string);
+  const bytes = new Uint8Array(binaryStr.length);
+  for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+  return new Blob([bytes], { type: `audio/${(data.format as string) || 'mp3'}` });
+}
+
+async function playBlob(blob: Blob, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const url = URL.createObjectURL(blob);
+  const player = new Audio(url);
+  let abort: () => void = () => {};
+  try {
+    await new Promise<void>((resolve, reject) => {
+      abort = () => reject(new DOMException('Stopped', 'AbortError'));
+      signal.addEventListener('abort', abort, { once: true });
+      player.onended = () => resolve();
+      player.onerror = () => reject(new Error('示范音频未能播放。'));
+      player.play().catch(reject);
+    });
+  } finally {
+    signal.removeEventListener('abort', abort);
+    player.pause();
+    player.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function playBrowserChunks(chunks: SpeechLine[], speed: number, signal: AbortSignal) {
+  for (const { lang, text } of chunks) {
+    signal.throwIfAborted();
+    const language = lang === 'ja' ? 'ja-JP' : 'zh-CN';
+    const playback = playBrowserTTSPreview({ text, voice: language, language, rate: speed });
+    signal.addEventListener('abort', playback.cancel, { once: true });
+    try {
+      await playback.promise;
+    } finally {
+      signal.removeEventListener('abort', playback.cancel);
+    }
+  }
+}
+
+/**
+ * Speak bilingual lines smoothly with 1-chunk-ahead prefetching.
+ * Supports both:
+ *  - Mode 1 ('local'): offline Kokoro-82M / MeloTTS voice pairing + cross-lingual timbre blending
+ *  - Mode 2 ('openmaic-tts'): OpenMAIC TTS Settings (MiniMax / ElevenLabs / Azure / VoxCPM2 / Qwen Clone / OpenAI / Custom)
+ */
+export async function speak(
+  lines: SpeechLine[],
+  local: boolean,
+  signal: AbortSignal,
+  prefsInput?: ClassroomVoicePrefs,
+) {
+  const prefs = prefsInput || loadVoicePrefs();
+  const useExternal = prefs.engine === 'openmaic-tts';
+
+  if (useExternal) {
+    const providerId = useSettingsStore.getState().ttsProviderId;
+    const externalChunks = prefs.sharedExternalVoice
+      ? lines
+          .map((l) => ({ lang: l.lang, text: cleanForSpeech(l.text) }))
+          .filter((l) => hasSpeakableContent(l.text, l.lang))
+      : speechChunks(lines);
+    if (externalChunks.length === 0) return;
+    if (providerId === 'browser-native-tts') {
+      await playBrowserChunks(externalChunks, prefs.speed, signal);
+      return;
+    }
+    let nextPromise: Promise<Blob> | null = synthesizeOpenMAICChunk(
+      externalChunks[0].text,
+      externalChunks[0].lang,
+      prefs,
+      signal,
+    );
+    for (let i = 0; i < externalChunks.length; i++) {
+      signal.throwIfAborted();
+      const currentBlob = await nextPromise!;
+      signal.throwIfAborted();
+      const upcoming = externalChunks[i + 1];
+      nextPromise = upcoming
+        ? synthesizeOpenMAICChunk(upcoming.text, upcoming.lang, prefs, signal)
+        : null;
+      nextPromise?.catch(() => {});
+      await playBlob(currentBlob, signal);
+    }
+    return;
+  }
+
+  const chunks = speechChunks(lines);
+  if (chunks.length === 0) return;
+
+  if (!local) {
+    await playBrowserChunks(chunks, prefs.speed, signal);
+    return;
+  }
+
+  let nextPromise: Promise<Blob> | null = synthesizeLocalChunk(
+    chunks[0].text,
+    chunks[0].lang,
+    prefs,
+    signal,
+  );
+  for (let i = 0; i < chunks.length; i++) {
+    signal.throwIfAborted();
+    const currentBlob = await nextPromise!;
+    signal.throwIfAborted();
+    const upcoming = chunks[i + 1];
+    nextPromise = upcoming
+      ? synthesizeLocalChunk(upcoming.text, upcoming.lang, prefs, signal)
+      : null;
+    nextPromise?.catch(() => {});
+    await playBlob(currentBlob, signal);
+  }
+}

@@ -1,0 +1,199 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { NextRequest } from 'next/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST } from '@/app/api/japanese-classroom/[action]/route';
+import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
+import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
+import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
+import { speechChunks } from '@/lib/japanese-classroom/voice';
+import {
+  loadWorkspaceCatalog,
+  loadWorkspaceUnit,
+} from '@/lib/japanese-classroom/workspace-bridge';
+
+const { llm } = vi.hoisted(() => ({ llm: vi.fn() }));
+vi.mock('@/lib/ai/llm', () => ({ callLLM: llm }));
+vi.mock('@/lib/server/resolve-model', () => ({
+  resolveModelFromRequest: async () => ({ model: {} }),
+}));
+const source = readFileSync('public/course-outlines/campus.md', 'utf8');
+const post = (action: string, payload: unknown) =>
+  POST(
+    new NextRequest('http://localhost/test', { method: 'POST', body: JSON.stringify(payload) }),
+    { params: Promise.resolve({ action }) },
+  );
+
+beforeEach(() => {
+  llm.mockReset();
+});
+
+describe('bilingual outline-based classes', () => {
+  it('keeps editable Markdown in source order and accepts both built-in lessons', async () => {
+    const raw = await readOutlineFile(
+      new File(['\ufeff' + source.replace(/\r?\n/g, '\r\n')], '校园.MD'),
+    );
+    expect(raw).toBe(source.replace(/\r\n/g, '\n').trim());
+    expect(anchorsMatch(raw, demoPlan)).toBe(true);
+    for (const material of demoLessons) expect(lesson.safeParse(material).success).toBe(true);
+  });
+
+  it('reads the complete outline, retries malformed JSON once, and rejects an invented quotation', async () => {
+    // First attempt emits broken JSON; retry recovers cleanly without failing as 502 UPSTREAM_ERROR.
+    llm
+      .mockResolvedValueOnce({ text: 'not valid json {{{' })
+      .mockResolvedValueOnce({ text: JSON.stringify(demoPlan) });
+    const recovered = await post('plan', { outline: source });
+    expect(recovered.status).toBe(200);
+    expect((await recovered.json()).result.lessons).toHaveLength(2);
+    expect(llm).toHaveBeenCalledTimes(2);
+
+    llm.mockResolvedValue({
+      text: JSON.stringify({
+        title: '错误课次',
+        lessons: [{ title: '课', focus: '目标', anchor: '原文完全没有这个主题' }],
+      }),
+    });
+    expect((await post('plan', { outline: source })).status).toBe(502);
+  });
+
+  it('prepares the selected lesson, accepts its quiz and rejects a mismatched slot', async () => {
+    llm.mockResolvedValue({ text: JSON.stringify(demoLessons[1]) });
+    const args = { outline: source, course: demoPlan.title, selected: demoPlan.lessons[1] };
+    expect((await (await post('lesson', args)).json()).result.title).toBe(demoLessons[1].title);
+    expect(JSON.parse(llm.mock.calls[0][0].prompt).selected.title).toBe(demoLessons[1].title);
+    expect(
+      (await post('lesson', { ...args, selected: { ...args.selected, anchor: '别的课程' } }))
+        .status,
+    ).toBe(400);
+    const invalid = structuredClone(demoLessons[1]);
+    invalid.sections[3].check!.correct = 99;
+    expect(lesson.safeParse(invalid).success).toBe(false);
+  });
+
+  it('answers with both languages, gate signals, and receives the current board and exchange', async () => {
+    const reply = {
+      ja: '食堂でご飯を食べます。',
+      zh: '这里的地点是动作发生的地方。',
+      correction: '',
+      studentIntent: 'question',
+      masterySignal: 'passed',
+      readyForNext: true,
+      readyReason: '已经弄清了「に」和「で」的区别，可以进入随堂检验。',
+      hint: '',
+      srsSignals: [],
+    };
+    llm.mockResolvedValue({ text: JSON.stringify(reply) });
+    const previous = { sectionTitle: '讲解', student: '在教室呢？', teacher: reply };
+    const args = {
+      outline: source,
+      lesson: demoLessons[0],
+      step: 3,
+      history: [previous],
+      student: '为什么用で？',
+      choice: 'に',
+    };
+    expect((await (await post('turn', args)).json()).result).toEqual(reply);
+    const given = JSON.parse(llm.mock.calls[0][0].prompt);
+    expect(given.lesson.sections[given.step].title).toBe('把地点换成食堂');
+    expect(given.history[0]).toEqual(previous);
+    expect(given.choice).toBe('に');
+    expect((await post('turn', { ...args, step: 10 })).status).toBe(400);
+  });
+
+  it('routes quoted and unquoted Japanese separately from Mandarin, strips symbols, and respects chunk limits', () => {
+    const segments = speechChunks([
+      { lang: 'zh', text: '地点后面用**「で」**。① → すみませんが（开场）再听一次。' },
+      { lang: 'zh', text: '好'.repeat(370) },
+    ]);
+    expect(segments).toContainEqual({ lang: 'ja', text: 'で' });
+    expect(segments).toContainEqual({ lang: 'ja', text: 'すみませんが' });
+    expect(segments.every((s) => s.text.length <= 150 && !s.text.includes('**') && !s.text.includes('①'))).toBe(true);
+  });
+
+  it('matches Markdown headings cleanly against our N4 and N5 Lesson 1 outlines', () => {
+    const n4Path = path.resolve(process.cwd(), '..', 'curriculum/N4/lesson-01-explaining-and-asking-help.md');
+    const n4Raw = readFileSync(n4Path, 'utf8');
+    expect(
+      anchorsMatch(n4Raw, {
+        title: 'N4 第 1 课',
+        lessons: [
+          {
+            title: '说明情况与礼貌求助',
+            focus: '～んです / ～たらいいですか / ～ていただけませんか',
+            anchor: 'JLPT N4 第 1 课：说明情况与礼貌求助',
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it('evaluates 3-dimension lesson gate (HOLD -> CONDITIONAL_PASS -> PASS)', () => {
+    const material = demoLessons[0];
+    const hold = evaluateLessonGate({
+      material,
+      answers: {},
+      scores: {},
+      turns: [],
+      remediationRounds: 0,
+    });
+    expect(hold.decision).toBe('HOLD');
+    expect(hold.unlockExercises).toBe(false);
+
+    const conditional = evaluateLessonGate({
+      material,
+      answers: { '3': 1 },
+      scores: {},
+      turns: [],
+      remediationRounds: 2,
+    });
+    expect(conditional.decision).toBe('CONDITIONAL_PASS');
+    expect(conditional.unlockExercises).toBe(true);
+
+    const pass = evaluateLessonGate({
+      material,
+      answers: { '3': 1 },
+      scores: {
+        '3/0': { value: 90, hint: 'ok' },
+        '2/0': { value: 85, hint: 'ok' },
+      },
+      turns: [
+        {
+          step: 1,
+          sectionTitle: '讲解',
+          student: 'にを使います',
+          teacher: { ja: '正解！', zh: '对！', correction: '', masterySignal: 'passed', readyForNext: true },
+        },
+        {
+          step: 3,
+          sectionTitle: '练习',
+          student: '食堂で食べます',
+          teacher: { ja: '自然です！', zh: '很自然！', correction: '', masterySignal: 'passed', readyForNext: true },
+        },
+        {
+          step: 4,
+          sectionTitle: '小结',
+          student: '家にいます。家で本を読みます。',
+          teacher: { ja: '完璧です！', zh: '太棒了！', correction: '' },
+        },
+      ],
+    });
+    expect(pass.decision).toBe('PASS');
+    expect(pass.recommendedTier).toBe('standard_and_extension');
+  });
+
+  it('loads workspace JLPT catalog and builds schema-valid instant lessons for N4-01, N5-01, and N3-01', async () => {
+    const catalog = await loadWorkspaceCatalog();
+    expect(catalog.available).toBe(true);
+    if (!catalog.available) return;
+    expect(catalog.currentUnit).toBe('N4-01');
+    expect(catalog.units.length).toBeGreaterThanOrEqual(260);
+
+    for (const unitId of ['N4-01', 'N5-01', 'N3-01']) {
+      const loaded = await loadWorkspaceUnit(unitId);
+      expect(loaded).not.toBeNull();
+      const parsed = lesson.safeParse(loaded!.instantLesson);
+      expect(parsed.success, `${unitId} instantLesson failed schema validation`).toBe(true);
+    }
+  });
+});
