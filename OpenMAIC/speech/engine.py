@@ -215,7 +215,7 @@ def ja_tts_backend():
 
 
 def _fetch_clone_voices():
-    """Query the local GPU speech sidecar (Kokoro FP16 CUDA + Qwen3-TTS clone) when running."""
+    """Query the local GPU speech sidecar (Kokoro FP16 + F5-TTS ZH + Qwen3-TTS clone) when running."""
     try:
         with _LOCAL_OPENER.open(f"{VOICE_CLONE_URL}/v1/voices", timeout=1.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -224,11 +224,13 @@ def _fetch_clone_voices():
                     "ready": True,
                     "gpu": str(data.get("gpu") or data.get("device") or ""),
                     "kokoroGpu": bool(data.get("kokoroGpu")),
+                    "f5Ready": bool(data.get("f5Ready")),
+                    "f5Voices": list(data.get("f5Voices") or []),
                     "voices": list(data.get("voices") or []),
                 }
     except Exception:
         pass
-    return {"ready": False, "gpu": "", "kokoroGpu": False, "voices": []}
+    return {"ready": False, "gpu": "", "kokoroGpu": False, "f5Ready": False, "f5Voices": [], "voices": []}
 
 
 def _synth_kokoro_gpu(text, language, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
@@ -269,6 +271,29 @@ def _synth_kokoro_gpu(text, language, voice="", speed=1.0, blend_voice="", blend
         return None, 0
 
 
+def _synth_f5_zh(text, voice_id, speed=1.0):
+    """Synthesize broadcast-grade standard Mandarin via local RTX F5-TTS v1 Base sidecar."""
+    payload = json.dumps(
+        {"text": text, "voice": voice_id, "speed": float(speed or 1.0)},
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{VOICE_CLONE_URL}/v1/f5",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    with _LOCAL_OPENER.open(req, timeout=30) as resp:
+        wav_bytes = resp.read()
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        rate = wav.getframerate()
+        frames = wav.getnframes()
+        raw = wav.readframes(frames)
+    if not raw or rate <= 0:
+        return None, 0
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32), int(rate)
+
+
 def _synth_voice_clone(text, language, voice_id):
     """Synthesize text via the local RTX Qwen3-TTS voice-cloning server."""
     payload = json.dumps(
@@ -302,24 +327,24 @@ def list_local_voices():
 
     clone_info = _fetch_clone_voices()
     cloned_voices = clone_info["voices"]
+    f5_voices = clone_info["f5Voices"]
 
-    zh_voices = [
-        {"id": "melo_zh", "name": "MeloTTS 标准中文女声", "engine": "melo", "gender": "female", "blendable": False},
-    ]
+    zh_voices = list(f5_voices)
     zh_meta = [
-        ("zf_xiaoxiao", "晓晓 (Kokoro 女 · 清亮自然)", "female"),
-        ("zf_xiaoni", "晓妮 (Kokoro 女 · 温润柔和)", "female"),
-        ("zf_xiaobei", "晓贝 (Kokoro 女 · 轻快清晰)", "female"),
-        ("zf_xiaoyi", "晓伊 (Kokoro 女 · 温柔知性)", "female"),
-        ("zm_yunxi", "云希 (Kokoro 男 · 清朗温和)", "male"),
-        ("zm_yunjian", "云健 (Kokoro 男 · 沉稳有力)", "male"),
-        ("zm_yunxia", "云夏 (Kokoro 男 · 年轻明快)", "male"),
-        ("zm_yunyang", "云扬 (Kokoro 男 · 播报稳重)", "male"),
+        ("zf_xiaoxiao", "晓晓 (Kokoro 女 · 标准普通话)", "female"),
+        ("zf_xiaoyi", "晓伊 (Kokoro 女 · 温柔普通话)", "female"),
+        ("zm_yunxi", "云希 (Kokoro 男 · 清朗普通话)", "male"),
+        ("zm_yunjian", "云健 (Kokoro 男 · 沉稳普通话)", "male"),
+        ("zm_yunxia", "云夏 (Kokoro 男 · 年轻普通话)", "male"),
+        ("zm_yunyang", "云扬 (Kokoro 男 · 播报普通话)", "male"),
+        ("zf_xiaoni", "晓妮 (Kokoro 女 · 陕西口音)", "female"),
+        ("zf_xiaobei", "晓贝 (Kokoro 女 · 东北口音)", "female"),
     ]
     if zh_ready:
         for vid, label, gender in zh_meta:
             if vid in available_kokoro:
                 zh_voices.append({"id": vid, "name": label, "engine": "kokoro", "gender": gender, "blendable": True})
+    zh_voices.append({"id": "melo_zh", "name": "MeloTTS 离线中文女声（无独显备用）", "engine": "melo", "gender": "female", "blendable": False})
 
     ja_meta = [
         ("jf_alpha", "Alpha (Kokoro 女 · 清亮标准)", "female"),
@@ -335,14 +360,20 @@ def list_local_voices():
                 ja_voices.append({"id": vid, "name": label, "engine": "kokoro", "gender": gender, "blendable": True})
     ja_voices.append({"id": "openjtalk", "name": "OpenJTalk Mei (旧版机械音对比)", "engine": "openjtalk", "gender": "female", "blendable": False})
 
+    default_zh = (
+        f5_voices[0]["id"]
+        if clone_info["f5Ready"] and f5_voices
+        else ("zf_xiaoxiao" if zh_ready else DEFAULT_ZH_VOICE)
+    )
     return {
         "kokoroReady": ja_ready,
         "kokoroZhReady": zh_ready,
         "kokoroGpu": clone_info["kokoroGpu"],
+        "f5Ready": clone_info["f5Ready"],
         "cloneReady": clone_info["ready"],
         "cloneGpu": clone_info["gpu"],
         "clonedVoices": cloned_voices,
-        "defaultZhVoice": DEFAULT_ZH_VOICE,
+        "defaultZhVoice": default_zh,
         "defaultJaVoice": _resolve_ja_voice(),
         "zhVoices": zh_voices,
         "jaVoices": ja_voices,
@@ -409,15 +440,15 @@ def _normalize_pcm_rms(samples, target_rms=3600.0, max_peak=29500.0):
     return arr * gain
 
 
-def _trim_silence_edges(samples, rate, lead_ms=18, trail_ms=30):
-    """Trim excess leading/trailing silence so streamed chunks stitch cleanly with minimal gap."""
+def _trim_silence_edges(samples, rate, lead_ms=30, trail_ms=40):
+    """Trim excess leading/trailing silence while preserving soft initial consonants and short-word context."""
     arr = np.asarray(samples, dtype=np.float32)
-    if arr.size < max(1, int(rate) // 10):
+    if arr.size < int(int(rate) * 0.75):
         return arr
     peak = float(np.max(np.abs(arr)))
     if peak < 120.0:
         return arr
-    thresh = max(180.0, peak * 0.02)
+    thresh = max(100.0, peak * 0.01)
     active = np.flatnonzero(np.abs(arr) > thresh)
     if active.size == 0:
         return arr
@@ -530,6 +561,14 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
         if not cleaned or not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
         effective_zh = req_voice_lower or DEFAULT_ZH_VOICE.strip().lower()
+        if effective_zh.startswith("f5:"):
+            try:
+                pcm, rate = _synth_f5_zh(cleaned, req_voice or DEFAULT_ZH_VOICE.strip(), speed=spd)
+                if pcm is not None and len(pcm) > 0 and rate > 0:
+                    return _normalize_pcm_rms(pcm), rate, f"f5-tts:{req_voice or DEFAULT_ZH_VOICE.strip()}"
+            except Exception as exc:
+                print(f"F5-TTS ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
+                effective_zh = "zf_xiaoxiao"
         if effective_zh.startswith("clone:"):
             pcm, rate = _synth_voice_clone(cleaned, "zh", req_voice or DEFAULT_ZH_VOICE.strip())
             return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{req_voice or DEFAULT_ZH_VOICE.strip()}"

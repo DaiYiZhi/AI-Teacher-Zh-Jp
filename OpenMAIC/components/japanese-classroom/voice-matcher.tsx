@@ -160,7 +160,7 @@ export function VoiceMatcher({
             className={prefs.engine === 'local' ? 'is-active' : ''}
             onClick={() => patch({ engine: 'local' })}
           >
-            方案 1 · 本机离线配对与融合（零显存）
+            方案 1 · 本机离线声线配对（F5-TTS 中文 / Kokoro / 克隆）
           </button>
           <button
             type="button"
@@ -270,6 +270,17 @@ export function VoiceMatcher({
                     value={prefs.zhVoice}
                     onChange={(e) => patch({ zhVoice: e.target.value })}
                   >
+                    {catalog.zhVoices.some((v) => v.engine === 'f5-tts') && (
+                      <optgroup label="F5-TTS v1 Base（RTX 独显 · 标准普通话 · 推荐）">
+                        {catalog.zhVoices
+                          .filter((v) => v.engine === 'f5-tts')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
                     {catalog.clonedVoices.length > 0 && (
                       <optgroup label="本机 GPU 克隆音色（Qwen3-TTS 跨语种）">
                         {catalog.clonedVoices.map((v) => (
@@ -288,9 +299,9 @@ export function VoiceMatcher({
                           </option>
                         ))}
                     </optgroup>
-                    <optgroup label="MeloTTS 中文引擎">
+                    <optgroup label="MeloTTS 中文引擎（无独显备用）">
                       {catalog.zhVoices
-                        .filter((v) => v.engine !== 'kokoro')
+                        .filter((v) => v.engine === 'melo')
                         .map((v) => (
                           <option key={v.id} value={v.id}>
                             {v.name}
@@ -391,7 +402,11 @@ export function VoiceMatcher({
                         : blendPct === 50
                           ? `50% 中点融合：中文与日语共用完全相同的混合向量（${prefs.zhVoice} + ${prefs.jaVoice}），声线最接近同一个人！`
                           : `中文 = ${keepPct}% ${prefs.zhVoice} + ${blendPct}% ${prefs.jaVoice}；日语 = ${keepPct}% ${prefs.jaVoice} + ${blendPct}% ${prefs.zhVoice}`
-                      : '将中文声线从 MeloTTS 切换到任意 Kokoro 中文声线即可启用融合。'}
+                      : prefs.zhVoice.startsWith('f5:')
+                        ? '当前中文使用 F5-TTS 独立标准普通话模型（音质最自然）；仅当两端均为 Kokoro 时才需要融合滑块。'
+                        : prefs.zhVoice.startsWith('clone:') || prefs.jaVoice.startsWith('clone:')
+                          ? '当前使用 Qwen3-TTS 零样本克隆声线，无需 Kokoro 向量融合。'
+                          : '将中文声线切换到任意 Kokoro 中文声线即可启用融合。'}
                   </small>
                 </div>
 

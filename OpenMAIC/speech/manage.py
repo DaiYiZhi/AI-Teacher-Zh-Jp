@@ -112,13 +112,14 @@ def start(open_browser=True):
     try:
         speech = subprocess.Popen([str(PYTHON), "-X", "utf8", str(HERE / "server.py")], cwd=ROOT)
         children.append(speech)
-        # Auto-launch optional local RTX GPU speech server (Kokoro FP16 CUDA + Qwen3-TTS clone).
+        # Auto-launch optional local RTX GPU speech server (Kokoro FP16 + F5-TTS ZH + Qwen3-TTS clone).
         clone_py = ROOT.parent / "data" / "voice_clone" / "env" / ("python.exe" if os.name == "nt" else "bin/python")
         clone_model = ROOT.parent / "data" / "voice_clone" / "models" / "Qwen3-TTS-12Hz-0.6B-Base"
+        f5_model = ROOT.parent / "data" / "voice_clone" / "models" / "F5-TTS" / "F5TTS_v1_Base" / "model_1250000.safetensors"
         kokoro_dir = ROOT.parent / "data" / "kokoro"
         clone_script = HERE / "clone_server.py"
         if clone_py.is_file() and clone_script.is_file() and (
-            clone_model.is_dir() or (kokoro_dir / "kokoro-v1.0.fp16.onnx").is_file()
+            clone_model.is_dir() or f5_model.is_file() or (kokoro_dir / "kokoro-v1.0.fp16.onnx").is_file()
         ):
             clone_proc = subprocess.Popen([str(clone_py), "-X", "utf8", str(clone_script)], cwd=ROOT)
             children.append(clone_proc)

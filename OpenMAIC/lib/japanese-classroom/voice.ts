@@ -31,7 +31,7 @@ export interface ClassroomVoicePrefs {
 export interface LocalVoiceOption {
   id: string;
   name: string;
-  engine: 'kokoro' | 'melo' | 'openjtalk' | 'qwen3-clone';
+  engine: 'f5-tts' | 'kokoro' | 'melo' | 'openjtalk' | 'qwen3-clone';
   gender: 'female' | 'male';
   blendable: boolean;
   hasRefText?: boolean;
@@ -41,6 +41,7 @@ export interface LocalVoicesCatalog {
   backendStatus: 'ok' | 'stale' | 'offline';
   kokoroReady: boolean;
   kokoroZhReady: boolean;
+  f5Ready: boolean;
   cloneReady: boolean;
   cloneGpu: string;
   clonedVoices: LocalVoiceOption[];
@@ -60,13 +61,14 @@ export interface VoicePreset {
   crossBlend: number;
 }
 
-export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v1';
+const LEGACY_VOICE_PREFS_KEY = 'jp-classroom-voice-prefs-v1';
+export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v2';
 
 export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
   engine: 'local',
-  zhVoice: 'zf_xiaoxiao',
+  zhVoice: 'f5:zh_female',
   jaVoice: 'jf_alpha',
-  crossBlend: 0.35,
+  crossBlend: 0,
   speed: 1.0,
   sharedExternalVoice: true,
   externalZhVoice: '',
@@ -75,8 +77,24 @@ export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
 
 export const VOICE_PRESETS: VoicePreset[] = [
   {
+    id: 'f5-female',
+    name: '标准普通话女师（推荐）',
+    tag: 'F5-TTS 播音女声 + Alpha 日语',
+    zhVoice: 'f5:zh_female',
+    jaVoice: 'jf_alpha',
+    crossBlend: 0,
+  },
+  {
+    id: 'f5-male',
+    name: '沉稳普通话男师（推荐）',
+    tag: 'F5-TTS 播音男声 + Kumo 日语',
+    zhVoice: 'f5:zh_male',
+    jaVoice: 'jm_kumo',
+    crossBlend: 0,
+  },
+  {
     id: 'bright-female',
-    name: '清亮女师',
+    name: '清亮女师（Kokoro 融合）',
     tag: '晓晓 + Alpha · 35%融合',
     zhVoice: 'zf_xiaoxiao',
     jaVoice: 'jf_alpha',
@@ -84,39 +102,23 @@ export const VOICE_PRESETS: VoicePreset[] = [
   },
   {
     id: 'warm-female',
-    name: '温润女师',
-    tag: '晓妮 + Tebukuro · 35%融合',
-    zhVoice: 'zf_xiaoni',
+    name: '温柔女师（Kokoro 融合）',
+    tag: '晓伊 + Tebukuro · 35%融合',
+    zhVoice: 'zf_xiaoyi',
     jaVoice: 'jf_tebukuro',
     crossBlend: 0.35,
   },
   {
-    id: 'lively-female',
-    name: '轻快女师',
-    tag: '晓贝 + Nezumi · 30%融合',
-    zhVoice: 'zf_xiaobei',
-    jaVoice: 'jf_nezumi',
-    crossBlend: 0.3,
-  },
-  {
     id: 'calm-male',
-    name: '沉稳男师',
+    name: '温和男师（Kokoro 融合）',
     tag: '云希 + Kumo · 35%融合',
     zhVoice: 'zm_yunxi',
     jaVoice: 'jm_kumo',
     crossBlend: 0.35,
   },
   {
-    id: 'midpoint-clone',
-    name: '极度贴近（中点同人感）',
-    tag: '晓伊 + Gongitsune · 50%中点',
-    zhVoice: 'zf_xiaoyi',
-    jaVoice: 'jf_gongitsune',
-    crossBlend: 0.5,
-  },
-  {
     id: 'classic-split',
-    name: '经典清晰（不融合）',
+    name: '无独显备用（MeloTTS）',
     tag: 'MeloTTS + Alpha · 0%',
     zhVoice: 'melo_zh',
     jaVoice: 'jf_alpha',
@@ -128,21 +130,24 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
   backendStatus: 'offline',
   kokoroReady: true,
   kokoroZhReady: true,
+  f5Ready: false,
   cloneReady: false,
   cloneGpu: '',
   clonedVoices: [],
-  defaultZhVoice: 'zf_xiaoxiao',
+  defaultZhVoice: 'f5:zh_female',
   defaultJaVoice: 'jf_alpha',
   zhVoices: [
-    { id: 'zf_xiaoxiao', name: '晓晓 (Kokoro 女 · 清亮自然)', engine: 'kokoro', gender: 'female', blendable: true },
-    { id: 'zf_xiaoni', name: '晓妮 (Kokoro 女 · 温润柔和)', engine: 'kokoro', gender: 'female', blendable: true },
-    { id: 'zf_xiaobei', name: '晓贝 (Kokoro 女 · 轻快清晰)', engine: 'kokoro', gender: 'female', blendable: true },
-    { id: 'zf_xiaoyi', name: '晓伊 (Kokoro 女 · 温柔知性)', engine: 'kokoro', gender: 'female', blendable: true },
-    { id: 'zm_yunxi', name: '云希 (Kokoro 男 · 清朗温和)', engine: 'kokoro', gender: 'male', blendable: true },
-    { id: 'zm_yunjian', name: '云健 (Kokoro 男 · 沉稳有力)', engine: 'kokoro', gender: 'male', blendable: true },
-    { id: 'zm_yunxia', name: '云夏 (Kokoro 男 · 年轻明快)', engine: 'kokoro', gender: 'male', blendable: true },
-    { id: 'zm_yunyang', name: '云扬 (Kokoro 男 · 播报稳重)', engine: 'kokoro', gender: 'male', blendable: true },
-    { id: 'melo_zh', name: 'MeloTTS 标准中文女声', engine: 'melo', gender: 'female', blendable: false },
+    { id: 'f5:zh_female', name: '清亮女师 (F5-TTS · 标准普通话)', engine: 'f5-tts', gender: 'female', blendable: false },
+    { id: 'f5:zh_male', name: '沉稳男师 (F5-TTS · 标准普通话)', engine: 'f5-tts', gender: 'male', blendable: false },
+    { id: 'zf_xiaoxiao', name: '晓晓 (Kokoro 女 · 标准普通话)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zf_xiaoyi', name: '晓伊 (Kokoro 女 · 温柔普通话)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zm_yunxi', name: '云希 (Kokoro 男 · 清朗普通话)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunjian', name: '云健 (Kokoro 男 · 沉稳普通话)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunxia', name: '云夏 (Kokoro 男 · 年轻普通话)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zm_yunyang', name: '云扬 (Kokoro 男 · 播报普通话)', engine: 'kokoro', gender: 'male', blendable: true },
+    { id: 'zf_xiaoni', name: '晓妮 (Kokoro 女 · 陕西口音)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'zf_xiaobei', name: '晓贝 (Kokoro 女 · 东北口音)', engine: 'kokoro', gender: 'female', blendable: true },
+    { id: 'melo_zh', name: 'MeloTTS 离线中文女声（无独显备用）', engine: 'melo', gender: 'female', blendable: false },
   ],
   jaVoices: [
     { id: 'jf_alpha', name: 'Alpha (Kokoro 女 · 清亮标准)', engine: 'kokoro', gender: 'female', blendable: true },
@@ -157,23 +162,52 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
 
 export function isKokoroVoiceId(voiceId: string): boolean {
   const v = voiceId.trim().toLowerCase();
-  return Boolean(v) && v !== 'melo_zh' && v !== 'openjtalk' && !v.startsWith('clone:');
+  return Boolean(v) && v !== 'melo_zh' && v !== 'openjtalk' && !v.startsWith('clone:') && !v.startsWith('f5:');
 }
 
 export function loadVoicePrefs(): ClassroomVoicePrefs {
   if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
   try {
-    const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_VOICE_PREFS };
-    const parsed = JSON.parse(raw) as Partial<ClassroomVoicePrefs>;
+    const rawV2 = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<ClassroomVoicePrefs>;
+      return {
+        engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
+        zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
+        jaVoice: typeof parsed.jaVoice === 'string' && parsed.jaVoice.trim() ? parsed.jaVoice.trim() : DEFAULT_VOICE_PREFS.jaVoice,
+        crossBlend:
+          typeof parsed.crossBlend === 'number' && Number.isFinite(parsed.crossBlend)
+            ? Math.max(0, Math.min(0.65, parsed.crossBlend))
+            : DEFAULT_VOICE_PREFS.crossBlend,
+        speed:
+          typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
+            ? Math.max(0.75, Math.min(1.35, parsed.speed))
+            : DEFAULT_VOICE_PREFS.speed,
+        sharedExternalVoice:
+          typeof parsed.sharedExternalVoice === 'boolean'
+            ? parsed.sharedExternalVoice
+            : DEFAULT_VOICE_PREFS.sharedExternalVoice,
+        externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
+        externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
+      };
+    }
+    // Migrate legacy v1 prefs: keep explicit clone:* or external TTS choices,
+    // while upgrading Kokoro ZH voices (including mislabeled Shaanxi/Northeastern dialect voices) to F5-TTS.
+    const rawV1 = window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY);
+    if (!rawV1) return { ...DEFAULT_VOICE_PREFS };
+    const parsed = JSON.parse(rawV1) as Partial<ClassroomVoicePrefs>;
+    const oldZh = typeof parsed.zhVoice === 'string' ? parsed.zhVoice.trim() : '';
+    const keepOldZh = oldZh.startsWith('clone:') || oldZh.startsWith('f5:');
+    const upgradedZh = keepOldZh
+      ? oldZh
+      : oldZh.startsWith('zm_')
+        ? 'f5:zh_male'
+        : DEFAULT_VOICE_PREFS.zhVoice;
     return {
       engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
-      zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
+      zhVoice: upgradedZh,
       jaVoice: typeof parsed.jaVoice === 'string' && parsed.jaVoice.trim() ? parsed.jaVoice.trim() : DEFAULT_VOICE_PREFS.jaVoice,
-      crossBlend:
-        typeof parsed.crossBlend === 'number' && Number.isFinite(parsed.crossBlend)
-          ? Math.max(0, Math.min(0.65, parsed.crossBlend))
-          : DEFAULT_VOICE_PREFS.crossBlend,
+      crossBlend: 0,
       speed:
         typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
           ? Math.max(0.75, Math.min(1.35, parsed.speed))
@@ -222,6 +256,7 @@ export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoice
       backendStatus: 'ok',
       kokoroReady: Boolean(data.kokoroReady),
       kokoroZhReady: Boolean(data.kokoroZhReady),
+      f5Ready: Boolean(data.f5Ready),
       cloneReady: Boolean(data.cloneReady),
       cloneGpu: typeof data.cloneGpu === 'string' ? data.cloneGpu : '',
       clonedVoices: Array.isArray(data.clonedVoices) ? data.clonedVoices : [],
