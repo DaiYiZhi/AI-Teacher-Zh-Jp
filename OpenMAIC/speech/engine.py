@@ -409,11 +409,31 @@ def _normalize_pcm_rms(samples, target_rms=3600.0, max_peak=29500.0):
     return arr * gain
 
 
+def _trim_silence_edges(samples, rate, lead_ms=18, trail_ms=30):
+    """Trim excess leading/trailing silence so streamed chunks stitch cleanly with minimal gap."""
+    arr = np.asarray(samples, dtype=np.float32)
+    if arr.size < max(1, int(rate) // 10):
+        return arr
+    peak = float(np.max(np.abs(arr)))
+    if peak < 120.0:
+        return arr
+    thresh = max(180.0, peak * 0.02)
+    active = np.flatnonzero(np.abs(arr) > thresh)
+    if active.size == 0:
+        return arr
+    lead = int(int(rate) * lead_ms / 1000)
+    trail = int(int(rate) * trail_ms / 1000)
+    start = max(0, int(active[0]) - lead)
+    end = min(arr.size, int(active[-1]) + 1 + trail)
+    return arr[start:end]
+
+
 def _pcm16_wav(samples, rate):
+    trimmed = _trim_silence_edges(samples, rate)
     out = io.BytesIO()
     with wave.open(out, "wb") as wav:
         wav.setparams((1, 2, int(rate), 0, "NONE", "not compressed"))
-        wav.writeframes(np.clip(samples, -32768, 32767).astype("<i2").tobytes())
+        wav.writeframes(np.clip(trimmed, -32768, 32767).astype("<i2").tobytes())
     return out.getvalue()
 
 

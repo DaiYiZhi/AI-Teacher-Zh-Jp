@@ -63,10 +63,29 @@ def _preload_cuda_dlls():
     _CUDA_DLLS_LOADED = True
 
 
+def _trim_edges(arr: np.ndarray, sample_rate: int, lead_ms: int = 20, trail_ms: int = 35) -> np.ndarray:
+    """Trim excess leading/trailing silence so consecutive streamed chunks have no dead gaps."""
+    if arr.size < sample_rate // 10:
+        return arr
+    peak = float(np.max(np.abs(arr)))
+    if peak < 1e-4:
+        return arr
+    thresh = max(0.008, peak * 0.02)
+    active = np.flatnonzero(np.abs(arr) > thresh)
+    if active.size == 0:
+        return arr
+    lead_pad = int(sample_rate * lead_ms / 1000)
+    trail_pad = int(sample_rate * trail_ms / 1000)
+    start = max(0, int(active[0]) - lead_pad)
+    end = min(arr.size, int(active[-1]) + 1 + trail_pad)
+    return arr[start:end]
+
+
 def _pcm16_wav(samples: np.ndarray, sample_rate: int) -> bytes:
     arr = np.asarray(samples, dtype=np.float32)
     if arr.ndim > 1:
         arr = arr.mean(axis=-1)
+    arr = _trim_edges(arr, int(sample_rate))
     peak = float(np.max(np.abs(arr))) if arr.size else 0.0
     if peak > 0.99:
         arr = arr * (0.98 / peak)
@@ -192,8 +211,21 @@ class KokoroGpuEngine:
 
         opts = ort.SessionOptions()
         opts.log_severity_level = 3
-        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-        sess = ort.InferenceSession(str(model_path), sess_options=opts, providers=providers)
+        # Cap ORT's CUDA arena so it coexists cleanly with FasterQwen3TTS CUDA Graphs on 8 GB GPUs.
+        cuda_opts = {
+            "gpu_mem_limit": 768 * 1024 * 1024,
+            "arena_extend_strategy": "kSameAsRequested",
+            "cudnn_conv_algo_search": "HEURISTIC",
+        }
+        providers = [("CUDAExecutionProvider", cuda_opts), "CPUExecutionProvider"]
+        try:
+            sess = ort.InferenceSession(str(model_path), sess_options=opts, providers=providers)
+        except Exception:
+            sess = ort.InferenceSession(
+                str(model_path),
+                sess_options=opts,
+                providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+            )
         active = sess.get_providers()
         self.provider = active[0] if active else "CPUExecutionProvider"
         self.model_name = model_path.name
@@ -280,15 +312,17 @@ class Qwen3CloneEngine:
     def __init__(self, model_dir: Path):
         self.model_dir = model_dir
         self._model = None
+        self._use_faster = False
+        self._warmed = False
         self._device = "cpu"
         self._gpu_name = ""
         self._prompt_cache: dict[tuple[str, float], object] = {}
+        self._profile_mtimes: dict[str, float] = {}
 
     def ensure_loaded(self):
         if self._model is not None:
             return self._model
         import torch
-        from qwen_tts import Qwen3TTSModel
 
         if not self.model_dir.is_dir():
             raise RuntimeError(f"Qwen3-TTS model directory not found: {self.model_dir}")
@@ -297,11 +331,31 @@ class Qwen3CloneEngine:
             self._device = "cuda:0"
             self._gpu_name = torch.cuda.get_device_name(0)
             dtype = torch.bfloat16
+            torch.set_float32_matmul_precision("high")
+            torch.backends.cuda.matmul.allow_tf32 = True
         else:
             self._device = "cpu"
             self._gpu_name = "CPU"
             dtype = torch.float32
 
+        # Prefer FasterQwen3TTS (CUDA Graphs -> 5-6x speedup, RTF ~0.38x on RTX 5060)
+        if self._device.startswith("cuda"):
+            try:
+                from faster_qwen3_tts import FasterQwen3TTS
+                print(f"Loading FasterQwen3TTS (CUDA Graphs) on {self._device} ({self._gpu_name})...", flush=True)
+                self._model = FasterQwen3TTS.from_pretrained(
+                    str(self.model_dir),
+                    device=self._device,
+                    dtype=dtype,
+                    max_seq_len=1024,
+                )
+                self._use_faster = True
+                print(f"FasterQwen3TTS CUDA Graph engine loaded on {self._device} ({self._gpu_name})", flush=True)
+                return self._model
+            except Exception as exc:
+                print(f"FasterQwen3TTS unavailable, falling back to eager Qwen3TTSModel: {exc}", file=sys.stderr, flush=True)
+
+        from qwen_tts import Qwen3TTSModel
         print(f"Loading Qwen3-TTS-0.6B-Base on {self._device} ({self._gpu_name})...", flush=True)
         load_kwargs = {"device_map": self._device, "dtype": dtype}
         if self._device.startswith("cuda"):
@@ -339,15 +393,34 @@ class Qwen3CloneEngine:
         lang_name = "Japanese" if lang_lower.startswith("ja") else "Chinese"
         max_tokens = max(72, min(360, len(text) * 8))
         import torch
-        with _GPU_LOCK, torch.inference_mode():
+        with _GPU_LOCK:
             model = self.ensure_loaded()
-            prompt = self._get_prompt(profile)
-            wavs, sr = model.generate_voice_clone(
-                text=text,
-                language=lang_name,
-                voice_clone_prompt=prompt,
-                max_new_tokens=max_tokens,
-            )
+            if self._use_faster:
+                prev_mtime = self._profile_mtimes.get(profile["id"])
+                if prev_mtime is not None and prev_mtime != profile["mtime"]:
+                    getattr(model, "_voice_prompt_cache", {}).clear()
+                self._profile_mtimes[profile["id"]] = profile["mtime"]
+                # Keep append_silence=True on the ICL reference audio so the final Mandarin
+                # phoneme never bleeds into Japanese synthesis or suppresses EOS; _trim_edges()
+                # strips any excess leading/trailing silence from the synthesized waveform.
+                wavs, sr = model.generate_voice_clone(
+                    text=text,
+                    language=lang_name,
+                    ref_audio=str(profile["audio_path"]),
+                    ref_text=profile["ref_text"] or "",
+                    xvec_only=profile["x_vector_only"],
+                    max_new_tokens=max_tokens,
+                    append_silence=True,
+                )
+            else:
+                with torch.inference_mode():
+                    prompt = self._get_prompt(profile)
+                    wavs, sr = model.generate_voice_clone(
+                        text=text,
+                        language=lang_name,
+                        voice_clone_prompt=prompt,
+                        max_new_tokens=max_tokens,
+                    )
         if not wavs or len(wavs[0]) == 0:
             raise RuntimeError("Qwen3-TTS returned empty audio")
         return _pcm16_wav(wavs[0], int(sr))
@@ -357,12 +430,27 @@ class Qwen3CloneEngine:
             return
         with _GPU_LOCK:
             try:
-                self.ensure_loaded()
+                model = self.ensure_loaded()
                 profiles = _discover_profiles()
                 if profiles:
-                    first = next(iter(profiles.values()))
-                    self._get_prompt(first)
-                    print(f"Pre-encoded voice clone prompt: {first['id']} ({first['name']})", flush=True)
+                    first = profiles.get("clone:friend_zh") or next(iter(profiles.values()))
+                    if self._use_faster:
+                        model.generate_voice_clone(
+                            text="你好。",
+                            language="Chinese",
+                            ref_audio=str(first["audio_path"]),
+                            ref_text=first["ref_text"] or "",
+                            xvec_only=first["x_vector_only"],
+                            max_new_tokens=36,
+                            append_silence=True,
+                        )
+                        self._profile_mtimes[first["id"]] = first["mtime"]
+                        self._warmed = True
+                        print(f"FasterQwen3TTS CUDA graphs captured & warmed: {first['id']} ({first['name']})", flush=True)
+                    else:
+                        self._get_prompt(first)
+                        self._warmed = True
+                        print(f"Pre-encoded voice clone prompt: {first['id']} ({first['name']})", flush=True)
             except Exception as exc:
                 print(f"Voice clone warmup note: {exc}", file=sys.stderr, flush=True)
 
@@ -391,6 +479,8 @@ class CloneHandler(BaseHTTPRequestHandler):
                     "service": "openmaic-voice-clone",
                     "device": self.server.engine._device,
                     "gpu": self.server.engine._gpu_name or self.server.kokoro.provider,
+                    "fasterCudaGraph": self.server.engine._use_faster,
+                    "cloneWarmed": self.server.engine._warmed,
                     "kokoroGpu": self.server.kokoro.ready,
                     "kokoroProvider": self.server.kokoro.provider,
                     "kokoroModel": self.server.kokoro.model_name,

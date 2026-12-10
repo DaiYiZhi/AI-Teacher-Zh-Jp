@@ -536,16 +536,85 @@ async function playBrowserChunks(chunks: SpeechLine[], speed: number, signal: Ab
   }
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new Ctor();
+  }
+  return sharedAudioCtx;
+}
+
+async function decodeBlobBuffer(ctx: AudioContext, blob: Blob): Promise<AudioBuffer> {
+  const buf = await blob.arrayBuffer();
+  return ctx.decodeAudioData(buf);
+}
+
+async function playAudioBuffer(ctx: AudioContext, buffer: AudioBuffer, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+  signal.throwIfAborted();
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(ctx.destination);
+  let abort: () => void = () => {};
+  try {
+    await new Promise<void>((resolve, reject) => {
+      abort = () => {
+        try {
+          source.stop();
+        } catch {
+          // Ignore already stopped
+        }
+        reject(new DOMException('Stopped', 'AbortError'));
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      source.onended = () => resolve();
+      source.start(0);
+    });
+  } finally {
+    signal.removeEventListener('abort', abort);
+    try {
+      source.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+}
+
 async function runPrefetchedQueue(
   chunks: SpeechLine[],
   synthesize: (chunk: SpeechLine) => Promise<Blob>,
   prefetchAhead: number,
   signal: AbortSignal,
 ) {
-  const inflight = new Map<number, Promise<Blob>>();
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === 'suspended') {
+    // Resume immediately inside the user click gesture before async awaits
+    void ctx.resume().catch(() => {});
+  }
+
+  type DecodedItem = { blob: Blob; buffer: AudioBuffer | null };
+  const inflight = new Map<number, Promise<DecodedItem>>();
+
   const ensureQueued = (index: number) => {
     if (index < chunks.length && !inflight.has(index)) {
-      const p = synthesize(chunks[index]);
+      const p = synthesize(chunks[index]).then(async (blob): Promise<DecodedItem> => {
+        if (!ctx || signal.aborted) return { blob, buffer: null };
+        try {
+          const buffer = await decodeBlobBuffer(ctx, blob);
+          return { blob, buffer };
+        } catch {
+          return { blob, buffer: null };
+        }
+      });
       // Prevent unhandled rejection noise when user stops playback mid-prefetch
       p.catch(() => {});
       inflight.set(index, p);
@@ -557,22 +626,25 @@ async function runPrefetchedQueue(
 
   for (let i = 0; i < chunks.length; i++) {
     signal.throwIfAborted();
-    const currentPromise = inflight.get(i)!;
-    // Queue upcoming chunks right as current chunk becomes ready/plays
-    const currentBlob = await currentPromise;
+    const currentItem = await inflight.get(i)!;
     inflight.delete(i);
     signal.throwIfAborted();
     for (let offset = 1; offset <= prefetchAhead; offset++) {
       ensureQueued(i + offset);
     }
-    await playBlob(currentBlob, signal);
+    if (ctx && currentItem.buffer) {
+      await playAudioBuffer(ctx, currentItem.buffer, signal);
+    } else {
+      await playBlob(currentItem.blob, signal);
+    }
   }
 }
 
 /**
- * Speak bilingual lines with low-TTFA sentence/clause chunking and lookahead prefetching.
+ * Speak bilingual lines with low-TTFA sentence/clause chunking, pre-decoded Web Audio playback,
+ * and lookahead prefetching.
  * Supports both:
- *  - Mode 1 ('local'): offline Kokoro-82M / MeloTTS / local RTX Qwen3-TTS clone
+ *  - Mode 1 ('local'): offline Kokoro-82M (RTX CUDA FP16 / CPU) / MeloTTS / FasterQwen3TTS CUDA Graph clone
  *  - Mode 2 ('openmaic-tts'): OpenMAIC TTS Settings (MiniMax / ElevenLabs / Azure / VoxCPM2 / Qwen Clone / OpenAI / Custom)
  */
 export async function speak(
@@ -610,12 +682,12 @@ export async function speak(
     prefs.zhVoice.trim().toLowerCase().startsWith('clone:') ||
     prefs.jaVoice.trim().toLowerCase().startsWith('clone:');
 
-  // GPU clone runs behind a single CUDA lock (~RTF 2x), so shorter first/subsequent chunks
-  // dramatically cut time-to-first-audio while keeping 1-ahead prefetch responsive to cancel.
+  // With FasterQwen3TTS CUDA Graphs (RTF ~0.38x) and Kokoro CUDA FP16 (RTF ~0.10x),
+  // 2-chunk lookahead keeps consecutive sentences gapless while keeping chunk 0 short for fast TTFA.
   const chunks = speechChunks(
     lines,
     usesLocalGpuClone
-      ? { firstChunkMax: 22, maxChunk: 40, minMerge: 8 }
+      ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8 }
       : { firstChunkMax: 28, maxChunk: 52, minMerge: 10 },
   );
   if (chunks.length === 0) return;
@@ -628,7 +700,7 @@ export async function speak(
   await runPrefetchedQueue(
     chunks,
     (chunk) => synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal),
-    usesLocalGpuClone ? 1 : 2,
+    2,
     signal,
   );
 }

@@ -14,6 +14,7 @@ from engine import (
     _normalize_ja_tts,
     _resolve_ja_voice,
     _split_bilingual_segments,
+    _trim_silence_edges,
     compare_phones,
     pcm_audio,
     reference_wav,
@@ -55,6 +56,17 @@ class SpeechTests(unittest.TestCase):
         self.assertGreaterEqual(len(chunks), 4)
         self.assertTrue(any(lang == "ja" and "初めてなんです" in txt for lang, txt in chunks))
         self.assertTrue(all(len(txt) <= 58 for _, txt in chunks))
+
+    def test_trim_silence_edges_removes_dead_padding(self):
+        rate = 24000
+        lead = np.zeros(int(rate * 0.4), dtype=np.float32)
+        body = np.sin(np.arange(int(rate * 0.5), dtype=np.float32) / 10.0) * 6000.0
+        trail = np.zeros(int(rate * 0.6), dtype=np.float32)
+        raw = np.concatenate([lead, body, trail])
+        trimmed = _trim_silence_edges(raw, rate, lead_ms=18, trail_ms=30)
+        # Should drop ~950ms of dead silence while keeping the 500ms voice + ~48ms cushions
+        self.assertLess(len(trimmed), int(rate * 0.6))
+        self.assertGreater(len(trimmed), int(rate * 0.5))
 
     def test_voices_catalog_endpoint_and_blended_reference_fields(self):
         with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
