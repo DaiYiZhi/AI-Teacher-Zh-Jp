@@ -13,6 +13,7 @@ from engine import (
     RATE,
     _normalize_ja_tts,
     _resolve_ja_voice,
+    _split_bilingual_segments,
     compare_phones,
     pcm_audio,
     reference_wav,
@@ -44,6 +45,16 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(_resolve_ja_voice("jm_kumo"), "jm_kumo")
         self.assertEqual(_resolve_ja_voice("JF_GONGITSUNE"), "jf_gongitsune")
         self.assertEqual(_resolve_ja_voice("zf_xiaoxiao"), "jf_alpha")
+
+    def test_bilingual_segment_splitting_breaks_long_sentences_cleanly(self):
+        long_text = (
+            "记住两条铁律：第一，前面必须接普通形，绝不能直接接礼貌形，否则听起来很不自然；"
+            "第二，名词后面一定要加上连接音，比如「初めてなんです」，先铺垫背景再求助。"
+        )
+        chunks = _split_bilingual_segments(long_text)
+        self.assertGreaterEqual(len(chunks), 4)
+        self.assertTrue(any(lang == "ja" and "初めてなんです" in txt for lang, txt in chunks))
+        self.assertTrue(all(len(txt) <= 58 for _, txt in chunks))
 
     def test_voices_catalog_endpoint_and_blended_reference_fields(self):
         with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:

@@ -108,7 +108,31 @@ describe('bilingual outline-based classes', () => {
     ]);
     expect(segments).toContainEqual({ lang: 'ja', text: 'で' });
     expect(segments).toContainEqual({ lang: 'ja', text: 'すみませんが' });
-    expect(segments.every((s) => s.text.length <= 150 && !s.text.includes('**') && !s.text.includes('①'))).toBe(true);
+    expect(segments.every((s) => s.text.length <= 60 && !s.text.includes('**') && !s.text.includes('①'))).toBe(true);
+  });
+
+  it('splits long continuous paragraphs at sentence and clause boundaries with a fast-start first chunk', () => {
+    const longParagraph =
+      '记住两条铁律：第一，前面必须接普通形简体，绝不能把礼貌形直接塞进去，否则听起来非常别扭；第二，名词和形容动词后面一定要补上连接音，比如第一次来东京或者机器故障的场景，先说背景再礼貌求助会自然很多。';
+    const chunks = speechChunks([{ lang: 'zh', text: longParagraph }]);
+    expect(chunks.length).toBeGreaterThanOrEqual(4);
+    // First chunk stays short so audio begins playing almost immediately
+    expect(chunks[0].text.length).toBeLessThanOrEqual(28);
+    expect(chunks.every((c) => c.text.length <= 52)).toBe(true);
+
+    // Multilingual shared-voice mode preserves mixed ZH/JA lines while still splitting long sentences
+    const mixed = speechChunks(
+      [
+        {
+          lang: 'zh',
+          text: '假设你第一次来东京车站迷路了，直接说「道が分かりません」略显生硬，今天我们升级成更自然的三步礼貌求助法，先听一遍完整示范。',
+        },
+      ],
+      { preserveMixedLang: true, firstChunkMax: 30, maxChunk: 58 },
+    );
+    expect(mixed.length).toBeGreaterThanOrEqual(2);
+    expect(mixed[0].text.length).toBeLessThanOrEqual(30);
+    expect(mixed.every((c) => c.lang === 'zh' && c.text.length <= 58)).toBe(true);
   });
 
   it('matches Markdown headings cleanly against our N4 and N5 Lesson 1 outlines', () => {

@@ -555,21 +555,37 @@ def _split_bilingual_segments(text, voice=""):
                         lang = "ja" if re.search(r"[\u3040-\u30ff]", sub) else "zh"
                         raw_parts.append((lang, sub))
 
-    # Bound each chunk <= 140 chars along sentence punctuation for fast, clean synthesis
+    # Split along natural sentence boundaries first, then clause punctuation if a sentence is long.
+    max_len = 58
     chunks = []
     for lang, part in raw_parts:
-        buf = ""
-        for sent in re.findall(r"[^。！？!?；;\n]+[。！？!?；;\n]*", part) or [part]:
-            if buf and len(buf) + len(sent) > 140:
-                chunks.append((lang, buf.strip()))
-                buf = ""
-            for ch in sent:
-                if len(buf) >= 140:
-                    chunks.append((lang, buf.strip()))
+        sentences = re.findall(r"[^。！？!?；;\n]+[。！？!?；;\n]+[」』”’）\)]*|[^。！？!?；;\n]+", part) or [part]
+        for sent in sentences:
+            sent = sent.strip()
+            if not sent:
+                continue
+            if len(sent) <= max_len:
+                chunks.append((lang, sent))
+                continue
+            clauses = re.findall(r"[^，,：:—…]+[，,：:—…]+[」』”’）\)]*|[^，,：:—…]+", sent) or [sent]
+            buf = ""
+            for clause in clauses:
+                if buf and len(buf) + len(clause) > max_len:
+                    if buf.strip():
+                        chunks.append((lang, buf.strip()))
                     buf = ""
-                buf += ch
-        if buf.strip():
-            chunks.append((lang, buf.strip()))
+                if len(clause) <= max_len:
+                    buf += clause
+                else:
+                    if buf.strip():
+                        chunks.append((lang, buf.strip()))
+                        buf = ""
+                    for i in range(0, len(clause), max_len):
+                        piece = clause[i : i + max_len].strip()
+                        if piece:
+                            chunks.append((lang, piece))
+            if buf.strip():
+                chunks.append((lang, buf.strip()))
     return chunks
 
 

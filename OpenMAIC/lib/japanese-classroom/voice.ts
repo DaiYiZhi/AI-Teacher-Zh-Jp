@@ -268,14 +268,113 @@ function hasSpeakableContent(text: string, lang: 'ja' | 'zh'): boolean {
   return /[A-Za-z0-9\u4e00-\u9fff]/u.test(text);
 }
 
-export function speechChunks(lines: SpeechLine[]) {
+export interface ChunkingOptions {
+  /** Max length of the very first emitted chunk so audio begins almost immediately. */
+  firstChunkMax?: number;
+  /** Max length of subsequent chunks along natural sentence/clause boundaries. */
+  maxChunk?: number;
+  /** Merge ultra-short same-language fragments below this threshold when within budget. */
+  minMerge?: number;
+  /** Keep mixed ZH/JA lines together (for multilingual cloud/external shared voice). */
+  preserveMixedLang?: boolean;
+}
+
+const HARD_SENTENCE_RE = /[^。！？!?；;\n]+[。！？!?；;\n]+[」』”’）\)]*|[^。！？!?；;\n]+/gu;
+const MAJOR_CLAUSE_RE = /[^，,：:—…]+[，,：:—…]+[」』”’）\)]*|[^，,：:—…]+/gu;
+const MINOR_CLAUSE_RE = /[^、\s]+[、\s]+|[^、\s]+/gu;
+
+function splitUnitByBudget(text: string, limit: number): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= limit) return [trimmed];
+
+  const out: string[] = [];
+  const majorParts = trimmed.match(MAJOR_CLAUSE_RE) || [trimmed];
+  let buf = '';
+
+  const flush = () => {
+    const s = buf.trim();
+    if (s) out.push(s);
+    buf = '';
+  };
+
+  for (const part of majorParts) {
+    if (buf && buf.length + part.length > limit) {
+      flush();
+    }
+    if (part.length <= limit) {
+      buf += part;
+      continue;
+    }
+    // Single clause still exceeds budget: split at minor pauses (、 or spaces), then hard-slice.
+    const minorParts = part.match(MINOR_CLAUSE_RE) || [part];
+    for (const sub of minorParts) {
+      if (buf && buf.length + sub.length > limit) {
+        flush();
+      }
+      if (sub.length <= limit) {
+        buf += sub;
+      } else {
+        flush();
+        for (let i = 0; i < sub.length; i += limit) {
+          const slice = sub.slice(i, i + limit).trim();
+          if (slice) out.push(slice);
+        }
+      }
+    }
+  }
+  flush();
+  return out;
+}
+
+function splitPieceIntoNaturalChunks(
+  text: string,
+  lang: 'ja' | 'zh',
+  isFirstGlobal: () => boolean,
+  opts: Required<Omit<ChunkingOptions, 'preserveMixedLang'>>,
+): SpeechLine[] {
+  const rawSentences = (text.match(HARD_SENTENCE_RE) || [text])
+    .map((s) => s.trim())
+    .filter((s) => hasSpeakableContent(s, lang));
+
   const chunks: SpeechLine[] = [];
+  for (const sentence of rawSentences) {
+    const limit = isFirstGlobal() && chunks.length === 0 ? opts.firstChunkMax : opts.maxChunk;
+    const pieces = splitUnitByBudget(sentence, limit).filter((s) => hasSpeakableContent(s, lang));
+    for (const p of pieces) {
+      const prev = chunks[chunks.length - 1];
+      const prevIsGlobalFirst = isFirstGlobal() && chunks.length === 1;
+      // Merge ultra-short orphan fragments (e.g. "第一，" / "はい。") with neighbor unless
+      // doing so would delay the first chunk past a fast-start size.
+      if (
+        prev &&
+        prev.text.length < opts.minMerge &&
+        prev.text.length + p.length <= (prevIsGlobalFirst ? opts.firstChunkMax : opts.maxChunk)
+      ) {
+        prev.text = `${prev.text}${p}`;
+      } else {
+        chunks.push({ lang, text: p });
+      }
+    }
+  }
+  return chunks;
+}
+
+export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): SpeechLine[] {
+  const opts = {
+    firstChunkMax: options?.firstChunkMax ?? 28,
+    maxChunk: options?.maxChunk ?? 52,
+    minMerge: options?.minMerge ?? 10,
+  };
+  const preserveMixed = Boolean(options?.preserveMixedLang);
+  const chunks: SpeechLine[] = [];
+
   for (const line of lines) {
     const cleaned = cleanForSpeech(line.text);
     // Split quoted Japanese phrases first, then isolate any unquoted Japanese kana runs
     // so Mandarin engines never receive Japanese kana (which are OOV for MeloTTS / ZHG2P).
     const rawPieces: SpeechLine[] =
-      line.lang === 'zh'
+      !preserveMixed && line.lang === 'zh'
         ? cleaned.split(/(「[^」]*[ぁ-ヿ][^」]*」)/u).flatMap((part): SpeechLine[] => {
             if (/^「[^」]*[ぁ-ヿ][^」]*」$/u.test(part)) {
               return [{ lang: 'ja', text: part.slice(1, -1) }];
@@ -294,23 +393,13 @@ export function speechChunks(lines: SpeechLine[]) {
       const lang = piece.lang;
       const text = piece.text.trim();
       if (!hasSpeakableContent(text, lang)) continue;
-      let buffer = '';
-      for (const sentence of text.match(/[^。！？!?；;]+[。！？!?；;]*/gu) || [text]) {
-        if (buffer && (buffer + sentence).length > 140) {
-          if (hasSpeakableContent(buffer, lang)) chunks.push({ lang, text: buffer.trim() });
-          buffer = '';
-        }
-        for (const ch of sentence) {
-          if ((buffer + ch).length > 140) {
-            if (hasSpeakableContent(buffer, lang)) chunks.push({ lang, text: buffer.trim() });
-            buffer = '';
-          }
-          buffer += ch;
-        }
-      }
-      if (buffer.trim() && hasSpeakableContent(buffer, lang)) {
-        chunks.push({ lang, text: buffer.trim() });
-      }
+      const subChunks = splitPieceIntoNaturalChunks(
+        text,
+        lang,
+        () => chunks.length === 0,
+        opts,
+      );
+      chunks.push(...subChunks);
     }
   }
   return chunks;
@@ -447,10 +536,43 @@ async function playBrowserChunks(chunks: SpeechLine[], speed: number, signal: Ab
   }
 }
 
+async function runPrefetchedQueue(
+  chunks: SpeechLine[],
+  synthesize: (chunk: SpeechLine) => Promise<Blob>,
+  prefetchAhead: number,
+  signal: AbortSignal,
+) {
+  const inflight = new Map<number, Promise<Blob>>();
+  const ensureQueued = (index: number) => {
+    if (index < chunks.length && !inflight.has(index)) {
+      const p = synthesize(chunks[index]);
+      // Prevent unhandled rejection noise when user stops playback mid-prefetch
+      p.catch(() => {});
+      inflight.set(index, p);
+    }
+  };
+
+  // Start synthesizing chunk 0 immediately for minimal time-to-first-audio.
+  ensureQueued(0);
+
+  for (let i = 0; i < chunks.length; i++) {
+    signal.throwIfAborted();
+    const currentPromise = inflight.get(i)!;
+    // Queue upcoming chunks right as current chunk becomes ready/plays
+    const currentBlob = await currentPromise;
+    inflight.delete(i);
+    signal.throwIfAborted();
+    for (let offset = 1; offset <= prefetchAhead; offset++) {
+      ensureQueued(i + offset);
+    }
+    await playBlob(currentBlob, signal);
+  }
+}
+
 /**
- * Speak bilingual lines smoothly with 1-chunk-ahead prefetching.
+ * Speak bilingual lines with low-TTFA sentence/clause chunking and lookahead prefetching.
  * Supports both:
- *  - Mode 1 ('local'): offline Kokoro-82M / MeloTTS voice pairing + cross-lingual timbre blending
+ *  - Mode 1 ('local'): offline Kokoro-82M / MeloTTS / local RTX Qwen3-TTS clone
  *  - Mode 2 ('openmaic-tts'): OpenMAIC TTS Settings (MiniMax / ElevenLabs / Azure / VoxCPM2 / Qwen Clone / OpenAI / Custom)
  */
 export async function speak(
@@ -464,37 +586,38 @@ export async function speak(
 
   if (useExternal) {
     const providerId = useSettingsStore.getState().ttsProviderId;
-    const externalChunks = prefs.sharedExternalVoice
-      ? lines
-          .map((l) => ({ lang: l.lang, text: cleanForSpeech(l.text) }))
-          .filter((l) => hasSpeakableContent(l.text, l.lang))
-      : speechChunks(lines);
+    const externalChunks = speechChunks(lines, {
+      firstChunkMax: 30,
+      maxChunk: 58,
+      minMerge: 10,
+      preserveMixedLang: prefs.sharedExternalVoice,
+    });
     if (externalChunks.length === 0) return;
     if (providerId === 'browser-native-tts') {
       await playBrowserChunks(externalChunks, prefs.speed, signal);
       return;
     }
-    let nextPromise: Promise<Blob> | null = synthesizeOpenMAICChunk(
-      externalChunks[0].text,
-      externalChunks[0].lang,
-      prefs,
+    await runPrefetchedQueue(
+      externalChunks,
+      (chunk) => synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal),
+      2,
       signal,
     );
-    for (let i = 0; i < externalChunks.length; i++) {
-      signal.throwIfAborted();
-      const currentBlob = await nextPromise!;
-      signal.throwIfAborted();
-      const upcoming = externalChunks[i + 1];
-      nextPromise = upcoming
-        ? synthesizeOpenMAICChunk(upcoming.text, upcoming.lang, prefs, signal)
-        : null;
-      nextPromise?.catch(() => {});
-      await playBlob(currentBlob, signal);
-    }
     return;
   }
 
-  const chunks = speechChunks(lines);
+  const usesLocalGpuClone =
+    prefs.zhVoice.trim().toLowerCase().startsWith('clone:') ||
+    prefs.jaVoice.trim().toLowerCase().startsWith('clone:');
+
+  // GPU clone runs behind a single CUDA lock (~RTF 2x), so shorter first/subsequent chunks
+  // dramatically cut time-to-first-audio while keeping 1-ahead prefetch responsive to cancel.
+  const chunks = speechChunks(
+    lines,
+    usesLocalGpuClone
+      ? { firstChunkMax: 22, maxChunk: 40, minMerge: 8 }
+      : { firstChunkMax: 28, maxChunk: 52, minMerge: 10 },
+  );
   if (chunks.length === 0) return;
 
   if (!local) {
@@ -502,21 +625,10 @@ export async function speak(
     return;
   }
 
-  let nextPromise: Promise<Blob> | null = synthesizeLocalChunk(
-    chunks[0].text,
-    chunks[0].lang,
-    prefs,
+  await runPrefetchedQueue(
+    chunks,
+    (chunk) => synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal),
+    usesLocalGpuClone ? 1 : 2,
     signal,
   );
-  for (let i = 0; i < chunks.length; i++) {
-    signal.throwIfAborted();
-    const currentBlob = await nextPromise!;
-    signal.throwIfAborted();
-    const upcoming = chunks[i + 1];
-    nextPromise = upcoming
-      ? synthesizeLocalChunk(upcoming.text, upcoming.lang, prefs, signal)
-      : null;
-    nextPromise?.catch(() => {});
-    await playBlob(currentBlob, signal);
-  }
 }
