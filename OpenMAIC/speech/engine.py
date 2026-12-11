@@ -207,11 +207,15 @@ def kokoro_ja():
 
 
 def ja_tts_backend():
-    """Return active Japanese TTS engine identifier for diagnostics and health checks."""
-    with _KOKORO_LOCK:
-        if kokoro_ja() is not None:
-            return f"kokoro-82m ({_resolve_ja_voice()})"
-    return "openjtalk"
+    """Return active Japanese TTS engine identifier without blocking /health during startup warmup."""
+    if _KOKORO_LOCK.acquire(blocking=False):
+        try:
+            if kokoro_ja() is not None:
+                return f"kokoro-82m ({_resolve_ja_voice()})"
+            return "openjtalk"
+        finally:
+            _KOKORO_LOCK.release()
+    return "kokoro-82m (warming)"
 
 
 def _fetch_clone_voices():

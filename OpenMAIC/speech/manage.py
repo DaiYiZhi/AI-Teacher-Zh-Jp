@@ -1,9 +1,11 @@
 """Install and launch the local Japanese classroom from this checkout."""
 import argparse
+import ctypes
 import hashlib
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,6 +33,171 @@ FILES = (
 ) + tuple(("mandarin/" + name, MANDARIN + "/" + name, digest) for name, digest in
           json.loads((HERE / "mandarin-files.json").read_text(encoding="utf-8")).items())
 BASE = "http://127.0.0.1:18765"
+MANAGED_PORTS = (3000, 18765, 18766)
+
+
+def _create_windows_kill_job():
+    """Create a Win32 Job Object so closing the console window kills every child & grandchild process."""
+    if os.name != "nt":
+        return None
+    try:
+        from ctypes import wintypes
+
+        class _BasicLimit(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_int64),
+                ("PerJobUserTimeLimit", ctypes.c_int64),
+                ("LimitFlags", wintypes.DWORD),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", wintypes.DWORD),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", wintypes.DWORD),
+                ("SchedulingClass", wintypes.DWORD),
+            ]
+
+        class _IoCounters(ctypes.Structure):
+            _fields_ = [(f"c{i}", ctypes.c_uint64) for i in range(6)]
+
+        class _ExtendedLimit(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", _BasicLimit),
+                ("IoInfo", _IoCounters),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        k32 = ctypes.windll.kernel32
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        job = k32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = _ExtendedLimit()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        ok = k32.SetInformationJobObject(
+            job, 9, ctypes.byref(info), ctypes.sizeof(info)  # JobObjectExtendedLimitInformation
+        )
+        if not ok:
+            k32.CloseHandle(job)
+            return None
+        return job
+    except Exception:
+        return None
+
+
+def _assign_to_windows_job(job, proc):
+    if not job or os.name != "nt":
+        return
+    try:
+        k32 = ctypes.windll.kernel32
+        k32.AssignProcessToJobObject(job, int(proc._handle))
+    except Exception:
+        pass
+
+
+def _port_is_open(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.25)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+def _cleanup_stale_classroom_processes():
+    """Terminate orphaned OpenMAIC classroom processes left over from previous abrupt console closes."""
+    if os.name != "nt":
+        return
+    if not any(_port_is_open(p) for p in MANAGED_PORTS):
+        lock = ROOT / ".next" / "dev" / "lock"
+        if lock.exists():
+            try:
+                lock.unlink()
+            except OSError:
+                pass
+        return
+    try:
+        root_marker = str(ROOT).replace("'", "''")
+        ps_cmd = (
+            "Get-CimInstance Win32_Process | Where-Object { "
+            "($_.Name -match '^(node|python)') -and $_.CommandLine -and "
+            f"$_.CommandLine.Contains('{root_marker}') -and "
+            "($_.CommandLine -match 'server\\.py|clone_server\\.py|next\\\\dist\\\\bin\\\\next|start-server\\.js|web\\\\server\\.js') "
+            "} | Select-Object -ExpandProperty ProcessId"
+        )
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            text=True,
+            errors="ignore",
+            timeout=10,
+        )
+        my_pid = os.getpid()
+        killed = []
+        for line in out.splitlines():
+            line = line.strip()
+            if line.isdigit() and int(line) != my_pid:
+                pid = int(line)
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                killed.append(pid)
+        if killed:
+            print(f"已自动清理上次残留的课堂旧进程 (PID: {', '.join(map(str, killed))})。", flush=True)
+            for _ in range(25):
+                if not any(_port_is_open(p) for p in MANAGED_PORTS):
+                    break
+                time.sleep(0.2)
+    except Exception:
+        pass
+    lock = ROOT / ".next" / "dev" / "lock"
+    if lock.exists() and not _port_is_open(3000):
+        try:
+            lock.unlink()
+        except OSError:
+            pass
+
+
+def _describe_port_conflicts():
+    busy = [p for p in (3000, 18765) if _port_is_open(p)]
+    if not busy:
+        return ""
+    details = []
+    if os.name == "nt":
+        try:
+            net = subprocess.check_output(["netstat", "-ano"], text=True, errors="ignore", timeout=5)
+            for port in busy:
+                pid = ""
+                for line in net.splitlines():
+                    if "LISTENING" in line and f":{port} " in line:
+                        parts = line.split()
+                        if parts and parts[-1].isdigit():
+                            pid = parts[-1]
+                            break
+                details.append(f"端口 {port}" + (f" (被 PID {pid} 占用)" if pid else " (已被占用)"))
+        except Exception:
+            details = [f"端口 {p}" for p in busy]
+    else:
+        details = [f"端口 {p}" for p in busy]
+    return "、".join(details)
+
+
+def _kill_process_tree(proc):
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
 
 
 def valid(path, digest):
@@ -108,9 +275,16 @@ def start(open_browser=True):
             raise RuntimeError("源码版需要 Node 和项目依赖。同学可直接用 Windows x64 便携包。")
         web_command = [node, str(next_cli), "dev", "--webpack", "--hostname", "127.0.0.1", "--port", "3000"]
         web_root = ROOT
+    _cleanup_stale_classroom_processes()
+    conflicts = _describe_port_conflicts()
+    if conflicts:
+        raise RuntimeError(f"无法启动课堂：{conflicts}。请关闭占用该端口的程序后再试。")
+
+    job = _create_windows_kill_job()
     children = []
     try:
         speech = subprocess.Popen([str(PYTHON), "-X", "utf8", str(HERE / "server.py")], cwd=ROOT)
+        _assign_to_windows_job(job, speech)
         children.append(speech)
         # Auto-launch optional local RTX GPU speech server (Qwen3-1.7B / CosyVoice 3 / Fish S1-mini / F5-TTS / Kokoro / Clone).
         vc_root = ROOT.parent / "data" / "voice_clone"
@@ -126,6 +300,7 @@ def start(open_browser=True):
         clone_script = HERE / "clone_server.py"
         if clone_py.is_file() and clone_script.is_file() and any(p.is_file() for p in gpu_model_markers):
             clone_proc = subprocess.Popen([str(clone_py), "-X", "utf8", str(clone_script)], cwd=ROOT)
+            _assign_to_windows_job(job, clone_proc)
             children.append(clone_proc)
         # System proxies can handle model downloads. Both managed services use loopback.
         local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -161,6 +336,7 @@ def start(open_browser=True):
             env.pop("NODE_PATH", None)
             env.pop("NODE_OPTIONS", None)
         web = subprocess.Popen(web_command, cwd=web_root, env=env)
+        _assign_to_windows_job(job, web)
         children.append(web)
         page = "http://127.0.0.1:3000/japanese"
         deadline = time.monotonic() + 120
@@ -186,13 +362,12 @@ def start(open_browser=True):
             raise RuntimeError("A classroom service stopped. See its output above.")
     finally:
         for child in reversed(children):
-            if child.poll() is None:
-                child.terminate()
+            _kill_process_tree(child)
+        if job and os.name == "nt":
             try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+                ctypes.windll.kernel32.CloseHandle(job)
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
