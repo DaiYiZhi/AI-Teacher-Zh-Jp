@@ -75,6 +75,8 @@ import {
   type ClassroomVoicePrefs,
   type SpeechLine,
 } from '@/lib/japanese-classroom/voice';
+import { useSettingsStore } from '@/lib/store/settings';
+import type { ProviderId } from '@/lib/ai/providers';
 import { OutlineDesk } from './outline-desk';
 import { VoiceMatcher } from './voice-matcher';
 
@@ -311,6 +313,34 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   const [local, setLocal] = useState(false);
   const [voicePrefs, setVoicePrefs] = useState<ClassroomVoicePrefs>(DEFAULT_VOICE_PREFS);
 
+  const activeProviderId = useSettingsStore((s) => s.providerId);
+  const activeModelId = useSettingsStore((s) => s.modelId);
+  const providersConfig = useSettingsStore((s) => s.providersConfig);
+  const setActiveModel = useSettingsStore((s) => s.setModel);
+
+  const readyLlmGroups = useMemo(() => {
+    const groups: { providerId: ProviderId; providerName: string; models: { id: string; name: string }[] }[] = [];
+    for (const [pid, cfg] of Object.entries(providersConfig)) {
+      if (!cfg || !Array.isArray(cfg.models) || cfg.models.length === 0) continue;
+      const usable = Boolean(cfg.isServerConfigured) || cfg.requiresApiKey === false || Boolean(cfg.apiKey?.trim());
+      if (!usable) continue;
+      groups.push({
+        providerId: pid as ProviderId,
+        providerName: cfg.name || pid,
+        models: cfg.models.map((m) => ({ id: m.id, name: m.name || m.id })),
+      });
+    }
+    return groups;
+  }, [providersConfig]);
+
+  const activeLlmValue = activeProviderId && activeModelId ? `${activeProviderId}::${activeModelId}` : '';
+  const hasActiveInReady = useMemo(
+    () =>
+      Boolean(activeLlmValue) &&
+      readyLlmGroups.some((g) => g.models.some((m) => `${g.providerId}::${m.id}` === activeLlmValue)),
+    [activeLlmValue, readyLlmGroups],
+  );
+
   useEffect(() => {
     setVoicePrefs(loadVoicePrefs());
   }, []);
@@ -404,6 +434,34 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
               <Sliders size={15} />
               音色语速
             </button>
+            {readyLlmGroups.length > 0 && (
+              <select
+                className="jp-llm-select"
+                aria-label="切换当前对话大模型"
+                title="快速切换已配好 Key 的对话大模型"
+                value={hasActiveInReady ? activeLlmValue : ''}
+                onChange={(e) => {
+                  const [pid, ...rest] = e.target.value.split('::');
+                  const mid = rest.join('::');
+                  if (pid && mid) setActiveModel(pid as ProviderId, mid);
+                }}
+              >
+                {!hasActiveInReady && (
+                  <option value="" disabled>
+                    选择对话模型…
+                  </option>
+                )}
+                {readyLlmGroups.map((grp) => (
+                  <optgroup key={grp.providerId} label={grp.providerName}>
+                    {grp.models.map((m) => (
+                      <option key={`${grp.providerId}::${m.id}`} value={`${grp.providerId}::${m.id}`}>
+                        {grp.providerName} · {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            )}
             <button type="button" onClick={() => setPanel('settings')}>
               <Settings size={15} />
               模型设置

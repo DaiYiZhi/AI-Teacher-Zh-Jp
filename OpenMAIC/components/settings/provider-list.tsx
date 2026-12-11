@@ -14,6 +14,7 @@ interface ProviderWithServerInfo extends ProviderConfig {
 interface ProviderListProps {
   providers: ProviderWithServerInfo[];
   selectedProviderId: ProviderId;
+  activeProviderId?: ProviderId;
   onSelect: (providerId: ProviderId) => void;
   onAddProvider: () => void;
   width?: number;
@@ -22,6 +23,7 @@ interface ProviderListProps {
 export function ProviderList({
   providers,
   selectedProviderId,
+  activeProviderId,
   onSelect,
   onAddProvider,
   width,
@@ -68,6 +70,11 @@ export function ProviderList({
             <span className="font-medium text-sm flex-1 truncate">
               {getProviderDisplayName(provider)}
             </span>
+            {activeProviderId === provider.id && (
+              <span className="text-[10px] px-1.5 py-0 h-4 leading-4 rounded-full shrink-0 bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-medium">
+                当前
+              </span>
+            )}
             {provider.isServerConfigured && (
               <span className="text-[10px] px-1 py-0 h-4 leading-4 rounded shrink-0 bg-muted text-muted-foreground">
                 {t('settings.serverConfigured')}

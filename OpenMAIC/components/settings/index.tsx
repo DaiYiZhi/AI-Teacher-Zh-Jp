@@ -229,7 +229,12 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
 
   // Navigation
   const [activeSection, setActiveSection] = useState<SettingsSection>('providers');
-  const [selectedProviderId, setSelectedProviderId] = useState<ProviderId>(providerId);
+  const [selectedProviderId, setSelectedProviderId] = useState<ProviderId>(
+    () =>
+      (providerId && providersConfig[providerId]
+        ? providerId
+        : (Object.keys(providersConfig)[0] as ProviderId | undefined)) || 'openai',
+  );
   const [selectedPdfProviderId, setSelectedPdfProviderId] = useState<PDFProviderId>(pdfProviderId);
   const [selectedWebSearchProviderId, setSelectedWebSearchProviderId] =
     useState<WebSearchProviderId>(webSearchProviderId);
@@ -237,11 +242,19 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
     useState<ImageProviderId>(imageProviderId);
   const [selectedVideoProviderId, setSelectedVideoProviderId] =
     useState<VideoProviderId>(videoProviderId);
-  // Navigate to initialSection when dialog opens
+  // Navigate to initialSection & sync selectedProviderId only when dialog opens
   useEffect(() => {
-    if (open && initialSection) {
+    if (!open) return;
+    if (initialSection) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Sync section from prop when dialog opens
       setActiveSection(initialSection);
+    }
+    const { providerId: curPid, providersConfig: curConfigs } = useSettingsStore.getState();
+    if (curPid && curConfigs[curPid]) {
+      setSelectedProviderId(curPid);
+    } else {
+      const firstPid = (Object.keys(curConfigs)[0] as ProviderId | undefined) || 'openai';
+      setSelectedProviderId(firstPid);
     }
   }, [open, initialSection]);
 
@@ -884,6 +897,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
               <ProviderList
                 providers={allProviders}
                 selectedProviderId={selectedProviderId}
+                activeProviderId={providerId}
                 onSelect={handleProviderSelect}
                 onAddProvider={() => setShowAddProviderDialog(true)}
                 width={providerListWidth}

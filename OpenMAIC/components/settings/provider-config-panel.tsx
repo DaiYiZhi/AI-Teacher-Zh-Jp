@@ -33,6 +33,8 @@ import {
   Download,
 } from 'lucide-react';
 import { useI18n } from '@/lib/hooks/use-i18n';
+import { useSettingsStore } from '@/lib/store/settings';
+import { toast } from 'sonner';
 import type { ProviderConfig } from '@/lib/ai/providers';
 import type { ProvidersConfig } from '@/lib/types/settings';
 import { createVerifyModelRequest, formatContextWindow } from './utils';
@@ -74,6 +76,9 @@ export function ProviderConfigPanel({
   isBuiltIn,
 }: ProviderConfigPanelProps) {
   const { t } = useI18n();
+  const activeProviderId = useSettingsStore((s) => s.providerId);
+  const activeModelId = useSettingsStore((s) => s.modelId);
+  const setActiveModel = useSettingsStore((s) => s.setModel);
 
   // Local state for this provider
   const [apiKey, setApiKey] = useState(initialApiKey);
@@ -379,7 +384,7 @@ export function ProviderConfigPanel({
         </>
       )}
 
-      {/* Models - No selection state, just list for management */}
+      {/* Models - Select active LLM or manage model list */}
       <div className="space-y-3">
         {provider.id === 'azure' && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300">
@@ -447,13 +452,29 @@ export function ProviderConfigPanel({
 
         <div className="space-y-1.5">
           {models.map((model, index) => {
+            const isCurrentActive =
+              activeProviderId === provider.id && activeModelId === model.id;
+            const canSelectModel =
+              Boolean(isServerConfigured) || !requiresApiKey || Boolean(apiKey.trim());
             return (
               <div
                 key={model.id}
-                className="flex items-center justify-between p-3 rounded-lg border border-border/50 bg-card"
+                className={cn(
+                  'flex items-center justify-between gap-2 p-3 rounded-lg border bg-card',
+                  isCurrentActive
+                    ? 'border-emerald-500/70 bg-emerald-50/40 dark:bg-emerald-950/20'
+                    : 'border-border/50',
+                )}
               >
-                <div className="flex-1">
-                  <div className="font-mono text-sm font-medium mb-1.5">{model.name}</div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+                    <span className="font-mono text-sm font-medium">{model.name}</span>
+                    {isCurrentActive && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" /> 当前使用中
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     {/* Capabilities */}
                     <div className="flex items-center gap-1">
@@ -494,29 +515,47 @@ export function ProviderConfigPanel({
                   </div>
                 </div>
 
-                {/* Edit/Delete Buttons — hidden when the model catalog is server-managed */}
-                {!modelsLocked && (
-                  <div className="flex items-center gap-1">
+                {/* Select active model + Edit/Delete Buttons */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isCurrentActive && (
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 px-2"
-                      onClick={() => onEditModel(index)}
-                      title={t('settings.editModel')}
+                      className="h-8 px-2.5 text-xs"
+                      disabled={!canSelectModel}
+                      title={canSelectModel ? '切换为当前对话 LLM' : '请先在上方填写 API Key'}
+                      onClick={() => {
+                        onSave();
+                        setActiveModel(provider.id, model.id);
+                        toast.success(`已切换对话模型：${provider.name} / ${model.name || model.id}`);
+                      }}
                     >
-                      <Settings2 className="h-3.5 w-3.5" />
+                      设为当前
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 px-2 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={() => onDeleteModel(index)}
-                      title={t('settings.deleteModel')}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                )}
+                  )}
+                  {!modelsLocked && (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2"
+                        onClick={() => onEditModel(index)}
+                        title={t('settings.editModel')}
+                      >
+                        <Settings2 className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        onClick={() => onDeleteModel(index)}
+                        title={t('settings.deleteModel')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             );
           })}
