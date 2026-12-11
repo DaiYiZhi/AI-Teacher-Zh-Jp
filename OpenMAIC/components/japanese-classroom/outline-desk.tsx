@@ -59,7 +59,7 @@ export function OutlineDesk({
         if (!data.available) {
           setTab('custom');
         } else {
-          const cur = data.currentUnit || 'N4-01';
+          const cur = current.record.material.unitId || data.currentUnit || 'N4-01';
           const lvl = cur.split('-')[0] || 'N4';
           setSelectedLevel(lvl);
           setSelectedUnitId(cur);

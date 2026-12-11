@@ -8,6 +8,11 @@ import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classro
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
 import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
 import {
+  findMatchingExampleIndex,
+  getShadowTarget,
+  reconcileFocusCard,
+} from '@/lib/japanese-classroom/stage-sync';
+import {
   alignBilingualSegments,
   cleanForSpeech,
   getLocalHeavyConflict,
@@ -543,5 +548,80 @@ describe('bilingual outline-based classes', () => {
       { ja: 'こんにちは。', zh: '你好。' },
       { ja: '今日はいい天気ですね。', zh: '今天天气真不错。' },
     ]);
+  });
+
+  it('reconciles focusCard with teacher speech so top utterance and bottom shadow target never diverge', () => {
+    const sampleSection = {
+      kind: 'practice' as const,
+      title: '点名跟读',
+      teacher: { ja: '練習しましょう。', zh: '来练习。' },
+      question: { ja: 'どれが正しいですか。', zh: '哪项正确？' },
+      examples: [
+        { speaker: '核心词', ja: '初めて', kana: 'はじめて', zh: '第一次' },
+        { speaker: '核心词', ja: '切符', kana: 'きっぷ', zh: '车票' },
+      ],
+      check: null,
+    };
+
+    // 1. Stale exampleIndex: 0 from LLM must NOT graft example[0]'s kana/zh onto a different word
+    //    and must NOT match index 0 for scoring!
+    const customVocab = reconcileFocusCard({
+      card: { kind: 'vocab', word: 'コーヒー', zh: '咖啡', exampleIndex: 0 },
+      section: sampleSection,
+      replyJa: '「コーヒー」と言ってみましょう。',
+      replyZh: '试着说一下「コーヒー」。',
+    });
+    expect(customVocab.word).toBe('コーヒー');
+    expect(customVocab.ja).toBe('コーヒー');
+    expect(customVocab.kana).toBeUndefined(); // MUST NOT inherit 'はじめて'!
+    expect(customVocab.exampleIndex).toBeUndefined();
+    expect(findMatchingExampleIndex(customVocab, sampleSection)).toBe(-1);
+    expect(getShadowTarget(customVocab, sampleSection)).toBe('コーヒー');
+
+    // 2. Vocab card with collocation: when teacher asks to read the headword, shadow target is the headword (NOT collocation!)
+    const headwordVocab = reconcileFocusCard({
+      card: {
+        kind: 'vocab',
+        word: '言う',
+        kana: 'いう',
+        zh: '说',
+        collocationJa: '本当のことを言う',
+        collocationKana: 'ほんとうのことをいう',
+        collocationZh: '说真话',
+      },
+      section: sampleSection,
+      replyJa: 'まず「言う」を読んでみましょう。',
+      replyZh: '先试着读一下「言う」。',
+    });
+    expect(headwordVocab.kind).toBe('vocab');
+    expect(getShadowTarget(headwordVocab, sampleSection)).toBe('言う');
+
+    // 3. When teacher explicitly asks to shadow the collocation phrase, promote directly to shadow card targeting that exact phrase!
+    const collShadow = reconcileFocusCard({
+      card: {
+        kind: 'vocab',
+        word: '切る',
+        collocationJa: 'りんごを切ります',
+        collocationKana: 'りんごをきります',
+        collocationZh: '切苹果',
+      },
+      section: sampleSection,
+      replyJa: '次は「りんごを切ります」と言ってみてください。',
+      replyZh: '接下来请读一下「りんごを切ります」。',
+    });
+    expect(collShadow.kind).toBe('shadow');
+    expect(getShadowTarget(collShadow, sampleSection)).toBe('りんごを切ります');
+
+    // 4. Stale shadow card (example[0] "初めて") disagrees with what teacher actually asked to repeat ("切符")
+    const alignedShadow = reconcileFocusCard({
+      card: { kind: 'shadow', ja: '初めて', exampleIndex: 0 },
+      section: sampleSection,
+      replyJa: '次は「切符」を声に出して読んでみましょう。',
+      replyZh: '接下来请大声读「切符」。',
+    });
+    expect(alignedShadow.ja).toBe('切符');
+    expect(alignedShadow.kana).toBe('きっぷ');
+    expect(alignedShadow.exampleIndex).toBe(1);
+    expect(findMatchingExampleIndex(alignedShadow, sampleSection)).toBe(1);
   });
 });

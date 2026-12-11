@@ -24,6 +24,7 @@ export interface ClassRecord {
   unlockedSteps?: Record<string, boolean>;
   remediationRounds?: number;
   archivedAt?: string;
+  materialRev?: number;
 }
 
 export interface Classroom {
@@ -145,6 +146,7 @@ export async function openWorkspaceUnitLesson(input: {
     } else if (input.replaceMaterial) {
       await store.lessons.put({
         ...fresh(courseId, 0, input.material),
+        materialRev: (existing.materialRev ?? 0) + 1,
       });
     }
     await store.position.put({ id: 'current', lessonId });
