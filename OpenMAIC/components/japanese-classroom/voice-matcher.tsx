@@ -544,6 +544,15 @@ export function VoiceMatcher({
               <label className="jp-voice-check">
                 <input
                   type="checkbox"
+                  checked={prefs.parallelSynthesis !== false}
+                  onChange={(e) => patch({ parallelSynthesis: e.target.checked })}
+                />
+                <span>并行预生成语音（多段同时合成 + 自动裁切段间静音，中日切换更连贯不卡顿）</span>
+              </label>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
                   checked={prefs.jaKanjiToKana !== false}
                   onChange={(e) => patch({ jaKanjiToKana: e.target.checked })}
                 />
@@ -618,6 +627,15 @@ export function VoiceMatcher({
                   <Settings size={15} /> 去「TTS 设置」填 Key / 选音色
                 </button>
               </div>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
+                  checked={prefs.parallelSynthesis !== false}
+                  onChange={(e) => patch({ parallelSynthesis: e.target.checked })}
+                />
+                <span>并行预生成语音（云端多段并发合成 + Web Audio 无缝拼接，彻底消除中日切换停顿）</span>
+              </label>
 
               <label className="jp-voice-check">
                 <input

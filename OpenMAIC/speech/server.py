@@ -92,7 +92,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 if model and not (model == "sensevoice" or model.startswith("whisper")):
                     raise ValueError("This service provides sensevoice and whisper-compatible local ASR")
                 lang = fields.get("language", b"auto").decode().lower().split("-")[0]
-                if lang not in ("auto", "zh", "ja", "en", "ko", "yue"):
+                if lang not in ("auto", "zh", "ja", "zhja", "ja_zh", "en", "ko", "yue"):
                     lang = "auto"
                 audio = pcm_audio(fields.get("file", b""))
                 return self.reply(200, {"text": self.server.engine.transcribe(audio, lang)})

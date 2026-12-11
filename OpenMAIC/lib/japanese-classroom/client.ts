@@ -42,16 +42,19 @@ export async function askTeacher<T>(
   return data.result;
 }
 
+export type ClassroomAsrLanguage = 'zhja' | 'ja' | 'zh';
+
 export async function takeDictation(
   signal: AbortSignal,
   onRecording: (stop: (() => void) | null) => void,
+  language: ClassroomAsrLanguage = 'zhja',
 ) {
   const audio = await recordWav(signal, onRecording);
   const form = new FormData();
   form.set('audio', audio, 'classroom.wav');
   form.set('providerId', 'funasr-asr');
   form.set('modelId', 'sensevoice');
-  form.set('language', 'auto');
+  form.set('language', language);
   const res = await fetch('/api/transcription', { method: 'POST', body: form, signal });
   const data = await res.json();
   if (!res.ok || typeof data.text !== 'string' || !data.text.trim())

@@ -248,6 +248,37 @@ class SpeechTests(unittest.TestCase):
             self.assertTrue(cat["cosy3Ready"])
             self.assertTrue(cat["fishReady"])
 
+    def test_zhja_bilingual_asr_blocks_english_hallucination_and_pads_audio(self):
+        cs = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        seen_calls = []
+
+        def fake_decode(padded_audio, language):
+            seen_calls.append((language, len(padded_audio)))
+            if language == "auto":
+                return ("hello", "<|en|>")
+            if language == "ja":
+                return ("あらう", "<|ja|>")
+            return ("你好", "<|zh|>")
+
+        cs._decode_sensevoice = fake_decode
+        short_audio = np.zeros(8000, dtype=np.float32)
+        out = cs.transcribe(short_audio, "zhja")
+        self.assertEqual(out, "あらう")
+        # 8000 samples + 2400 lead + 2400 tail silence padding = 12800 samples
+        self.assertEqual(seen_calls, [("auto", 12800), ("ja", 12800)])
+
+        # Cantonese misclassification routes back to Mandarin
+        seen_calls.clear()
+        def fake_yue(padded_audio, language):
+            seen_calls.append(language)
+            if language == "auto":
+                return ("唔识", "<|yue|>")
+            return ("不会", "<|zh|>")
+
+        cs._decode_sensevoice = fake_yue
+        self.assertEqual(cs.transcribe(short_audio, "zhja"), "不会")
+        self.assertEqual(seen_calls, ["auto", "zh"])
+
 
 if __name__ == "__main__":
     unittest.main()

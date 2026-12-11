@@ -7,7 +7,7 @@ import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
 import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
 import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
-import { cleanForSpeech, speechChunks } from '@/lib/japanese-classroom/voice';
+import { cleanForSpeech, runParallelSpeechQueue, speechChunks } from '@/lib/japanese-classroom/voice';
 import {
   loadWorkspaceCatalog,
   loadWorkspaceUnit,
@@ -383,5 +383,49 @@ describe('bilingual outline-based classes', () => {
     expect(downgraded.status).toBe(200);
     expect(llm).toHaveBeenCalledTimes(2);
     expect(llm.mock.calls[1][3]).toMatchObject({ mode: 'enabled', effort: 'low' });
+  });
+
+  it('synthesizes bilingual ZH/JA TTS chunks in parallel from t=0 while preserving strict playback order', async () => {
+    const chunks = [
+      { lang: 'zh' as const, text: '今天先学这个词' },
+      { lang: 'ja' as const, text: 'あらう' },
+      { lang: 'zh' as const, text: '意思是洗。' },
+      { lang: 'ja' as const, text: 'てをあらいます' },
+    ];
+    let active = 0;
+    let peakActive = 0;
+    const played: string[] = [];
+    // Chunk 1 (short JA word) finishes faster than chunk 0 (ZH), proving out-of-order synthesis
+    // finishes concurrently while playback remains strictly ordered.
+    const delays = [40, 10, 25, 15];
+    const ctl = new AbortController();
+
+    await runParallelSpeechQueue(
+      chunks,
+      async (chunk) => {
+        const idx = chunks.indexOf(chunk);
+        active += 1;
+        peakActive = Math.max(peakActive, active);
+        await new Promise((r) => setTimeout(r, delays[idx]));
+        active -= 1;
+        return new Blob([chunk.text]);
+      },
+      {
+        initialParallel: 4,
+        maxInflight: 4,
+        playChunk: async (chunk) => {
+          played.push(`${chunk.lang}:${chunk.text}`);
+        },
+      },
+      ctl.signal,
+    );
+
+    expect(peakActive).toBe(4);
+    expect(played).toEqual([
+      'zh:今天先学这个词',
+      'ja:あらう',
+      'zh:意思是洗。',
+      'ja:てをあらいます',
+    ]);
   });
 });

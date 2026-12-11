@@ -970,6 +970,10 @@ def speech_phones(symbols):
     return [s.lower() if s in ("I", "U") else s for s in symbols if s not in skip]
 
 
+_ASCII_ONLY_ASR_RE = re.compile(r"^[A-Za-z0-9\s.,!?'\-\"]+$")
+_HANGUL_ASR_RE = re.compile(r"[\uac00-\ud7a3]")
+
+
 class ClassroomSpeech:
     def __init__(self, models):
         import onnxruntime as ort
@@ -982,20 +986,50 @@ class ClassroomSpeech:
         self.symbols = {value: key for key, value in vocab.items()}
         self.recognizer("ja")
 
-    @lru_cache(maxsize=2)
+    @lru_cache(maxsize=4)
     def recognizer(self, language):
         import sherpa_onnx
         return sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=native_path(self.models / "model.int8.onnx"), tokens=native_path(self.models / "tokens.txt"),
             language=language, use_itn=True, num_threads=2, provider="cpu")
 
+    def _decode_sensevoice(self, padded_audio, language):
+        recognizer = self.recognizer(language)
+        stream = recognizer.create_stream()
+        stream.accept_waveform(RATE, padded_audio)
+        recognizer.decode_stream(stream)
+        raw_text = stream.result.text or ""
+        detected_lang = str(getattr(stream.result, "lang", "") or "").lower()
+        clean_text = re.sub(r"<\|[^|]*\|>", "", raw_text).strip()
+        return clean_text, detected_lang
+
     def transcribe(self, audio, language):
+        # Short single words (e.g. あらう / きる) benefit from 150ms silence padding
+        # on both sides so SenseVoice does not clip word onset/offset or misclassify as English.
+        padded = np.pad(audio, (2400, 2400)).astype(np.float32)
         with _ASR_LOCK:
-            recognizer = self.recognizer(language)
-            stream = recognizer.create_stream()
-            stream.accept_waveform(RATE, audio)
-            recognizer.decode_stream(stream)
-            return re.sub(r"<\|[^|]*\|>", "", stream.result.text).strip()
+            if language in ("zhja", "ja_zh"):
+                text, detected = self._decode_sensevoice(padded, "auto")
+                if "yue" in detected:
+                    zh_text, _ = self._decode_sensevoice(padded, "zh")
+                    return zh_text or text
+                non_zh_ja = (
+                    "en" in detected
+                    or "ko" in detected
+                    or "nospeech" in detected
+                    or not text
+                    or bool(_ASCII_ONLY_ASR_RE.match(text))
+                    or bool(_HANGUL_ASR_RE.search(text))
+                )
+                if non_zh_ja:
+                    ja_text, _ = self._decode_sensevoice(padded, "ja")
+                    if ja_text:
+                        return ja_text
+                    zh_text, _ = self._decode_sensevoice(padded, "zh")
+                    return zh_text or text
+                return text
+            text, _ = self._decode_sensevoice(padded, language)
+            return text
 
     def assess(self, text, audio):
         with _JTALK_LOCK:

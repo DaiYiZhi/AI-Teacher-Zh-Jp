@@ -46,6 +46,7 @@ import {
   fetchWorkspaceCatalog,
   fetchWorkspaceUnit,
   takeDictation,
+  type ClassroomAsrLanguage,
   type TeacherTimingMeta,
   type WorkspaceCatalog,
 } from '@/lib/japanese-classroom/client';
@@ -603,6 +604,7 @@ function LiveCallRoom({
   const [busy, setBusy] = useState<'' | 'listening' | 'transcribing' | 'thinking' | 'scoring' | 'archiving'>('');
   const [canStop, setCanStop] = useState(false);
   const [micMode, setMicMode] = useState<'chat' | 'shadow'>('chat');
+  const [asrLang, setAsrLang] = useState<ClassroomAsrLanguage>('zhja');
   const [showTextInput, setShowTextInput] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
   const [draft, setDraft] = useState('');
@@ -631,6 +633,7 @@ function LiveCallRoom({
     busy,
     canStop,
     micMode,
+    asrLang,
     step,
     block,
     liveCard,
@@ -645,6 +648,7 @@ function LiveCallRoom({
     busy,
     canStop,
     micMode,
+    asrLang,
     step,
     block,
     liveCard,
@@ -1094,12 +1098,16 @@ function LiveCallRoom({
 
     void (async () => {
       try {
-        const text = await takeDictation(ctl.signal, (stop) => {
-          registerStop(ctl.signal, stop);
-          if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
-            setBusy('transcribing');
-          }
-        });
+        const text = await takeDictation(
+          ctl.signal,
+          (stop) => {
+            registerStop(ctl.signal, stop);
+            if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
+              setBusy('transcribing');
+            }
+          },
+          stateRef.current.asrLang,
+        );
         ctl.signal.throwIfAborted();
         // Release recording lock and hand straight to teacher
         if (taskRef.current === ctl) {
@@ -1137,7 +1145,10 @@ function LiveCallRoom({
         ? card.exampleIndex
         : sec.examples.findIndex((e) => e.ja === card.ja);
     const exIdx = matchedExIdx >= 0 ? matchedExIdx : -1;
-    const targetJa = card.ja || (exIdx >= 0 ? sec.examples[exIdx]?.ja : sec.examples[0]?.ja) || sec.question.ja;
+    const targetJa =
+      (card.kind === 'vocab' ? card.ja || card.word : card.ja) ||
+      (exIdx >= 0 ? sec.examples[exIdx]?.ja : sec.examples[0]?.ja) ||
+      sec.question.ja;
     if (!targetJa) {
       startVoiceChatTurn();
       return;
@@ -1259,18 +1270,20 @@ function LiveCallRoom({
     stopVoice,
   ]);
 
+  const canShadowCard = liveCard.kind === 'shadow' || liveCard.kind === 'vocab';
+
   const handlePrimaryMicClick = useCallback(() => {
     if (busy === 'listening' && canStop) {
       finishRef.current?.();
       return;
     }
     if (busy) return;
-    if (micMode === 'shadow' && liveCard.kind === 'shadow' && local) {
+    if (micMode === 'shadow' && canShadowCard && local) {
       startShadowTurn();
     } else {
       startVoiceChatTurn();
     }
-  }, [busy, canStop, liveCard.kind, local, micMode, startShadowTurn, startVoiceChatTurn]);
+  }, [busy, canShadowCard, canStop, local, micMode, startShadowTurn, startVoiceChatTurn]);
 
   // Hold Spacebar anywhere outside text inputs for instant Push-to-Talk (with Barge-in!)
   useEffect(() => {
@@ -1290,7 +1303,10 @@ function LiveCallRoom({
       spaceActiveRef.current = true;
       pendingSpaceStopRef.current = false;
       spaceDownAtRef.current = performance.now();
-      if (st.micMode === 'shadow' && st.liveCard.kind === 'shadow') {
+      if (
+        st.micMode === 'shadow' &&
+        (st.liveCard.kind === 'shadow' || st.liveCard.kind === 'vocab')
+      ) {
         startShadowTurn();
       } else {
         startVoiceChatTurn();
@@ -2068,22 +2084,56 @@ function LiveCallRoom({
             </form>
           )}
 
-          {liveCard.kind === 'shadow' && local && (
-            <div className="jp-mode-switch" role="group" aria-label="麦克风模式">
-              <button
-                type="button"
-                className={micMode === 'shadow' ? 'is-active' : ''}
-                onClick={() => setMicMode('shadow')}
-              >
-                跟读评测模式
-              </button>
-              <button
-                type="button"
-                className={micMode === 'chat' ? 'is-active' : ''}
-                onClick={() => setMicMode('chat')}
-              >
-                自由提问 / 对话
-              </button>
+          {local && (
+            <div className="jp-dock-mode-row">
+              {canShadowCard && (
+                <div className="jp-mode-switch" role="group" aria-label="麦克风模式">
+                  <button
+                    type="button"
+                    className={micMode === 'shadow' ? 'is-active' : ''}
+                    onClick={() => setMicMode('shadow')}
+                  >
+                    跟读评测
+                  </button>
+                  <button
+                    type="button"
+                    className={micMode === 'chat' ? 'is-active' : ''}
+                    onClick={() => setMicMode('chat')}
+                  >
+                    语音对话
+                  </button>
+                </div>
+              )}
+              {(!canShadowCard || micMode === 'chat') && (
+                <div
+                  className="jp-mode-switch jp-asr-lang-switch"
+                  role="group"
+                  aria-label="语音识别语言"
+                  title="默认「中日自动」已屏蔽英语/韩语误识别；读单个极短日语词时可切「仅日语」"
+                >
+                  <button
+                    type="button"
+                    className={asrLang === 'zhja' ? 'is-active' : ''}
+                    onClick={() => setAsrLang('zhja')}
+                  >
+                    识别：中日
+                  </button>
+                  <button
+                    type="button"
+                    className={asrLang === 'ja' ? 'is-active' : ''}
+                    onClick={() => setAsrLang('ja')}
+                  >
+                    仅日语
+                  </button>
+                  <button
+                    type="button"
+                    className={asrLang === 'zh' ? 'is-active' : ''}
+                    onClick={() => setAsrLang('zh')}
+                  >
+                    仅中文
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -2129,7 +2179,7 @@ function LiveCallRoom({
                 <button
                   type="button"
                   className={`jp-mic-hero ${busy === 'listening' ? 'is-recording' : ''} ${
-                    micMode === 'shadow' && liveCard.kind === 'shadow' ? 'is-shadow' : ''
+                    micMode === 'shadow' && canShadowCard ? 'is-shadow' : ''
                   }`}
                   disabled={!!busy && !(busy === 'listening' && canStop)}
                   onClick={handlePrimaryMicClick}
@@ -2158,9 +2208,13 @@ function LiveCallRoom({
                 {busy === 'listening'
                   ? '再点发送（或松开空格）'
                   : local
-                    ? micMode === 'shadow' && liveCard.kind === 'shadow'
-                      ? '按住空格 / 点击跟读'
-                      : '按住空格 / 点击直说'
+                    ? micMode === 'shadow' && canShadowCard
+                      ? '按住空格 / 点击跟读打分'
+                      : asrLang === 'ja'
+                        ? '按住空格 / 点击说日语'
+                        : asrLang === 'zh'
+                          ? '按住空格 / 点击说中文'
+                          : '按住空格 / 点击直说（中日）'
                     : '点击打字与老师对话'}
               </small>
             </div>
