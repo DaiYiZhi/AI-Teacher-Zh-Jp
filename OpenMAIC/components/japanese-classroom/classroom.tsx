@@ -46,8 +46,18 @@ import {
   fetchWorkspaceCatalog,
   fetchWorkspaceUnit,
   takeDictation,
+  type TeacherTimingMeta,
   type WorkspaceCatalog,
 } from '@/lib/japanese-classroom/client';
+import {
+  CLASSROOM_THINKING_OPTIONS,
+  DEFAULT_CLASSROOM_THINKING,
+  getActiveClassroomThinkingConfig,
+  loadClassroomThinkingPreset,
+  resolveThinkingConfigForPreset,
+  saveClassroomThinkingPreset,
+  type ClassroomThinkingPreset,
+} from '@/lib/japanese-classroom/thinking';
 import {
   evaluateLessonGate,
   kinds,
@@ -312,11 +322,15 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   const [settingsOverModal, setSettingsOverModal] = useState<'providers' | 'tts' | null>(null);
   const [local, setLocal] = useState(false);
   const [voicePrefs, setVoicePrefs] = useState<ClassroomVoicePrefs>(DEFAULT_VOICE_PREFS);
+  const [thinkingPreset, setThinkingPreset] = useState<ClassroomThinkingPreset>(
+    DEFAULT_CLASSROOM_THINKING,
+  );
 
   const activeProviderId = useSettingsStore((s) => s.providerId);
   const activeModelId = useSettingsStore((s) => s.modelId);
   const providersConfig = useSettingsStore((s) => s.providersConfig);
   const setActiveModel = useSettingsStore((s) => s.setModel);
+  const setThinkingConfig = useSettingsStore((s) => s.setThinkingConfig);
 
   const readyLlmGroups = useMemo(() => {
     const groups: { providerId: ProviderId; providerName: string; models: { id: string; name: string }[] }[] = [];
@@ -343,7 +357,20 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
 
   useEffect(() => {
     setVoicePrefs(loadVoicePrefs());
+    setThinkingPreset(loadClassroomThinkingPreset());
   }, []);
+
+  const updateThinkingPreset = useCallback(
+    (next: ClassroomThinkingPreset) => {
+      setThinkingPreset(next);
+      saveClassroomThinkingPreset(next);
+      if (activeProviderId && activeModelId) {
+        const cfg = resolveThinkingConfigForPreset(next, activeProviderId, activeModelId);
+        setThinkingConfig(activeProviderId, activeModelId, cfg);
+      }
+    },
+    [activeModelId, activeProviderId, setThinkingConfig],
+  );
 
   const updateVoicePrefs = useCallback((next: ClassroomVoicePrefs) => {
     setVoicePrefs(next);
@@ -435,32 +462,47 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
               音色语速
             </button>
             {readyLlmGroups.length > 0 && (
-              <select
-                className="jp-llm-select"
-                aria-label="切换当前对话大模型"
-                title="快速切换已配好 Key 的对话大模型"
-                value={hasActiveInReady ? activeLlmValue : ''}
-                onChange={(e) => {
-                  const [pid, ...rest] = e.target.value.split('::');
-                  const mid = rest.join('::');
-                  if (pid && mid) setActiveModel(pid as ProviderId, mid);
-                }}
-              >
-                {!hasActiveInReady && (
-                  <option value="" disabled>
-                    选择对话模型…
-                  </option>
-                )}
-                {readyLlmGroups.map((grp) => (
-                  <optgroup key={grp.providerId} label={grp.providerName}>
-                    {grp.models.map((m) => (
-                      <option key={`${grp.providerId}::${m.id}`} value={`${grp.providerId}::${m.id}`}>
-                        {grp.providerName} · {m.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <>
+                <select
+                  className="jp-llm-select"
+                  aria-label="切换当前对话大模型"
+                  title="快速切换已配好 Key 的对话大模型"
+                  value={hasActiveInReady ? activeLlmValue : ''}
+                  onChange={(e) => {
+                    const [pid, ...rest] = e.target.value.split('::');
+                    const mid = rest.join('::');
+                    if (pid && mid) setActiveModel(pid as ProviderId, mid);
+                  }}
+                >
+                  {!hasActiveInReady && (
+                    <option value="" disabled>
+                      选择对话模型…
+                    </option>
+                  )}
+                  {readyLlmGroups.map((grp) => (
+                    <optgroup key={grp.providerId} label={grp.providerName}>
+                      {grp.models.map((m) => (
+                        <option key={`${grp.providerId}::${m.id}`} value={`${grp.providerId}::${m.id}`}>
+                          {grp.providerName} · {m.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                <select
+                  className="jp-thinking-select"
+                  aria-label="调节模型思考深度"
+                  title="调节推理模型的思考深度：实时语音对话建议关闭或选低以获得极速响应"
+                  value={thinkingPreset}
+                  onChange={(e) => updateThinkingPreset(e.target.value as ClassroomThinkingPreset)}
+                >
+                  {CLASSROOM_THINKING_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value} title={opt.description}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </>
             )}
             <button type="button" onClick={() => setPanel('settings')}>
               <Settings size={15} />
@@ -481,6 +523,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
           workspace={workspace}
           local={local}
           voicePrefs={voicePrefs}
+          thinkingPreset={thinkingPreset}
           suspended={panel !== null}
           outline={() => setPanel('outline')}
           settings={() => setPanel('settings')}
@@ -534,6 +577,7 @@ function LiveCallRoom({
   workspace,
   local,
   voicePrefs,
+  thinkingPreset,
   suspended,
   outline,
   settings,
@@ -543,6 +587,7 @@ function LiveCallRoom({
   workspace: WorkspaceCatalog | null;
   local: boolean;
   voicePrefs: ClassroomVoicePrefs;
+  thinkingPreset: ClassroomThinkingPreset;
   suspended: boolean;
   outline: () => void;
   settings: () => void;
@@ -569,6 +614,7 @@ function LiveCallRoom({
   const [softNotice, setSoftNotice] = useState('');
   const [voiceError, setVoiceError] = useState('');
   const [archiveNotice, setArchiveNotice] = useState('');
+  const [lastTiming, setLastTiming] = useState<TeacherTimingMeta | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
 
   const audioRef = useRef<AbortController | null>(null);
@@ -810,11 +856,17 @@ function LiveCallRoom({
             eventType: params.eventType,
             sessionContext: liveSessionCtx,
             history: stateRef.current.record.turns
-              .slice(-10)
+              .slice(-6)
               .map(({ sectionTitle, student: st, teacher }) => ({
                 sectionTitle,
                 student: st,
-                teacher,
+                teacher: {
+                  ja: teacher.ja,
+                  zh: teacher.zh,
+                  correction: teacher.correction ?? '',
+                  masterySignal: teacher.masterySignal,
+                  readyForNext: teacher.readyForNext,
+                },
               })),
             student: params.studentPrompt,
             choice:
@@ -824,6 +876,10 @@ function LiveCallRoom({
             dueReviews: activeDueReviews.slice(0, 8),
           },
           ctl.signal,
+          {
+            thinkingConfig: getActiveClassroomThinkingConfig(thinkingPreset),
+            onTiming: (meta) => setLastTiming(meta),
+          },
         );
         ctl.signal.throwIfAborted();
         await applyTeacherReply(
@@ -859,6 +915,7 @@ function LiveCallRoom({
       speakUtterance,
       stepScoresSummary,
       stopVoice,
+      thinkingPreset,
     ],
   );
 
@@ -1493,6 +1550,14 @@ function LiveCallRoom({
           </div>
         </div>
         <div className="jp-call-bar-right">
+          {lastTiming?.llmMs !== undefined && (
+            <span
+              className="jp-latency-pill"
+              title={`上轮大模型总耗时 ${lastTiming.llmMs}ms（共 ${lastTiming.attempts ?? 1} 次请求 · 思考模式：${lastTiming.thinkingMode ?? 'default'}）`}
+            >
+              {(lastTiming.llmMs / 1000).toFixed(1)}s
+            </span>
+          )}
           <span className="jp-call-timer">
             <Clock size={13} />
             {formatTimer(elapsedSec)}
@@ -1695,9 +1760,11 @@ function LiveCallRoom({
               )}
               {liveUtterance ? (
                 <>
-                  <p className="jp-sub-ja" lang="ja">
-                    {liveUtterance.ja}
-                  </p>
+                  {liveUtterance.ja && (
+                    <p className="jp-sub-ja" lang="ja">
+                      {liveUtterance.ja}
+                    </p>
+                  )}
                   <p className="jp-sub-zh">{liveUtterance.zh}</p>
                   {liveUtterance.correction && (
                     <p className="jp-sub-correction">

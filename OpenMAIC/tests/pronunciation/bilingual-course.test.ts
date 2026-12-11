@@ -6,6 +6,7 @@ import { POST } from '@/app/api/japanese-classroom/[action]/route';
 import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
 import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
+import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
 import { cleanForSpeech, speechChunks } from '@/lib/japanese-classroom/voice';
 import {
   loadWorkspaceCatalog,
@@ -15,7 +16,13 @@ import {
 const { llm } = vi.hoisted(() => ({ llm: vi.fn() }));
 vi.mock('@/lib/ai/llm', () => ({ callLLM: llm }));
 vi.mock('@/lib/server/resolve-model', () => ({
-  resolveModelFromRequest: async () => ({ model: {} }),
+  resolveModelFromRequest: async (_req: unknown, body: unknown) => ({
+    model: {},
+    thinkingConfig:
+      body && typeof body === 'object' && 'thinkingConfig' in body
+        ? (body as { thinkingConfig?: unknown }).thinkingConfig
+        : undefined,
+  }),
 }));
 const source = readFileSync('public/course-outlines/campus.md', 'utf8');
 const post = (action: string, payload: unknown) =>
@@ -310,5 +317,71 @@ describe('bilingual outline-based classes', () => {
     expect(intro.examples.every((ex) => ex.speaker === '核心词')).toBe(true);
     expect(intro.examples.some((ex) => ex.ja.includes('トランプ') || ex.zh.includes('Please'))).toBe(false);
     expect(intro.examples.some((ex) => ex.zh.includes('【'))).toBe(false);
+  });
+
+  it('forwards thinkingConfig past Zod validation, tolerates null optional fields, and auto-downgrades rejected thinking params', async () => {
+    // 1) Pure-Chinese warmup with null optional fields passes on attempt 1 (no wasted 2x LLM retry)
+    llm.mockResolvedValueOnce({
+      text: JSON.stringify({
+        ja: '',
+        zh: '上午好，今天过得怎么样？用中文随便聊一句就行。',
+        correction: null,
+        studentIntent: 'smalltalk',
+        masterySignal: null,
+        readyForNext: false,
+        readyReason: null,
+        hint: null,
+        focusCard: {
+          kind: 'warmup',
+          title: '今日开场',
+          word: null,
+          ja: null,
+          exampleIndex: null,
+        },
+        srsSignals: null,
+      }),
+    });
+    const offCfg = resolveThinkingConfigForPreset('off', 'google', 'gemini-2.5-flash');
+    expect(offCfg).toEqual({ mode: 'disabled', budgetTokens: 0 });
+
+    const res = await post('turn', {
+      outline: source,
+      lesson: demoLessons[0],
+      step: 0,
+      history: [],
+      student: '开始上课',
+      thinkingConfig: offCfg,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(llm).toHaveBeenCalledTimes(1);
+    // 4th arg to callLLM is thinkingConfig
+    expect(llm.mock.calls[0][3]).toEqual(offCfg);
+    expect(body.timing.attempts).toBe(1);
+    expect(body.timing.thinkingMode).toBe('off');
+    expect(body.result.ja).toBe('');
+    expect(body.result.focusCard.kind).toBe('warmup');
+
+    // 2) Forced-thinking model rejecting disabled thinking downgrades smoothly to low without failing
+    llm.mockReset();
+    llm
+      .mockRejectedValueOnce(new Error('该模型始终思考,不支持关闭思考'))
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          ja: 'りんごを切ります。',
+          zh: '把苹果切开。',
+        }),
+      });
+    const downgraded = await post('turn', {
+      outline: source,
+      lesson: demoLessons[0],
+      step: 0,
+      history: [],
+      student: '苹果怎么说？',
+      thinkingConfig: { mode: 'disabled', enabled: false, effort: 'none' },
+    });
+    expect(downgraded.status).toBe(200);
+    expect(llm).toHaveBeenCalledTimes(2);
+    expect(llm.mock.calls[1][3]).toMatchObject({ mode: 'enabled', effort: 'low' });
   });
 });

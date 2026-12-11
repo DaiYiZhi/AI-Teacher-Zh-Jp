@@ -1998,9 +1998,10 @@
   color: var(--muted);
 }
 
-/* Quick LLM switcher in classroom header */
-.jp-llm-select {
-  max-width: 220px;
+/* Quick LLM & thinking-depth switchers in classroom header */
+.jp-llm-select,
+.jp-thinking-select {
+  max-width: 210px;
   padding: 7px 10px;
   border: 1px solid #b8ccb9;
   border-radius: 7px;
@@ -2010,6 +2011,25 @@
   font-weight: 600;
   cursor: pointer;
 }
+.jp-thinking-select {
+  max-width: 132px;
+  border-color: #c8bfe2;
+  background: #f6f4fc;
+  color: #3d2c6d;
+}
 .jp-llm-select:hover {
   background: #e7f2ea;
+}
+.jp-thinking-select:hover {
+  background: #ece6fa;
+}
+.jp-latency-pill {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #4f6960;
+  background: #edf4ee;
+  border: 1px solid #d5e3d7;
+  padding: 2px 7px;
+  border-radius: 999px;
 }

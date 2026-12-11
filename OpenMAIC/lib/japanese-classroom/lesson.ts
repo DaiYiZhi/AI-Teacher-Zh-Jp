@@ -70,30 +70,54 @@ export const lesson = z
 export const lessonSlot = z.object({ title: text(180), focus: text(500), anchor: text(240) });
 export const plan = z.object({ title: text(180), lessons: z.array(lessonSlot).min(1).max(64) });
 
+const optText = (max: number) =>
+  z.preprocess(
+    (v) => (v == null ? undefined : typeof v === 'string' ? v.trim().slice(0, max) : v),
+    z.string().max(max).optional(),
+  );
+
+const optNonEmptyEnum = <const T extends [string, ...string[]]>(values: T) =>
+  z.preprocess(
+    (v) => (v == null || v === '' ? undefined : v),
+    z.enum(values).optional(),
+  );
+
+const optBool = () =>
+  z.preprocess((v) => (v == null ? undefined : v), z.boolean().optional());
+
+const optInt = (min: number, max: number) =>
+  z.preprocess(
+    (v) => (v == null || v === '' ? undefined : typeof v === 'number' ? Math.round(v) : v),
+    z.number().int().min(min).max(max).optional(),
+  );
+
 export const srsSignal = z.object({
-  id: z.string().trim().max(80).optional(),
-  term: z.string().trim().min(1).max(120),
-  reading: z.string().trim().max(160).optional(),
-  meaningZh: z.string().trim().max(200).optional(),
-  kind: z.enum(['vocab', 'grammar']).default('vocab'),
+  id: optText(80),
+  term: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().slice(0, 120) : v),
+    z.string().min(1).max(120),
+  ),
+  reading: optText(160),
+  meaningZh: optText(200),
+  kind: z.preprocess((v) => (v == null || v === '' ? 'vocab' : v), z.enum(['vocab', 'grammar'])),
   rating: z.enum(['easy', 'good', 'hard', 'again']),
-  note: z.string().trim().max(240).optional(),
-  confusedWith: z.string().trim().max(120).optional(),
-  lastMistake: z.string().trim().max(240).optional(),
+  note: optText(240),
+  confusedWith: optText(120),
+  lastMistake: optText(240),
 });
 
 export const focusCard = z.object({
   kind: z.enum(['warmup', 'vocab', 'board', 'shadow', 'quiz', 'roleplay']),
-  title: z.string().trim().max(120).optional(),
-  word: z.string().trim().max(80).optional(),
-  ja: z.string().trim().max(240).optional(),
-  kana: z.string().trim().max(320).optional(),
-  zh: z.string().trim().max(320).optional(),
-  collocationJa: z.string().trim().max(180).optional(),
-  collocationKana: z.string().trim().max(240).optional(),
-  collocationZh: z.string().trim().max(180).optional(),
-  tip: z.string().trim().max(240).optional(),
-  exampleIndex: z.number().int().min(0).max(12).optional(),
+  title: optText(120),
+  word: optText(80),
+  ja: optText(240),
+  kana: optText(320),
+  zh: optText(320),
+  collocationJa: optText(180),
+  collocationKana: optText(240),
+  collocationZh: optText(180),
+  tip: optText(240),
+  exampleIndex: optInt(0, 12),
 });
 
 export const sessionContext = z.object({
@@ -106,18 +130,38 @@ export const sessionContext = z.object({
   lastClassNote: z.string().trim().max(240).optional(),
 });
 
-export const reply = pair.extend({
-  correction: z.string().trim().max(420).default(''),
-  studentIntent: z.enum(['answer', 'question', 'roleplay', 'stuck', 'off_topic', 'smalltalk']).optional(),
-  masterySignal: z.enum(['not_yet', 'progressing', 'passed']).optional(),
-  readyForNext: z.boolean().optional(),
-  readyReason: z.string().trim().max(260).optional(),
-  hint: z.string().trim().max(260).optional(),
-  srsSignals: z.array(srsSignal).max(6).optional(),
-  focusCard: focusCard.nullish(),
-  advanceStep: z.boolean().optional(),
-  warmupComplete: z.boolean().optional(),
-  speakOrder: z.enum(['zh_first', 'ja_first']).optional(),
+export const reply = z.object({
+  ja: z.preprocess(
+    (v) => (v == null ? '' : typeof v === 'string' ? v.trim().slice(0, 260) : v),
+    z.string().max(260),
+  ),
+  zh: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().slice(0, 600) : v),
+    z.string().min(1).max(600),
+  ),
+  correction: z.preprocess(
+    (v) => (v == null ? '' : typeof v === 'string' ? v.trim().slice(0, 420) : v),
+    z.string().max(420).default(''),
+  ),
+  studentIntent: optNonEmptyEnum(['answer', 'question', 'roleplay', 'stuck', 'off_topic', 'smalltalk']),
+  masterySignal: optNonEmptyEnum(['not_yet', 'progressing', 'passed']),
+  readyForNext: optBool(),
+  readyReason: optText(260),
+  hint: optText(260),
+  srsSignals: z.preprocess(
+    (v) => (v == null ? undefined : v),
+    z.array(srsSignal).max(6).optional(),
+  ),
+  focusCard: z.preprocess(
+    (v) =>
+      v == null || (typeof v === 'object' && !('kind' in (v as Record<string, unknown>)))
+        ? undefined
+        : v,
+    focusCard.optional(),
+  ),
+  advanceStep: optBool(),
+  warmupComplete: optBool(),
+  speakOrder: optNonEmptyEnum(['zh_first', 'ja_first']),
 });
 
 export const outline = text(MAX_OUTLINE);

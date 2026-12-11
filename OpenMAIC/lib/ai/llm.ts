@@ -134,6 +134,61 @@ function getModelProviderId(params: GenerateTextParams | StreamTextParams): stri
   return normalizeProviderId(provider, modelId);
 }
 
+function buildFallbackNativeThinkingOptions(
+  providerId: string | undefined,
+  modelId: string,
+  config: ThinkingConfig,
+): ProviderOptions | undefined {
+  const mode = getThinkingMode(config);
+  const lower = modelId.toLowerCase();
+
+  if (providerId === 'google') {
+    if (/gemini-3/.test(lower)) {
+      const level =
+        mode === 'disabled' ? 'minimal' : (config.level ?? (config.effort === 'high' ? 'high' : config.effort === 'medium' ? 'medium' : 'low'));
+      return { google: { thinkingConfig: { thinkingLevel: level } } };
+    }
+    if (/gemini-2\.5/.test(lower)) {
+      const budget =
+        mode === 'disabled'
+          ? /pro/.test(lower)
+            ? 128
+            : 0
+          : typeof config.budgetTokens === 'number' && config.budgetTokens > 0
+            ? config.budgetTokens
+            : 1024;
+      return { google: { thinkingConfig: { thinkingBudget: budget } } };
+    }
+  }
+
+  if (providerId === 'anthropic' && /claude-(3\.7|sonnet-4|opus-4|haiku-4|5)/.test(lower)) {
+    if (mode === 'disabled') {
+      return { anthropic: { thinking: { type: 'disabled' } } };
+    }
+    if (mode === 'enabled') {
+      const budget =
+        typeof config.budgetTokens === 'number' && config.budgetTokens >= 1024
+          ? config.budgetTokens
+          : 2048;
+      return { anthropic: { thinking: { type: 'enabled', budgetTokens: budget } } };
+    }
+  }
+
+  if (providerId === 'openai' && /(gpt-5|(^|\/)o[134]($|[-.]))/.test(lower)) {
+    const effort =
+      mode === 'disabled'
+        ? /(^|\/)o[134]($|[-.])/.test(lower)
+          ? 'low'
+          : 'none'
+        : config.effort && config.effort !== 'none'
+          ? config.effort
+          : 'low';
+    return { openai: { reasoningEffort: effort } };
+  }
+
+  return undefined;
+}
+
 /**
  * Map a unified ThinkingConfig to provider-specific providerOptions.
  */
@@ -143,10 +198,14 @@ function buildThinkingProviderOptions(
   config: ThinkingConfig,
 ): ProviderOptions | undefined {
   const lookupModelId = providerId ? getCanonicalModelId(providerId, modelId) : modelId;
-  const info = providerId
-    ? MODEL_THINKING_MAP.get(getModelMetadataKey(providerId, lookupModelId))
-    : UNIQUE_MODEL_THINKING_MAP.get(lookupModelId);
-  if (!info?.thinking) return undefined; // model has no thinking capability
+  const bareModelId = lookupModelId.includes('/') ? lookupModelId.split('/').pop()! : lookupModelId;
+  const info =
+    (providerId ? MODEL_THINKING_MAP.get(getModelMetadataKey(providerId, lookupModelId)) : undefined) ??
+    UNIQUE_MODEL_THINKING_MAP.get(lookupModelId) ??
+    UNIQUE_MODEL_THINKING_MAP.get(bareModelId);
+  if (!info?.thinking) {
+    return buildFallbackNativeThinkingOptions(providerId, bareModelId, config);
+  }
   const thinking = info.thinking;
   if (thinking.control === 'none') return undefined;
 

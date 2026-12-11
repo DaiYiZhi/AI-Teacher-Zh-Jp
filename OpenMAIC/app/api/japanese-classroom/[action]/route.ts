@@ -97,8 +97,78 @@ function formatZodError(err: z.ZodError): string {
     .join('; ');
 }
 
+const THINKING_PARAM_ERROR_RE =
+  /(reasoning_effort|reasoning|thinking_budget|thinkingBudget|thinkingLevel|enable_thinking|thinking.*not.*support|unsupported.*thinking|unknown field|unrecognized|extra_forbidden|invalid.*reasoning|始终思考|不支持关闭思考)/i;
+
+function isThinkingParamRejection(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return THINKING_PARAM_ERROR_RE.test(msg);
+}
+
+function buildSlimTurnPromptInput(data: z.infer<typeof turnInput>) {
+  const compactSections = data.lesson.sections.map((sec, idx) =>
+    idx === data.step
+      ? sec
+      : {
+          kind: sec.kind,
+          title: sec.title,
+          goal: sec.goal,
+        },
+  );
+  // Built-in workspace units already have structured goals/guardrails/sections in `lesson`,
+  // so sending the entire 10-30KB Markdown outline on every turn only bloats prefill latency.
+  const outlineMax = data.lesson.unitId ? 450 : 2400;
+  const slimOutline =
+    data.outline.length > outlineMax ? `${data.outline.slice(0, outlineMax)}…` : data.outline;
+
+  return {
+    ...data,
+    outline: slimOutline,
+    lesson: {
+      ...data.lesson,
+      sections: compactSections,
+    },
+  };
+}
+
+async function callWithThinkingFallback(
+  params: Parameters<typeof callLLM>[0],
+  source: string,
+  initialThinking: Awaited<ReturnType<typeof resolveModelFromRequest>>['thinkingConfig'],
+) {
+  let activeThinking = initialThinking;
+  try {
+    const answer = await callLLM(params, source, undefined, activeThinking);
+    return { answer, effectiveThinking: activeThinking };
+  } catch (err) {
+    if (!activeThinking || !isThinkingParamRejection(err)) throw err;
+    // Forced-thinking models (e.g. o3 / gemini-2.5-pro / glm-5.3 via relay) may reject
+    // disabled/'none' thinking; try the lightest enabled level once before dropping entirely.
+    if (activeThinking.mode === 'disabled' || activeThinking.enabled === false) {
+      const lightest = {
+        mode: 'enabled' as const,
+        enabled: true,
+        effort: 'low' as const,
+        level: 'low' as const,
+        budgetTokens: 128,
+      };
+      try {
+        const answer = await callLLM(params, source, undefined, lightest);
+        return { answer, effectiveThinking: lightest };
+      } catch (err2) {
+        if (!isThinkingParamRejection(err2)) throw err2;
+      }
+    }
+    // Non-reasoning model on a strict relay: retry cleanly without any thinking param.
+    activeThinking = undefined;
+    const answer = await callLLM(params, source, undefined, undefined);
+    return { answer, effectiveThinking: undefined };
+  }
+}
+
 async function teach<T>(
   req: NextRequest,
+  rawBody: unknown,
   stage: 'scene-outlines-stream' | 'scene-content' | 'chat-adapter',
   system: string,
   input: unknown,
@@ -106,12 +176,15 @@ async function teach<T>(
   valid: (result: T) => boolean = () => true,
   invalidHint = '请检查必填字段和原文引用。',
 ) {
-  const { model, thinkingConfig } = await resolveModelFromRequest(req, input, stage);
+  // Pass rawBody (NOT Zod-stripped input) so client `thinkingConfig` reaches resolveModelFromRequest!
+  const { model, thinkingConfig } = await resolveModelFromRequest(req, rawBody, stage);
   const prompt = JSON.stringify(input);
   let lastReason = '';
+  let activeThinking = thinkingConfig;
+  const startedAt = Date.now();
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const answer = await callLLM(
+    const { answer, effectiveThinking } = await callWithThinkingFallback(
       {
         model,
         system,
@@ -121,9 +194,9 @@ async function teach<T>(
         abortSignal: req.signal,
       },
       `japanese-classroom-${stage}`,
-      undefined,
-      thinkingConfig,
+      activeThinking,
     );
+    activeThinking = effectiveThinking;
 
     let rawJson: unknown;
     try {
@@ -142,7 +215,16 @@ async function teach<T>(
       lastReason = invalidHint;
       continue;
     }
-    return apiSuccess({ result: parsed.data });
+    const llmMs = Date.now() - startedAt;
+    const thinkingMode = activeThinking
+      ? activeThinking.mode === 'disabled' || activeThinking.enabled === false
+        ? 'off'
+        : (activeThinking.effort ?? activeThinking.level ?? activeThinking.mode ?? 'on')
+      : 'default';
+    return apiSuccess({
+      result: parsed.data,
+      timing: { llmMs, attempts: attempt + 1, thinkingMode },
+    });
   }
 
   return apiError(
@@ -160,6 +242,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
       const data = planInput.parse(body);
       return await teach(
         req,
+        body,
         'scene-outlines-stream',
         planPrompt,
         data,
@@ -175,6 +258,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
       }
       return await teach(
         req,
+        body,
         'scene-content',
         lessonPrompt,
         data,
@@ -184,7 +268,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
       );
     }
     if (action === 'turn') {
-      return await teach(req, 'chat-adapter', turnPrompt, turnInput.parse(body), reply);
+      const data = turnInput.parse(body);
+      return await teach(
+        req,
+        body,
+        'chat-adapter',
+        turnPrompt,
+        buildSlimTurnPromptInput(data),
+        reply,
+      );
     }
     return apiError('NOT_FOUND', 404, '未知的课堂操作。');
   } catch (error) {

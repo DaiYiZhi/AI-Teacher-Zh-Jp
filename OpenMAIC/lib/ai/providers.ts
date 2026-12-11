@@ -1701,6 +1701,72 @@ export interface ModelWithInfo {
   modelInfo: ModelInfo | null;
 }
 
+const LIKELY_REASONING_MODEL_RE =
+  /(gemini-2\.5|gemini-3|gpt-5|(^|\/)o[134]($|[-.])|claude-(3\.7|sonnet-4|opus-4|haiku-4|5)|deepseek-(r1|reasoner|v3\.2|v4)|qwen3|qwq|glm-(4\.[5-9]|5)|kimi-k[23]|doubao-seed|grok-[34]|minimax-m[23]|thinking|reason)/i;
+
+function getFallbackCompatThinkingBodyParams(
+  providerId: ProviderId,
+  modelId: string,
+  config: ThinkingConfig,
+): Record<string, unknown> | undefined {
+  const mode = getThinkingMode(config);
+  const effort = config.effort;
+  if (!mode && !effort) return undefined;
+
+  const lower = modelId.toLowerCase();
+  const isCustomOrRelay =
+    providerId.startsWith('custom-') || providerId === 'openai' || providerId === 'openrouter';
+
+  if (providerId === 'openrouter') {
+    if (mode === 'disabled') return { reasoning: { enabled: false } };
+    const reasoning: Record<string, unknown> = { enabled: true };
+    if (effort && effort !== 'none') reasoning.effort = effort;
+    return { reasoning };
+  }
+
+  if (providerId === 'qwen' && /(qwen3|qwq|qvq)/.test(lower)) {
+    if (mode === 'disabled') return { enable_thinking: false };
+    const body: Record<string, unknown> = { enable_thinking: true };
+    if (typeof config.budgetTokens === 'number' && config.budgetTokens > 0) {
+      body.thinking_budget = config.budgetTokens;
+    }
+    return body;
+  }
+
+  if (
+    (providerId === 'deepseek' || providerId === 'glm' || providerId === 'kimi' || providerId === 'doubao') &&
+    LIKELY_REASONING_MODEL_RE.test(lower)
+  ) {
+    if (providerId === 'doubao' && /seed-2/.test(lower)) {
+      return { reasoning_effort: mode === 'disabled' ? 'minimal' : (effort && effort !== 'none' ? effort : 'low') };
+    }
+    if (mode === 'disabled') return { thinking: { type: 'disabled' } };
+    const body: Record<string, unknown> = { thinking: { type: 'enabled' } };
+    if (effort && effort !== 'none') body.reasoning_effort = effort;
+    return body;
+  }
+
+  if (isCustomOrRelay && LIKELY_REASONING_MODEL_RE.test(lower)) {
+    if (mode === 'disabled') {
+      if (/(^|\/)o[134]($|[-.])|gemini-2\.5-pro/.test(lower)) {
+        return { reasoning_effort: 'low' };
+      }
+      if (/gemini-3/.test(lower)) {
+        return { reasoning_effort: 'minimal' };
+      }
+      return { reasoning_effort: 'none' };
+    }
+    if (effort && effort !== 'none') {
+      return { reasoning_effort: effort };
+    }
+    if (mode === 'enabled') {
+      return { reasoning_effort: 'low' };
+    }
+  }
+
+  return undefined;
+}
+
 function getCompatThinkingBodyParams(
   providerId: ProviderId,
   modelId: string,
@@ -1718,7 +1784,10 @@ function getCompatThinkingBodyParams(
   }
 
   const capability = getCatalogThinkingCapability(providerId, modelId);
-  if (!capability || capability.control === 'none') return undefined;
+  if (!capability) {
+    return getFallbackCompatThinkingBodyParams(providerId, modelId, config);
+  }
+  if (capability.control === 'none') return undefined;
 
   const mode = getThinkingMode(config);
   const budget = pickThinkingBudget(capability, config);

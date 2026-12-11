@@ -2,21 +2,43 @@
 
 import { teacherModelHeaders } from '@/lib/pronunciation/feedback';
 import { recordWav } from '@/lib/pronunciation/local-client';
+import type { ThinkingConfig } from '@/lib/types/provider';
 import type { DueReviewHint, Lesson, SrsSignal } from './lesson';
+import { getActiveClassroomThinkingConfig } from './thinking';
+
+export interface TeacherTimingMeta {
+  llmMs?: number;
+  attempts?: number;
+  thinkingMode?: string;
+}
 
 export async function askTeacher<T>(
   action: 'plan' | 'lesson' | 'turn',
   input: unknown,
   signal: AbortSignal,
+  opts?: {
+    thinkingConfig?: ThinkingConfig;
+    onTiming?: (timing: TeacherTimingMeta) => void;
+  },
 ): Promise<T> {
+  const effectiveThinking =
+    opts && 'thinkingConfig' in opts ? opts.thinkingConfig : getActiveClassroomThinkingConfig();
+  const payload =
+    effectiveThinking && input && typeof input === 'object' && !Array.isArray(input)
+      ? { ...(input as Record<string, unknown>), thinkingConfig: effectiveThinking }
+      : input;
+
   const res = await fetch(`/api/japanese-classroom/${action}`, {
     method: 'POST',
     headers: teacherModelHeaders(),
-    body: JSON.stringify(input),
+    body: JSON.stringify(payload),
     signal,
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || '教学模型未能完成请求，请重试。');
+  if (opts?.onTiming && data.timing && typeof data.timing === 'object') {
+    opts.onTiming(data.timing as TeacherTimingMeta);
+  }
   return data.result;
 }
 
