@@ -118,19 +118,28 @@ export function VoiceMatcher({
     };
   }, []);
 
+  const isJaOnly = prefs.teachingMode !== 'bilingual';
   const canBlend = isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice);
   const heavyConflict = useMemo(
-    () => (prefs.engine === 'local' ? getLocalHeavyConflict(prefs.zhVoice, prefs.jaVoice) : null),
-    [prefs.engine, prefs.zhVoice, prefs.jaVoice],
+    () =>
+      prefs.engine === 'local' && !isJaOnly
+        ? getLocalHeavyConflict(prefs.zhVoice, prefs.jaVoice)
+        : null,
+    [prefs.engine, isJaOnly, prefs.zhVoice, prefs.jaVoice],
   );
   const primarySlot = useMemo(
-    () => getLocalHeavySlot(prefs.zhVoice) || getLocalHeavySlot(prefs.jaVoice),
-    [prefs.zhVoice, prefs.jaVoice],
+    () =>
+      isJaOnly
+        ? getLocalHeavySlot(prefs.jaVoice)
+        : getLocalHeavySlot(prefs.zhVoice) || getLocalHeavySlot(prefs.jaVoice),
+    [isJaOnly, prefs.zhVoice, prefs.jaVoice],
   );
   const currentLocalWarmed = useMemo(() => {
     if (catalog.backendStatus !== 'ok') return false;
-    return isLocalVoiceWarmed(prefs.zhVoice, catalog) && isLocalVoiceWarmed(prefs.jaVoice, catalog);
-  }, [catalog, prefs.zhVoice, prefs.jaVoice]);
+    return isJaOnly
+      ? isLocalVoiceWarmed(prefs.jaVoice, catalog)
+      : isLocalVoiceWarmed(prefs.zhVoice, catalog) && isLocalVoiceWarmed(prefs.jaVoice, catalog);
+  }, [catalog, isJaOnly, prefs.zhVoice, prefs.jaVoice]);
 
   // Proactively prewarm whichever local GPU engine the user selects, and poll until ready.
   useEffect(() => {
@@ -157,7 +166,10 @@ export function VoiceMatcher({
           void fetchLocalVoices(ctl.signal).then((nextCat) => {
             if (ctl.signal.aborted) return;
             setCatalog(nextCat);
-            if (!nextCat.warmingEngine && isLocalVoiceWarmed(prefs.zhVoice, nextCat)) {
+            const ready = isJaOnly
+              ? isLocalVoiceWarmed(prefs.jaVoice, nextCat)
+              : isLocalVoiceWarmed(prefs.zhVoice, nextCat);
+            if (!nextCat.warmingEngine && ready) {
               setWarmingLabel('');
               if (pollId) clearInterval(pollId);
             }
@@ -175,7 +187,7 @@ export function VoiceMatcher({
       ctl.abort();
       if (pollId) clearInterval(pollId);
     };
-  }, [local, prefs.engine, prefs.zhVoice, prefs.jaVoice, heavyConflict, primarySlot]);
+  }, [local, prefs.engine, prefs.teachingMode, prefs.zhVoice, prefs.jaVoice, heavyConflict, primarySlot, isJaOnly]);
 
   const extraKokoroVoices = useMemo(() => {
     if (!showAllKokoro) return [];
@@ -283,6 +295,25 @@ export function VoiceMatcher({
             <X size={18} />
           </button>
         </header>
+
+        <div className="jp-teaching-mode-bar" role="group" aria-label="授课语言模式">
+          <button
+            type="button"
+            className={isJaOnly ? 'is-active' : ''}
+            onClick={() => patch({ teachingMode: 'ja_only', showLiveTranslation: true })}
+          >
+            <strong>{isJaOnly && <Check size={12} />} 全日语沉浸授课 + 实时中文对照（推荐）</strong>
+            <small>老师全程纯日语单声线流畅朗读，屏幕逐句同步高亮中文翻译，彻底告别中日切换卡顿</small>
+          </button>
+          <button
+            type="button"
+            className={!isJaOnly ? 'is-active' : ''}
+            onClick={() => patch({ teachingMode: 'bilingual' })}
+          >
+            <strong>{!isJaOnly && <Check size={12} />} 中日双语讲解</strong>
+            <small>老师交替朗读中文讲解与日语示范</small>
+          </button>
+        </div>
 
         <div className="jp-desk-tabs" role="tablist">
           <button
@@ -495,8 +526,8 @@ export function VoiceMatcher({
               )}
 
               <div className="jp-voice-pair-grid">
-                <label className="jp-voice-field">
-                  <span>中文讲解声线</span>
+                <label className={`jp-voice-field ${isJaOnly ? 'is-dimmed' : ''}`}>
+                  <span>{isJaOnly ? '中文讲解声线（全日语模式下不朗读）' : '中文讲解声线'}</span>
                   <select
                     value={prefs.zhVoice}
                     onChange={(e) => handleZhVoiceChange(e.target.value)}
@@ -592,7 +623,7 @@ export function VoiceMatcher({
                 </label>
 
                 <label className="jp-voice-field">
-                  <span>日语示范声线</span>
+                  <span>{isJaOnly ? '授课日语声线（全日语模式全程使用此声线）' : '日语示范声线'}</span>
                   <select
                     value={prefs.jaVoice}
                     onChange={(e) => handleJaVoiceChange(e.target.value)}

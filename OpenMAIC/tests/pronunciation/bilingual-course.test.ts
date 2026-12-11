@@ -8,6 +8,7 @@ import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classro
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
 import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
 import {
+  alignBilingualSegments,
   cleanForSpeech,
   getLocalHeavyConflict,
   localVoiceBackendGroup,
@@ -472,5 +473,75 @@ describe('bilingual outline-based classes', () => {
     expect(localVoiceBackendGroup('f5:zh_female')).toBe('gpu-torch');
     expect(localVoiceBackendGroup('qwen17b:Ono_Anna')).toBe('gpu-torch');
     expect(localVoiceBackendGroup('jf_alpha')).toBe('kokoro');
+  });
+
+  it('supports full-Japanese immersion mode with aligned segments and synchronized chunk callbacks', async () => {
+    // 1. Sentence alignment prefers explicit segments and falls back cleanly to sentence splitting
+    expect(
+      alignBilingualSegments('こんにちは。今日はどうですか。', '你好。今天怎么样？', [
+        { ja: 'こんにちは。', zh: '你好。' },
+        { ja: '今日はどうですか。', zh: '今天怎么样？' },
+      ]),
+    ).toEqual([
+      { ja: 'こんにちは。', zh: '你好。' },
+      { ja: '今日はどうですか。', zh: '今天怎么样？' },
+    ]);
+
+    expect(alignBilingualSegments('こんにちは。今日はどうですか。', '你好。今天怎么样？')).toEqual([
+      { ja: 'こんにちは。', zh: '你好。' },
+      { ja: '今日はどうですか。', zh: '今天怎么样？' },
+    ]);
+
+    // 2. speechChunks preserves segmentIndex and runParallelSpeechQueue emits onChunkStart in playback order
+    const taggedChunks = speechChunks([
+      { lang: 'ja', text: 'こんにちは。', segmentIndex: 0 },
+      { lang: 'ja', text: '今日は新しい言葉を練習しましょう。', segmentIndex: 1 },
+    ]);
+    expect(taggedChunks.map((c) => c.segmentIndex)).toEqual([0, 1]);
+
+    const startedSegs: number[] = [];
+    const ctl = new AbortController();
+    await runParallelSpeechQueue(
+      taggedChunks,
+      async (chunk) => new Blob([chunk.text]),
+      {
+        initialParallel: 2,
+        maxInflight: 2,
+        onChunkStart: (_idx, chunk) => startedSegs.push(chunk.segmentIndex ?? -1),
+        playChunk: async () => {},
+      },
+      ctl.signal,
+    );
+    expect(startedSegs).toEqual([0, 1]);
+
+    // 3. /api/japanese-classroom/turn injects ja_only instructions and validates segments cleanly
+    llm.mockReset();
+    llm.mockResolvedValueOnce({
+      text: JSON.stringify({
+        ja: 'こんにちは。今日はいい天気ですね。',
+        zh: '你好。今天天气真不错。',
+        segments: [
+          { ja: 'こんにちは。', zh: '你好。' },
+          { ja: '今日はいい天気ですね。', zh: '今天天气真不错。' },
+        ],
+        speakOrder: 'ja_first',
+      }),
+    });
+    const res = await post('turn', {
+      outline: source,
+      lesson: demoLessons[0],
+      step: 0,
+      history: [],
+      student: '开始上课',
+      teachingMode: 'ja_only',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(llm).toHaveBeenCalledTimes(1);
+    expect(llm.mock.calls[0][0].system).toContain('全日语沉浸授课模式');
+    expect(body.result.segments).toEqual([
+      { ja: 'こんにちは。', zh: '你好。' },
+      { ja: '今日はいい天気ですね。', zh: '今天天气真不错。' },
+    ]);
   });
 });

@@ -10,13 +10,29 @@ import { getVoxCPMProviderOptions } from '@/lib/audio/voxcpm-voices';
 import { useSettingsStore } from '@/lib/store/settings';
 import type { Pair, Section } from './lesson';
 
-export type SpeechLine = { lang: 'ja' | 'zh'; text: string };
+export type SpeechLine = { lang: 'ja' | 'zh'; text: string; segmentIndex?: number };
 export type ClassroomVoiceEngine = 'local' | 'openmaic-tts';
+export type TeachingMode = 'ja_only' | 'bilingual';
+
+export interface SubtitleSegment {
+  ja: string;
+  zh: string;
+}
+
+export interface SpeakCallbacks {
+  /** Fired right when a chunk begins playing (sample-aligned on Web Audio timeline) */
+  onChunkStart?: (chunkIndex: number, chunk: SpeechLine) => void;
+}
 
 export interface ClassroomVoicePrefs {
   /** 'local': offline Kokoro-82M + MeloTTS with cross-lingual style blending
    *  'openmaic-tts': follow OpenMAIC TTS Settings (MiniMax / ElevenLabs / Azure / OpenAI / Qwen Clone / VoxCPM2 / Custom) */
   engine: ClassroomVoiceEngine;
+  /** 'ja_only': teacher speaks 100% pure Japanese with live sentence-by-sentence Chinese translation;
+   *  'bilingual': teacher mixes Mandarin explanations with Japanese demonstrations */
+  teachingMode: TeachingMode;
+  /** Show real-time Chinese side-by-side translation under live Japanese subtitles */
+  showLiveTranslation: boolean;
   zhVoice: string;
   jaVoice: string;
   /** 0.0 - 0.65: symmetric style-vector blend between Kokoro ZH and Kokoro JA voices */
@@ -88,6 +104,8 @@ export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v3';
 
 export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
   engine: 'local',
+  teachingMode: 'ja_only',
+  showLiveTranslation: true,
   zhVoice: 'qwen17b:Serena',
   jaVoice: 'qwen17b:Ono_Anna',
   crossBlend: 0,
@@ -349,18 +367,19 @@ export interface WarmLocalResponse {
 }
 
 export async function warmLocalVoices(
-  prefs: Pick<ClassroomVoicePrefs, 'engine' | 'zhVoice' | 'jaVoice'>,
+  prefs: Pick<ClassroomVoicePrefs, 'engine' | 'zhVoice' | 'jaVoice'> & { teachingMode?: TeachingMode },
   signal?: AbortSignal,
 ): Promise<WarmLocalResponse | null> {
   if (prefs.engine !== 'local') return null;
   try {
+    const body =
+      prefs.teachingMode === 'ja_only'
+        ? { voice: prefs.jaVoice, jaVoice: prefs.jaVoice }
+        : { zhVoice: prefs.zhVoice, jaVoice: prefs.jaVoice };
     const res = await fetch('/api/japanese-classroom/voices', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        zhVoice: prefs.zhVoice,
-        jaVoice: prefs.jaVoice,
-      }),
+      body: JSON.stringify(body),
       signal,
     });
     if (!res.ok) return null;
@@ -369,6 +388,65 @@ export async function warmLocalVoices(
   } catch {
     return null;
   }
+}
+
+const SENTENCE_SPLIT_RE = /[^。！？!?\n]+[。！？!?\n]+[」』”’）\)]*|[^。！？!?\n]+/gu;
+
+function splitSentencesSimple(raw: string): string[] {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  return (cleaned.match(SENTENCE_SPLIT_RE) || [cleaned])
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Produces sentence-aligned {ja, zh} pairs for real-time synchronized bilingual subtitles.
+ * Uses explicit LLM `segments` when present; otherwise splits and aligns `ja` and `zh` sentences cleanly.
+ */
+export function alignBilingualSegments(
+  ja: string,
+  zh: string,
+  explicitSegments?: SubtitleSegment[] | null,
+): SubtitleSegment[] {
+  if (Array.isArray(explicitSegments) && explicitSegments.length > 0) {
+    const valid = explicitSegments
+      .map((s) => ({ ja: (s.ja || '').trim(), zh: (s.zh || '').trim() }))
+      .filter((s) => s.ja || s.zh);
+    if (valid.length > 0) return valid;
+  }
+
+  const jaSents = splitSentencesSimple(ja || '');
+  const zhSents = splitSentencesSimple(zh || '');
+
+  if (jaSents.length === 0 && zhSents.length === 0) return [];
+  if (jaSents.length === 0) return [{ ja: '', zh: zhSents.join(' ') }];
+  if (zhSents.length === 0) return jaSents.map((s) => ({ ja: s, zh: '' }));
+  if (jaSents.length === zhSents.length) {
+    return jaSents.map((s, i) => ({ ja: s, zh: zhSents[i] }));
+  }
+
+  // Proportional sentence alignment when JA and ZH sentence counts differ slightly
+  if (jaSents.length > zhSents.length) {
+    return jaSents.map((s, i) => {
+      const start = Math.floor((i * zhSents.length) / jaSents.length);
+      const end = Math.floor(((i + 1) * zhSents.length) / jaSents.length);
+      const matched =
+        end > start
+          ? zhSents.slice(start, end).join(' ')
+          : i === 0
+            ? zhSents[0]
+            : '';
+      return { ja: s, zh: matched };
+    });
+  }
+
+  // Fewer JA sentences than ZH sentences: distribute ZH sentences evenly across JA rows
+  return jaSents.map((s, i) => {
+    const start = Math.floor((i * zhSents.length) / jaSents.length);
+    const end = i === jaSents.length - 1 ? zhSents.length : Math.floor(((i + 1) * zhSents.length) / jaSents.length);
+    return { ja: s, zh: zhSents.slice(start, Math.max(start + 1, end)).join(' ') };
+  });
 }
 
 function clampSpeed(value: unknown, fallback: number): number {
@@ -388,6 +466,11 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
       const jaSpeed = clampSpeed(parsed.jaSpeed, baseSpeed);
       return {
         engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
+        teachingMode: parsed.teachingMode === 'bilingual' ? 'bilingual' : DEFAULT_VOICE_PREFS.teachingMode,
+        showLiveTranslation:
+          typeof parsed.showLiveTranslation === 'boolean'
+            ? parsed.showLiveTranslation
+            : DEFAULT_VOICE_PREFS.showLiveTranslation,
         zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
         jaVoice: typeof parsed.jaVoice === 'string' && parsed.jaVoice.trim() ? parsed.jaVoice.trim() : DEFAULT_VOICE_PREFS.jaVoice,
         crossBlend:
@@ -433,6 +516,11 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
     const jaSpeed = clampSpeed(parsed.jaSpeed, baseSpeed);
     return {
       engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
+      teachingMode: parsed.teachingMode === 'bilingual' ? 'bilingual' : DEFAULT_VOICE_PREFS.teachingMode,
+      showLiveTranslation:
+        typeof parsed.showLiveTranslation === 'boolean'
+          ? parsed.showLiveTranslation
+          : DEFAULT_VOICE_PREFS.showLiveTranslation,
       zhVoice: upgradedZh,
       jaVoice: upgradedJa,
       crossBlend: 0,
@@ -839,7 +927,13 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
         () => chunks.length === 0,
         opts,
       );
-      chunks.push(...subChunks);
+      for (const sc of subChunks) {
+        chunks.push(
+          typeof line.segmentIndex === 'number'
+            ? { ...sc, segmentIndex: line.segmentIndex }
+            : sc,
+        );
+      }
     }
   }
   return chunks;
@@ -1034,9 +1128,13 @@ async function playBrowserChunks(
   chunks: SpeechLine[],
   prefs: ClassroomVoicePrefs,
   signal: AbortSignal,
+  callbacks?: SpeakCallbacks,
 ) {
-  for (const { lang, text } of chunks) {
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    const { lang, text } = chunk;
     signal.throwIfAborted();
+    callbacks?.onChunkStart?.(i, chunk);
     const language = lang === 'ja' ? 'ja-JP' : 'zh-CN';
     const spoken =
       lang === 'ja' && prefs.jaKanjiToKana !== false
@@ -1136,6 +1234,8 @@ export interface ParallelQueueOptions {
   staggerMs?: number;
   /** Optional custom playback handler (used in tests or non-WebAudio fallbacks) */
   playChunk?: (chunk: SpeechLine, blob: Blob, signal: AbortSignal) => Promise<void>;
+  /** Fired right when each chunk begins audible playback */
+  onChunkStart?: (chunkIndex: number, chunk: SpeechLine) => void;
 }
 
 /**
@@ -1165,10 +1265,25 @@ export async function runParallelSpeechQueue(
   const inflight = new Map<number, Promise<DecodedItem>>();
   const activeSources = new Set<AudioBufferSourceNode>();
   const staggerTimers: ReturnType<typeof setTimeout>[] = [];
+  const syncTimers: ReturnType<typeof setTimeout>[] = [];
+
+  const scheduleChunkCallback = (idx: number, chunk: SpeechLine, delayMs: number) => {
+    if (!options.onChunkStart) return;
+    if (delayMs <= 12) {
+      if (!signal.aborted) options.onChunkStart(idx, chunk);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!signal.aborted) options.onChunkStart?.(idx, chunk);
+    }, delayMs);
+    syncTimers.push(timer);
+  };
 
   const stopAllSources = () => {
     for (const timer of staggerTimers) clearTimeout(timer);
     staggerTimers.length = 0;
+    for (const timer of syncTimers) clearTimeout(timer);
+    syncTimers.length = 0;
     for (const src of activeSources) {
       try {
         src.stop();
@@ -1236,6 +1351,7 @@ export async function runParallelSpeechQueue(
       }
 
       if (options.playChunk) {
+        options.onChunkStart?.(i, chunks[i]);
         await options.playChunk(chunks[i], currentItem.blob, signal);
         continue;
       }
@@ -1284,10 +1400,12 @@ export async function runParallelSpeechQueue(
           };
         });
         source.start(startAt);
+        scheduleChunkCallback(i, chunks[i], Math.max(0, (startAt - ctx.currentTime) * 1000));
       } else {
         // Wait for any Web Audio buffered tail before falling back to HTMLAudioElement
         await lastEndedPromise;
         scheduledEnd = 0;
+        options.onChunkStart?.(i, chunks[i]);
         await playBlob(currentItem.blob, signal);
       }
     }
@@ -1339,6 +1457,7 @@ async function speakQwenRealtimeHybrid(
   prefs: ClassroomVoicePrefs,
   modelId: string,
   signal: AbortSignal,
+  callbacks?: SpeakCallbacks,
 ): Promise<boolean> {
   const ctx = getAudioContext();
   if (!ctx || chunks.length === 0) return false;
@@ -1409,7 +1528,21 @@ async function speakQwenRealtimeHybrid(
 
   const sampleRate = Number(res.headers.get('X-Sample-Rate') || '24000') || 24000;
   const activeSources = new Set<AudioBufferSourceNode>();
+  const syncTimers: ReturnType<typeof setTimeout>[] = [];
+  const scheduleChunkCallback = (idx: number, chunk: SpeechLine, delayMs: number) => {
+    if (!callbacks?.onChunkStart) return;
+    if (delayMs <= 12) {
+      if (!signal.aborted) callbacks.onChunkStart(idx, chunk);
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (!signal.aborted) callbacks.onChunkStart?.(idx, chunk);
+    }, delayMs);
+    syncTimers.push(timer);
+  };
   const stopAll = () => {
+    for (const t of syncTimers) clearTimeout(t);
+    syncTimers.length = 0;
     for (const s of activeSources) {
       try {
         s.stop();
@@ -1430,7 +1563,7 @@ async function speakQwenRealtimeHybrid(
   let lastEndedPromise: Promise<void> = Promise.resolve();
   let playedAnyPcm = false;
 
-  const scheduleBuffer = (buffer: AudioBuffer, gapSec: number) => {
+  const scheduleBuffer = (buffer: AudioBuffer, gapSec: number): number => {
     const startAt = Math.max(ctx.currentTime + 0.008, scheduledEnd + gapSec);
     scheduledEnd = startAt + buffer.duration;
     const src = ctx.createBufferSource();
@@ -1449,6 +1582,7 @@ async function speakQwenRealtimeHybrid(
       };
     });
     src.start(startAt);
+    return startAt;
   };
 
   try {
@@ -1481,7 +1615,10 @@ async function speakQwenRealtimeHybrid(
       for (let i = 0; i < sampleCount; i++) {
         ch[i] = dv.getInt16(i * 2, true) / 32768;
       }
-      scheduleBuffer(audioBuf, playedAnyPcm ? 0 : 0.01);
+      const startAt = scheduleBuffer(audioBuf, playedAnyPcm ? 0 : 0.01);
+      if (!playedAnyPcm) {
+        scheduleChunkCallback(0, chunks[0], Math.max(0, (startAt - ctx.currentTime) * 1000));
+      }
       playedAnyPcm = true;
     };
 
@@ -1528,10 +1665,12 @@ async function speakQwenRealtimeHybrid(
 
       if (item.buffer) {
         const gap = chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025;
-        scheduleBuffer(item.buffer, gap);
+        const startAt = scheduleBuffer(item.buffer, gap);
+        scheduleChunkCallback(i, chunks[i], Math.max(0, (startAt - ctx.currentTime) * 1000));
       } else {
         await lastEndedPromise;
         scheduledEnd = 0;
+        callbacks?.onChunkStart?.(i, chunks[i]);
         await playBlob(item.blob, signal);
       }
     }
@@ -1569,6 +1708,7 @@ export async function speak(
   local: boolean,
   signal: AbortSignal,
   prefsInput?: ClassroomVoicePrefs,
+  callbacks?: SpeakCallbacks,
 ) {
   const prefs = prefsInput || loadVoicePrefs();
   const useExternal = prefs.engine === 'openmaic-tts';
@@ -1587,14 +1727,20 @@ export async function speak(
     });
     if (externalChunks.length === 0) return;
     if (providerId === 'browser-native-tts') {
-      await playBrowserChunks(externalChunks, prefs, signal);
+      await playBrowserChunks(externalChunks, prefs, signal, callbacks);
       return;
     }
     // Fast-start live PCM streaming for Qwen3-TTS-Flash-Realtime (~380ms first audio!)
     const activeQwenModel = useSettingsStore.getState().ttsProvidersConfig['qwen-tts']?.modelId || '';
     if (providerId === 'qwen-tts' && /realtime/i.test(activeQwenModel)) {
       try {
-        const streamed = await speakQwenRealtimeHybrid(externalChunks, prefs, activeQwenModel, signal);
+        const streamed = await speakQwenRealtimeHybrid(
+          externalChunks,
+          prefs,
+          activeQwenModel,
+          signal,
+          callbacks,
+        );
         if (streamed) return;
       } catch (err) {
         if (signal.aborted) throw err;
@@ -1605,16 +1751,21 @@ export async function speak(
       externalChunks,
       (chunk) => synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal),
       parallelOn
-        ? { initialParallel: 4, maxInflight: 4 }
-        : { initialParallel: 1, maxInflight: 1 },
+        ? { initialParallel: 4, maxInflight: 4, onChunkStart: callbacks?.onChunkStart }
+        : { initialParallel: 1, maxInflight: 1, onChunkStart: callbacks?.onChunkStart },
       signal,
     );
     return;
   }
 
+  const hasZhLine = lines.some((l) => l.lang === 'zh');
+  const hasJaLine = lines.some((l) => l.lang === 'ja');
   const usesLocalGpuHeavy =
-    isHeavyLocalGpuVoice(prefs.zhVoice) || isHeavyLocalGpuVoice(prefs.jaVoice);
+    (hasZhLine && isHeavyLocalGpuVoice(prefs.zhVoice)) ||
+    (hasJaLine && isHeavyLocalGpuVoice(prefs.jaVoice));
   const dualIndependentLocal =
+    hasZhLine &&
+    hasJaLine &&
     localVoiceBackendGroup(prefs.zhVoice) !== localVoiceBackendGroup(prefs.jaVoice);
 
   const chunks = speechChunks(
@@ -1626,17 +1777,17 @@ export async function speak(
   if (chunks.length === 0) return;
 
   if (!local) {
-    await playBrowserChunks(chunks, prefs, signal);
+    await playBrowserChunks(chunks, prefs, signal, callbacks);
     return;
   }
 
   const queueOpts: ParallelQueueOptions = !parallelOn
-    ? { initialParallel: 1, maxInflight: 1 }
+    ? { initialParallel: 1, maxInflight: 1, onChunkStart: callbacks?.onChunkStart }
     : dualIndependentLocal
-      ? { initialParallel: 3, maxInflight: 3 }
+      ? { initialParallel: 3, maxInflight: 3, onChunkStart: callbacks?.onChunkStart }
       : usesLocalGpuHeavy
-        ? { initialParallel: 1, maxInflight: 3, staggerMs: 60 }
-        : { initialParallel: 3, maxInflight: 3 };
+        ? { initialParallel: 1, maxInflight: 3, staggerMs: 60, onChunkStart: callbacks?.onChunkStart }
+        : { initialParallel: 3, maxInflight: 3, onChunkStart: callbacks?.onChunkStart };
 
   await runParallelSpeechQueue(
     chunks,

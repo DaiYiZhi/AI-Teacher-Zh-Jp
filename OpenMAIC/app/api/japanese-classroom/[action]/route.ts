@@ -44,6 +44,7 @@ const turnInput = planInput
       ])
       .optional(),
     sessionContext: sessionContext.optional(),
+    teachingMode: z.enum(['ja_only', 'bilingual']).optional(),
     choice: z.string().max(180).optional(),
     pronunciationSummary: z.string().max(500).optional(),
     dueReviews: z.array(dueReviewHint).max(12).optional(),
@@ -89,6 +90,14 @@ const turnPrompt =
   ' - student_speech / hint_request：回复简短自然（中文 2–3 句口语 + 日语 1–2 句短示范），绝不长篇说教。若学生只回了“嗯/懂了”，立刻给一个极容易开口的小填空或二选一让他开口；卡壳时给中文解围 + hint 半句脚手架；偏题温和回 1 句再拉回；每轮最多纠 1–2 处核心错。' +
   '5) 【节奏与输出格式】focusCard.kind 可选 warmup（破冰闲聊）/ vocab（单词精讲）/ board（句型白板）/ shadow（点名跟读，可带 exampleIndex）/ quiz（随堂题，仅当本环节有 check）/ roleplay（情景对练）。本环节练熟后置 readyForNext=true，口头过渡完毕时置 advanceStep=true。speakOrder 在中文讲解时用 "zh_first"，纯日语对话追问时用 "ja_first"。' +
   '只返回 JSON：{"ja":"自然简短日语(<=220字)","zh":"平淡自然中文口语(<=300字)","correction":"最多1-2处核心纠错，无错则空","studentIntent":"answer|question|roleplay|stuck|off_topic|smalltalk","masterySignal":"not_yet|progressing|passed","readyForNext":false,"readyReason":"进度说明，未过关可空","advanceStep":false,"warmupComplete":false,"speakOrder":"zh_first|ja_first","hint":"卡壳时的日语半句提示，无需则空","focusCard":{"kind":"warmup|vocab|board|shadow|quiz|roleplay","title":"卡片短标题","word":"单词(vocab卡用)","ja":"聚焦日语","kana":"假名读音","zh":"简明中文","collocationJa":"极简搭配日语(vocab卡用)","collocationKana":"搭配假名","collocationZh":"搭配中文","tip":"一句练习或记忆提示","exampleIndex":0},"srsSignals":[]}。';
+
+const jaOnlyTurnAddendum =
+  '\n\n【全日语沉浸授课模式（teachingMode="ja_only"，最高优先级覆盖以上中文口语要求）】' +
+  '\n- 本节课老师**全程只开口说自然、温和、平实的日语**（语音端只朗读 ja，完全不朗读中文！），屏幕会实时逐句高亮显示对应中文翻译。' +
+  '\n- 1) `ja` 必须是**100% 纯日语**（严禁混入中文讲解！），使用温和礼貌的 です・ます 体，严格遵守 lesson.level 的 i+1 词汇范围，拆成 **2–4 句简短清晰的日语短句**（每句约 10–38 字），方便学生边听边看对照翻译。' +
+  '\n- 2) **必须输出 `segments` 逐句实时对照数组**：格式为 `[{"ja":"日语第1句。","zh":"对应的自然简体中文翻译第1句。"}, ...]`（1–5 项）。每项 `segments[i].ja` 是一句完整简短的日语，`segments[i].zh` 是该句准确、通顺的简体中文对照翻译；所有 `segments[i].ja` 拼接即 `ja`，所有 `segments[i].zh` 拼接即 `zh`。' +
+  '\n- 3) 即使学生用中文提问、卡壳求助，或者在破冰闲聊、点评发音、拆解生词时，你也先完全理解学生的中文，然后**依然用极简单的日语开口回答（`ja` + `segments`）**，并在 `segments[i].zh` 和 `zh` 中给出准确完整的实时中文对照翻译（如果需要补充 1 条简洁中文语法/发音提示，可放在 `correction` 字段，界面仅作文字卡片展示、不会念出中文）。' +
+  '\n- 4) 保持 `speakOrder: "ja_first"`；破冰问候也用简单日语（如「こんにちは。今日も来てくれてありがとうございます。今日は何か面白いことがありましたか。中国語で話しても大丈夫ですよ。」）并配逐句中文 `segments`。';
 
 function formatZodError(err: z.ZodError): string {
   return err.issues
@@ -269,11 +278,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
     }
     if (action === 'turn') {
       const data = turnInput.parse(body);
+      const effectiveTurnPrompt =
+        data.teachingMode === 'ja_only' ? turnPrompt + jaOnlyTurnAddendum : turnPrompt;
       return await teach(
         req,
         body,
         'chat-adapter',
-        turnPrompt,
+        effectiveTurnPrompt,
         buildSlimTurnPromptInput(data),
         reply,
       );

@@ -1208,6 +1208,205 @@
   margin-top: 2px;
 }
 
+.jp-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+}
+.jp-mode-pill.is-ja-only {
+  background: #e2f3ea !important;
+  border-color: #7ab89b !important;
+  color: #16553e !important;
+}
+
+.jp-teaching-mode-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 10px 20px 0;
+}
+.jp-teaching-mode-bar button {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  background: #f8faf6;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.jp-teaching-mode-bar button.is-active {
+  border-color: #2c7a5f;
+  background: #eaf5ee;
+  box-shadow: 0 0 0 1px rgba(44, 122, 95, 0.18);
+}
+.jp-teaching-mode-bar button strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.jp-teaching-mode-bar button small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.jp-voice-field.is-dimmed {
+  opacity: 0.58;
+}
+
+.jp-lobby-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #1c5a44;
+  background: #edf6f0;
+  border: 1px solid #b4d5c2;
+  padding: 6px 14px;
+  border-radius: 999px;
+  margin: 2px 0 0;
+}
+.jp-link-inline {
+  border: none !important;
+  background: transparent !important;
+  color: #17664b !important;
+  text-decoration: underline;
+  font-size: 12px;
+  padding: 0 2px !important;
+  cursor: pointer;
+}
+
+/* Full-Japanese Immersion Live Synchronized Bilingual Subtitle Stage */
+.jp-subtitle-box.is-immersion {
+  text-align: left;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid #cdded4;
+  border-radius: 16px;
+  padding: 12px 16px 14px;
+  box-shadow: 0 6px 20px rgba(24, 58, 49, 0.05);
+  gap: 8px;
+}
+.jp-sub-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.jp-sub-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.jp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #215b45;
+  background: #e7f3ec;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.jp-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #2f8b67;
+}
+.jp-live-pill.is-speaking .jp-live-dot {
+  background: #1ca66d;
+  box-shadow: 0 0 0 0 rgba(28, 166, 109, 0.55);
+  animation: jp-live-pulse 1.3s ease-out infinite;
+}
+@keyframes jp-live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(28, 166, 109, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(28, 166, 109, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(28, 166, 109, 0);
+  }
+}
+
+.jp-sub-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jp-sub-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+  background: #f6faf7;
+  transition: background 0.18s ease, border-color 0.18s ease, opacity 0.18s ease, transform 0.15s ease;
+  cursor: pointer;
+}
+.jp-sub-row:hover {
+  background: #ecf5ef;
+  border-color: #c2dccd;
+}
+.jp-sub-row.is-active {
+  background: #e5f5ec;
+  border-color: #96cdb2;
+  border-left-color: #1f7a59;
+  box-shadow: 0 2px 10px rgba(31, 122, 89, 0.08);
+}
+.jp-sub-row.is-spoken {
+  opacity: 0.82;
+}
+.jp-sub-row.is-upcoming {
+  opacity: 0.68;
+}
+.jp-sub-row-ja {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Noto Serif JP', 'Yu Mincho', 'MS PMincho', serif;
+  font-size: clamp(16.5px, 2vw, 20px);
+  line-height: 1.5;
+  color: var(--ink);
+  font-weight: 500;
+}
+.jp-sub-row.is-active .jp-sub-row-ja {
+  color: #0e3d2d;
+  font-weight: 650;
+}
+.jp-sub-row-wave {
+  flex-shrink: 0;
+  color: #1d7d5b;
+}
+.jp-sub-row-zh {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #466157;
+}
+.jp-sub-row.is-active .jp-sub-row-zh {
+  color: #1c4c3b;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  .jp-teaching-mode-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 /* ==========================================================================
    1-on-1 Live Voice-Call Classroom Stage (Centered Minimalist Tutoring UI)

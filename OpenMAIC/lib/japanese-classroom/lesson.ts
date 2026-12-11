@@ -130,14 +130,43 @@ export const sessionContext = z.object({
   lastClassNote: z.string().trim().max(240).optional(),
 });
 
+export const bilingualSegment = z.object({
+  ja: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().slice(0, 200) : v),
+    z.string().min(1).max(200),
+  ),
+  zh: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().slice(0, 260) : v),
+    z.string().min(1).max(260),
+  ),
+});
+
 export const reply = z.object({
   ja: z.preprocess(
-    (v) => (v == null ? '' : typeof v === 'string' ? v.trim().slice(0, 260) : v),
-    z.string().max(260),
+    (v) => (v == null ? '' : typeof v === 'string' ? v.trim().slice(0, 420) : v),
+    z.string().max(420),
   ),
   zh: z.preprocess(
     (v) => (typeof v === 'string' ? v.trim().slice(0, 600) : v),
     z.string().min(1).max(600),
+  ),
+  segments: z.preprocess(
+    (v) => {
+      if (!Array.isArray(v)) return undefined;
+      const cleaned = v
+        .filter(
+          (item): item is { ja: string; zh: string } =>
+            Boolean(item) &&
+            typeof item === 'object' &&
+            typeof (item as Record<string, unknown>).ja === 'string' &&
+            typeof (item as Record<string, unknown>).zh === 'string' &&
+            Boolean(((item as Record<string, unknown>).ja as string).trim()) &&
+            Boolean(((item as Record<string, unknown>).zh as string).trim()),
+        )
+        .slice(0, 8);
+      return cleaned.length > 0 ? cleaned : undefined;
+    },
+    z.array(bilingualSegment).max(8).optional(),
   ),
   correction: z.preprocess(
     (v) => (v == null ? '' : typeof v === 'string' ? v.trim().slice(0, 420) : v),
@@ -179,6 +208,7 @@ export type Plan = z.infer<typeof plan>;
 export type ClassTurn = z.infer<typeof classTurn>;
 export type FocusCard = z.infer<typeof focusCard>;
 export type SessionContext = z.infer<typeof sessionContext>;
+export type BilingualSegment = z.infer<typeof bilingualSegment>;
 export type Reply = z.infer<typeof reply>;
 export type SrsSignal = z.infer<typeof srsSignal>;
 export type DueReviewHint = z.infer<typeof dueReviewHint>;

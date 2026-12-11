@@ -18,9 +18,12 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
   FileText,
   Headphones,
   Keyboard,
+  Languages,
   Lightbulb,
   Loader2,
   Mic,
@@ -79,6 +82,7 @@ import {
 } from '@/lib/japanese-classroom/notebook';
 import {
   DEFAULT_VOICE_PREFS,
+  alignBilingualSegments,
   aloud,
   describeLocalHeavySlot,
   fetchLocalVoices,
@@ -92,6 +96,7 @@ import {
   warmLocalVoices,
   type ClassroomVoicePrefs,
   type SpeechLine,
+  type SubtitleSegment,
 } from '@/lib/japanese-classroom/voice';
 import { useSettingsStore } from '@/lib/store/settings';
 import type { ProviderId } from '@/lib/ai/providers';
@@ -314,6 +319,7 @@ function enrichFocusCard(card: FocusCard | null | undefined, sec: Section): Focu
 interface LiveUtterance {
   ja: string;
   zh: string;
+  segments?: SubtitleSegment[];
   correction?: string;
   hint?: string;
   readyForNext?: boolean;
@@ -374,12 +380,14 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     setThinkingPreset(loadClassroomThinkingPreset());
   }, []);
 
+  const isJaOnlyMode = voicePrefs.teachingMode !== 'bilingual';
+
   const localHeavyConflict = useMemo(
     () =>
-      prefsLoaded && local && voicePrefs.engine === 'local'
+      prefsLoaded && local && voicePrefs.engine === 'local' && !isJaOnlyMode
         ? getLocalHeavyConflict(voicePrefs.zhVoice, voicePrefs.jaVoice)
         : null,
-    [prefsLoaded, local, voicePrefs.engine, voicePrefs.zhVoice, voicePrefs.jaVoice],
+    [prefsLoaded, local, voicePrefs.engine, isJaOnlyMode, voicePrefs.zhVoice, voicePrefs.jaVoice],
   );
 
   // Proactively warm the selected local GPU TTS engine on Lobby load or voice switch so the first
@@ -392,10 +400,11 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     const ctl = new AbortController();
     let pollId: ReturnType<typeof setInterval> | null = null;
     let pollCount = 0;
-    const primarySlot =
-      getLocalHeavySlot(voicePrefs.zhVoice) ||
-      getLocalHeavySlot(voicePrefs.jaVoice) ||
-      (voicePrefs.zhVoice.toLowerCase().startsWith('f5:') ? 'f5' : '');
+    const primarySlot = isJaOnlyMode
+      ? getLocalHeavySlot(voicePrefs.jaVoice) || ''
+      : getLocalHeavySlot(voicePrefs.zhVoice) ||
+        getLocalHeavySlot(voicePrefs.jaVoice) ||
+        (voicePrefs.zhVoice.toLowerCase().startsWith('f5:') ? 'f5' : '');
 
     void warmLocalVoices(voicePrefs, ctl.signal).then((res) => {
       if (ctl.signal.aborted || !res || !res.ok) return;
@@ -418,8 +427,10 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
             if (ctl.signal.aborted) return;
             const warmed =
               !cat.warmingEngine &&
-              isLocalVoiceWarmed(voicePrefs.zhVoice, cat) &&
-              isLocalVoiceWarmed(voicePrefs.jaVoice, cat);
+              (isJaOnlyMode
+                ? isLocalVoiceWarmed(voicePrefs.jaVoice, cat)
+                : isLocalVoiceWarmed(voicePrefs.zhVoice, cat) &&
+                  isLocalVoiceWarmed(voicePrefs.jaVoice, cat));
             if (warmed) {
               setGpuWarmState({
                 status: 'ready',
@@ -438,7 +449,16 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
       ctl.abort();
       if (pollId) clearInterval(pollId);
     };
-  }, [prefsLoaded, local, voicePrefs.engine, voicePrefs.zhVoice, voicePrefs.jaVoice, localHeavyConflict]);
+  }, [
+    prefsLoaded,
+    local,
+    voicePrefs.engine,
+    voicePrefs.teachingMode,
+    voicePrefs.zhVoice,
+    voicePrefs.jaVoice,
+    localHeavyConflict,
+    isJaOnlyMode,
+  ]);
 
   const updateThinkingPreset = useCallback(
     (next: ClassroomThinkingPreset) => {
@@ -536,6 +556,24 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
             <button type="button" onClick={() => setPanel('outline')} disabled={!current}>
               <FileText size={15} />
               选课 / SRS
+            </button>
+            <button
+              type="button"
+              className={isJaOnlyMode ? 'jp-mode-pill is-ja-only' : 'jp-mode-pill'}
+              title={
+                isJaOnlyMode
+                  ? '当前：全日语沉浸授课（实时逐句中文对照），点击可切回中日双语'
+                  : '当前：中日双语讲解，点击可切为全日语授课（实时中文对照）'
+              }
+              onClick={() =>
+                updateVoicePrefs({
+                  ...voicePrefs,
+                  teachingMode: isJaOnlyMode ? 'bilingual' : 'ja_only',
+                })
+              }
+            >
+              <Languages size={15} />
+              {isJaOnlyMode ? '全日语授课' : '中日双语'}
             </button>
             <button type="button" onClick={() => setPanel('voices')}>
               <Sliders size={15} />
@@ -642,6 +680,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
           workspace={workspace}
           local={local}
           voicePrefs={voicePrefs}
+          onUpdateVoicePrefs={updateVoicePrefs}
           gpuWarmState={gpuWarmState}
           thinkingPreset={thinkingPreset}
           suspended={panel !== null}
@@ -697,6 +736,7 @@ function LiveCallRoom({
   workspace,
   local,
   voicePrefs,
+  onUpdateVoicePrefs,
   gpuWarmState,
   thinkingPreset,
   suspended,
@@ -708,6 +748,7 @@ function LiveCallRoom({
   workspace: WorkspaceCatalog | null;
   local: boolean;
   voicePrefs: ClassroomVoicePrefs;
+  onUpdateVoicePrefs: (next: ClassroomVoicePrefs) => void;
   gpuWarmState: { status: 'idle' | 'warming' | 'ready'; label: string };
   thinkingPreset: ClassroomThinkingPreset;
   suspended: boolean;
@@ -730,6 +771,7 @@ function LiveCallRoom({
   const [showDrawer, setShowDrawer] = useState(false);
   const [draft, setDraft] = useState('');
   const [liveUtterance, setLiveUtterance] = useState<LiveUtterance | null>(null);
+  const [activeSegIdx, setActiveSegIdx] = useState(-1);
   const [liveCard, setLiveCard] = useState<FocusCard>(() => defaultFocusCardForSection(block));
   const [adHocScore, setAdHocScore] = useState<{ ja: string; value: number; hint: string } | null>(null);
   const [dailyState, setDailyState] = useState<StoredDailyState>(() => loadDailyState());
@@ -785,10 +827,13 @@ function LiveCallRoom({
     return () => window.clearInterval(timer);
   }, [inCall, record.finished, suspended]);
 
+  const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
+
   const stopVoice = useCallback(() => {
     audioRef.current?.abort();
     audioRef.current = null;
     setPlaying(false);
+    setActiveSegIdx(-1);
   }, []);
 
   const cancelTask = useCallback(() => {
@@ -802,14 +847,14 @@ function LiveCallRoom({
   }, []);
 
   const play = useCallback(
-    (lines: SpeechLine[]) => {
+    (lines: SpeechLine[], onChunkStart?: (chunkIndex: number, chunk: SpeechLine) => void) => {
       stopVoice();
       if (!lines.length) return;
       const ctl = new AbortController();
       audioRef.current = ctl;
       setPlaying(true);
       setVoiceError('');
-      void speak(lines, local, ctl.signal, voicePrefs)
+      void speak(lines, local, ctl.signal, voicePrefs, onChunkStart ? { onChunkStart } : undefined)
         .catch((e) => {
           if (!ctl.signal.aborted) setVoiceError(message(e));
         })
@@ -817,6 +862,7 @@ function LiveCallRoom({
           if (audioRef.current === ctl) {
             audioRef.current = null;
             setPlaying(false);
+            setActiveSegIdx(-1);
           }
         });
     },
@@ -866,13 +912,25 @@ function LiveCallRoom({
   const speakUtterance = useCallback(
     (u: LiveUtterance) => {
       if (!stateRef.current.voice) return;
+      if (isJaOnly) {
+        const segs = alignBilingualSegments(u.ja, u.zh, u.segments);
+        const jaLines: SpeechLine[] = segs
+          .map((seg, idx) => ({ lang: 'ja' as const, text: seg.ja.trim(), segmentIndex: idx }))
+          .filter((item) => Boolean(item.text));
+        if (jaLines.length > 0) {
+          play(jaLines, (_chunkIdx, chunk) => {
+            setActiveSegIdx(typeof chunk.segmentIndex === 'number' ? chunk.segmentIndex : 0);
+          });
+          return;
+        }
+      }
       const lines: SpeechLine[] = [
         ...aloud({ ja: u.ja, zh: u.zh }, u.speakOrder || 'zh_first'),
         ...(u.correction ? [{ lang: 'zh' as const, text: u.correction }] : []),
       ];
       play(lines);
     },
-    [play],
+    [isJaOnly, play],
   );
 
   const applyTeacherReply = useCallback(
@@ -929,11 +987,12 @@ function LiveCallRoom({
       const utterance: LiveUtterance = {
         ja: response.ja,
         zh: response.zh,
+        segments: response.segments,
         correction: response.correction,
         hint: response.hint,
         readyForNext: response.readyForNext,
         readyReason: response.readyReason,
-        speakOrder: response.speakOrder || 'zh_first',
+        speakOrder: isJaOnly ? 'ja_first' : response.speakOrder || 'zh_first',
         studentEcho,
       };
       setLiveUtterance(utterance);
@@ -980,6 +1039,7 @@ function LiveCallRoom({
             step: targetStep,
             eventType: params.eventType,
             sessionContext: liveSessionCtx,
+            teachingMode: voicePrefs.teachingMode,
             history: stateRef.current.record.turns
               .slice(-6)
               .map(({ sectionTitle, student: st, teacher }) => ({
@@ -1041,6 +1101,7 @@ function LiveCallRoom({
       stepScoresSummary,
       stopVoice,
       thinkingPreset,
+      voicePrefs.teachingMode,
     ],
   );
 
@@ -1068,20 +1129,40 @@ function LiveCallRoom({
         const resumedUtterance: LiveUtterance = {
           ja: lastTurn.teacher.ja,
           zh: lastTurn.teacher.zh,
+          segments: lastTurn.teacher.segments,
           correction: lastTurn.teacher.correction,
           hint: lastTurn.teacher.hint,
           readyForNext: lastTurn.teacher.readyForNext,
           readyReason: lastTurn.teacher.readyReason,
-          speakOrder: lastTurn.teacher.speakOrder || 'zh_first',
+          speakOrder: isJaOnly ? 'ja_first' : lastTurn.teacher.speakOrder || 'zh_first',
         };
         setLiveCard(resumedCard);
         setLiveUtterance(resumedUtterance);
         setMicMode(resumedCard.kind === 'shadow' && local ? 'shadow' : 'chat');
         if (voice) {
-          play([
-            { lang: 'zh', text: `欢迎回来，我们接着刚才的「${sec.title}」继续练。` },
-            ...aloud(resumedUtterance, resumedUtterance.speakOrder || 'zh_first'),
-          ]);
+          if (isJaOnly) {
+            const segs = alignBilingualSegments(
+              resumedUtterance.ja,
+              resumedUtterance.zh,
+              resumedUtterance.segments,
+            );
+            const resumedJa = segs
+              .map((s, idx) => ({ lang: 'ja' as const, text: s.ja.trim(), segmentIndex: idx }))
+              .filter((s) => Boolean(s.text));
+            play(
+              [{ lang: 'ja', text: 'おかえりなさい。続きから練習しましょう。', segmentIndex: -1 }, ...resumedJa],
+              (_i, chunk) => {
+                if (typeof chunk.segmentIndex === 'number' && chunk.segmentIndex >= 0) {
+                  setActiveSegIdx(chunk.segmentIndex);
+                }
+              },
+            );
+          } else {
+            play([
+              { lang: 'zh', text: `欢迎回来，我们接着刚才的「${sec.title}」继续练。` },
+              ...aloud(resumedUtterance, resumedUtterance.speakOrder || 'zh_first'),
+            ]);
+          }
         }
         return;
       }
@@ -1099,11 +1180,19 @@ function LiveCallRoom({
       setLiveCard(initialCard);
       setMicMode('chat');
       setLiveUtterance({
-        ja: wantDailyWarmup ? 'こんにちは。今日はどうですか。' : sec.teacher.ja,
+        ja: wantDailyWarmup
+          ? 'こんにちは。今日も来てくれてありがとうございます。今日はどうですか。'
+          : sec.teacher.ja,
         zh: wantDailyWarmup
-          ? `${greet}，今天的第一节课，老师先跟你随便聊两句。`
+          ? `${greet}。感谢你今天也来上课。今天过得怎么样？`
           : '老师正在连线开场，马上开始本课词汇热身。',
-        speakOrder: 'zh_first',
+        segments: wantDailyWarmup
+          ? [
+              { ja: 'こんにちは。今日も来てくれてありがとうございます。', zh: `${greet}，感谢你今天也来上课。` },
+              { ja: '今日はどうですか。', zh: '今天过得怎么样？' },
+            ]
+          : undefined,
+        speakOrder: isJaOnly ? 'ja_first' : 'zh_first',
       });
 
       void callTeacherEvent({
@@ -1111,16 +1200,25 @@ function LiveCallRoom({
         targetStep: step,
         sessionContextOverride: sessionCtx,
         studentPrompt: wantDailyWarmup
-          ? `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课。请先不要讲课本，用平淡自然的口语跟学生寒暄，问问他今天有没有遇到什么有意思的事、吃了什么或者打算做什么，说明可以用中文聊，你顺手教他用符合 ${material.level || 'N4'} 级别的日常日语怎么说。返回 focusCard.kind="warmup"。`
-          : `学生开始今天的第 ${(sessionCtx.classesTodayCount || 0) + 1} 节课，进入第 ${step + 1} 阶段「${sec.title}」。不用重复日常破冰，直接用简短平实的口语打个招呼，先用 vocab 聚焦卡逐个带学本课第一个核心词（严格遵守 ${material.level || 'N4'} 词汇范围，配一个 2–3 词极简搭配），然后把话头交给学生。`,
+          ? isJaOnly
+            ? `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课，当前为全日语沉浸授课模式。请用 2–3 句温和简单的日语问候寒暄，问问学生今天有没有有趣的事或一会儿打算做什么，并告诉他“用中文回答也没关系”，同时在 segments 中给出逐句自然中文对照翻译。返回 focusCard.kind="warmup"。`
+            : `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课。请先不要讲课本，用平淡自然的口语跟学生寒暄，问问他今天有没有遇到什么有意思的事、吃了什么或者打算做什么，说明可以用中文聊，你顺手教他用符合 ${material.level || 'N4'} 级别的日常日语怎么说。返回 focusCard.kind="warmup"。`
+          : isJaOnly
+            ? `学生开始今天的第 ${(sessionCtx.classesTodayCount || 0) + 1} 节课，进入第 ${step + 1} 阶段「${sec.title}」，当前为全日语沉浸授课模式。请用 2–3 句简单平实的日语自然开场，贴出 vocab 聚焦卡带学本课第一个核心词（严格遵守 ${material.level || 'N4'} 词汇范围），并在 segments 中给出逐句准确中文对照翻译。`
+            : `学生开始今天的第 ${(sessionCtx.classesTodayCount || 0) + 1} 节课，进入第 ${step + 1} 阶段「${sec.title}」。不用重复日常破冰，直接用简短平实的口语打个招呼，先用 vocab 聚焦卡逐个带学本课第一个核心词（严格遵守 ${material.level || 'N4'} 词汇范围，配一个 2–3 词极简搭配），然后把话头交给学生。`,
         historyStudentLabel: null,
         fallback: () =>
           wantDailyWarmup
             ? {
                 utterance: {
-                  ja: 'こんにちは。今日は何か面白いことがありましたか。',
-                  zh: `${greet}。今天第一节课我们先轻松聊两句，今天有没有遇到什么有意思的事，或者打算干点什么？用中文说就行，我顺手教你用日语怎么说。`,
-                  speakOrder: 'zh_first',
+                  ja: 'こんにちは。今日は何か面白いことがありましたか。中国語で話しても大丈夫ですよ。',
+                  zh: `${greet}。今天有没有遇到什么有意思的事？用中文说也没关系，我顺手教你日语怎么说。`,
+                  segments: [
+                    { ja: 'こんにちは。', zh: `${greet}。` },
+                    { ja: '今日は何か面白いことがありましたか。', zh: '今天有没有遇到什么有意思的事？' },
+                    { ja: '中国語で話しても大丈夫ですよ。', zh: '用中文说也没关系，我顺手教你日语怎么说。' },
+                  ],
+                  speakOrder: isJaOnly ? 'ja_first' : 'zh_first',
                 },
                 card: initialCard,
               }
@@ -1128,13 +1226,13 @@ function LiveCallRoom({
                 utterance: {
                   ja: sec.question.ja,
                   zh: `${sec.teacher.zh} ${sec.question.zh}`.slice(0, 320),
-                  speakOrder: 'zh_first',
+                  speakOrder: isJaOnly ? 'ja_first' : 'zh_first',
                 },
                 card: initialCard,
               },
       });
     },
-    [callTeacherEvent, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, voice],
+    [callTeacherEvent, isJaOnly, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, voice],
   );
 
   // Move to another lesson phase (and let the teacher immediately lead it!)
@@ -1833,6 +1931,24 @@ function LiveCallRoom({
                 ? ` · 今日顺带夹带复习 ${activeDueReviews.length} 项到期词`
                 : ''}
             </p>
+            <p className="jp-lobby-mode-badge">
+              <Languages size={13} />
+              {isJaOnly
+                ? '全日语沉浸授课 · 老师全程纯日语语音，屏幕实时逐句显示中文对照翻译'
+                : '中日双语讲解 · 老师用中文讲解并示范日语'}
+              <button
+                type="button"
+                className="jp-link-inline"
+                onClick={() =>
+                  onUpdateVoicePrefs({
+                    ...voicePrefs,
+                    teachingMode: isJaOnly ? 'bilingual' : 'ja_only',
+                  })
+                }
+              >
+                切换为{isJaOnly ? '中日双语' : '全日语授课'}
+              </button>
+            </p>
             {dailyState.warmupDoneDate !== getLocalTodayString() && (
               <p className="jp-lobby-daily-badge">
                 今日第一节课 · 老师会先跟你轻松聊两句日常、顺手教 1–2 个生活日语，再逐词精讲进入正课
@@ -1908,29 +2024,123 @@ function LiveCallRoom({
               <span className="jp-orb-status">{orbStatusText}</span>
             </div>
 
-            {/* Minimal Live Subtitle (Current Turn Only) */}
-            <div className="jp-subtitle-box" aria-live="polite">
-              {liveUtterance?.studentEcho && (
-                <p className="jp-student-echo">你刚才说：{liveUtterance.studentEcho}</p>
-              )}
-              {liveUtterance ? (
-                <>
-                  {liveUtterance.ja && (
-                    <p className="jp-sub-ja" lang="ja">
-                      {liveUtterance.ja}
-                    </p>
-                  )}
-                  <p className="jp-sub-zh">{liveUtterance.zh}</p>
-                  {liveUtterance.correction && (
-                    <p className="jp-sub-correction">
-                      <b>小纠偏</b> · {liveUtterance.correction}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="jp-sub-zh">老师已就位，正在准备这一步的讲解…</p>
-              )}
-            </div>
+            {/* Live Synchronized Bilingual Subtitle Stage */}
+            {isJaOnly ? (
+              <div className="jp-subtitle-box is-immersion" aria-live="polite">
+                <div className="jp-sub-toolbar">
+                  <span className={`jp-live-pill ${playing ? 'is-speaking' : ''}`}>
+                    <span className="jp-live-dot" />
+                    {playing ? '实时朗读 · 逐句对照翻译' : '全日语授课 · 实时中文对照'}
+                  </span>
+                  <div className="jp-sub-toolbar-actions">
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      onClick={() =>
+                        onUpdateVoicePrefs({
+                          ...voicePrefs,
+                          showLiveTranslation: voicePrefs.showLiveTranslation === false,
+                        })
+                      }
+                    >
+                      {voicePrefs.showLiveTranslation === false ? (
+                        <>
+                          <Eye size={12} /> 显示中文对照
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff size={12} /> 隐藏译文练听力
+                        </>
+                      )}
+                    </button>
+                    {liveUtterance && (
+                      <button
+                        type="button"
+                        className="jp-chip-btn"
+                        disabled={!!busy}
+                        onClick={() => speakUtterance(liveUtterance)}
+                      >
+                        <RotateCcw size={12} /> 整段重听
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {liveUtterance?.studentEcho && (
+                  <p className="jp-student-echo">你刚才说：{liveUtterance.studentEcho}</p>
+                )}
+                {liveUtterance ? (
+                  <>
+                    <div className="jp-sub-segments">
+                      {alignBilingualSegments(
+                        liveUtterance.ja,
+                        liveUtterance.zh,
+                        liveUtterance.segments,
+                      ).map((seg, idx) => {
+                        const isActive = playing && activeSegIdx === idx;
+                        const isSpoken = playing && activeSegIdx > idx;
+                        const isUpcoming = playing && activeSegIdx >= 0 && activeSegIdx < idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            className={`jp-sub-row ${isActive ? 'is-active' : ''} ${
+                              isSpoken ? 'is-spoken' : ''
+                            } ${isUpcoming ? 'is-upcoming' : ''}`}
+                            title="点击单独重听这一句日语"
+                            onClick={() => {
+                              if (!seg.ja.trim()) return;
+                              play([{ lang: 'ja', text: seg.ja, segmentIndex: idx }], () =>
+                                setActiveSegIdx(idx),
+                              );
+                            }}
+                          >
+                            {seg.ja && (
+                              <span className="jp-sub-row-ja" lang="ja">
+                                {isActive && <Volume2 size={14} className="jp-sub-row-wave" />}
+                                {seg.ja}
+                              </span>
+                            )}
+                            {voicePrefs.showLiveTranslation !== false && seg.zh && (
+                              <span className="jp-sub-row-zh">{seg.zh}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {liveUtterance.correction && (
+                      <p className="jp-sub-correction">
+                        <b>小纠偏</b> · {liveUtterance.correction}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="jp-sub-zh">老师已就位，正在准备全日语开场…</p>
+                )}
+              </div>
+            ) : (
+              <div className="jp-subtitle-box" aria-live="polite">
+                {liveUtterance?.studentEcho && (
+                  <p className="jp-student-echo">你刚才说：{liveUtterance.studentEcho}</p>
+                )}
+                {liveUtterance ? (
+                  <>
+                    {liveUtterance.ja && (
+                      <p className="jp-sub-ja" lang="ja">
+                        {liveUtterance.ja}
+                      </p>
+                    )}
+                    <p className="jp-sub-zh">{liveUtterance.zh}</p>
+                    {liveUtterance.correction && (
+                      <p className="jp-sub-correction">
+                        <b>小纠偏</b> · {liveUtterance.correction}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <p className="jp-sub-zh">老师已就位，正在准备这一步的讲解…</p>
+                )}
+              </div>
+            )}
 
             {/* Single Focused Dynamic Card */}
             <div className={`jp-focus-card is-${liveCard.kind}`}>
