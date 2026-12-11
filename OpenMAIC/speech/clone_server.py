@@ -22,6 +22,7 @@ from gpu_engines import (
     FishS1MiniEngine,
     HeavyGpuManager,
     Qwen3CustomVoiceEngine,
+    wsola_time_stretch,
 )
 
 HOST = os.getenv("VOICE_CLONE_HOST", "127.0.0.1")
@@ -602,7 +603,7 @@ class Qwen3CloneEngine:
         self._prompt_cache[key] = prompt
         return prompt
 
-    def synthesize(self, text: str, language: str, voice_id: str) -> bytes:
+    def synthesize(self, text: str, language: str, voice_id: str, speed: float = 1.0) -> bytes:
         profiles = _discover_profiles()
         if not profiles:
             raise ValueError("尚未放入参考录音，请先将参考音频放到 data/voice_ref/。")
@@ -641,7 +642,8 @@ class Qwen3CloneEngine:
                     )
         if not wavs or len(wavs[0]) == 0:
             raise RuntimeError("Qwen3-TTS returned empty audio")
-        return _pcm16_wav(wavs[0], int(sr))
+        wav = wsola_time_stretch(np.asarray(wavs[0], dtype=np.float32), int(sr), speed)
+        return _pcm16_wav(wav, int(sr))
 
     def warm(self):
         if not self.model_dir.is_dir() or not _discover_profiles():
@@ -793,15 +795,19 @@ class CloneHandler(BaseHTTPRequestHandler):
                 wav_bytes = self.server.f5.synthesize(text=text, voice_id=voice_id, speed=speed)
                 return self.reply(200, wav_bytes, "audio/wav")
             if self.path == "/v1/qwen17b":
-                wav_bytes = self.server.qwen17b.synthesize(text=text, language=language, voice_id=voice_id, tone=tone)
+                wav_bytes = self.server.qwen17b.synthesize(
+                    text=text, language=language, voice_id=voice_id, tone=tone, speed=speed
+                )
                 return self.reply(200, wav_bytes, "audio/wav")
             if self.path == "/v1/cosy3":
                 wav_bytes = self.server.cosy3.synthesize(text=text, language=language, voice_id=voice_id, speed=speed)
                 return self.reply(200, wav_bytes, "audio/wav")
             if self.path == "/v1/fish":
-                wav_bytes = self.server.fish.synthesize(text=text, language=language, voice_id=voice_id, tone=tone)
+                wav_bytes = self.server.fish.synthesize(
+                    text=text, language=language, voice_id=voice_id, tone=tone, speed=speed
+                )
                 return self.reply(200, wav_bytes, "audio/wav")
-            wav_bytes = self.server.engine.synthesize(text=text, language=language, voice_id=voice_id)
+            wav_bytes = self.server.engine.synthesize(text=text, language=language, voice_id=voice_id, speed=speed)
             return self.reply(200, wav_bytes, "audio/wav")
         except ValueError as exc:
             self.reply(422, {"error": str(exc)})

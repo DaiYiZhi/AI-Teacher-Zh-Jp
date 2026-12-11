@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from engine import (
     ClassroomSpeech,
     DATA,
+    ja_kanji_to_kana,
     ja_tts_backend,
     list_local_voices,
     pcm_audio,
@@ -45,18 +46,28 @@ class SpeechHandler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Unknown path"})
 
     def do_POST(self):
-        if self.path not in ("/v1/audio/transcriptions", "/v1/audio/speech", "/v1/assess", "/v1/reference"):
+        if self.path not in ("/v1/audio/transcriptions", "/v1/audio/speech", "/v1/assess", "/v1/reference", "/v1/ja-kana"):
             return self.reply(404, {"error": "Unknown path"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             max_limit = (
-                65536 if self.path == "/v1/audio/speech"
+                65536 if self.path in ("/v1/audio/speech", "/v1/ja-kana")
                 else 8192 if self.path == "/v1/reference"
                 else MAX_BYTES
             )
             if not 0 < size <= max_limit:
                 return self.reply(413, {"error": "Recording or reference exceeds the limit"})
             content_type = self.headers.get("Content-Type", "")
+            if self.path == "/v1/ja-kana":
+                if not content_type.startswith("application/json"):
+                    return self.reply(415, {"error": "Expected application/json"})
+                payload = json.loads(self.rfile.read(size).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ValueError("Invalid JSON body")
+                text = str(payload.get("text") or "").strip()
+                if len(text) > 2000:
+                    raise ValueError("文本长度不能超过 2000 字符。")
+                return self.reply(200, {"kana": ja_kanji_to_kana(text)})
             if self.path == "/v1/audio/speech":
                 if not content_type.startswith("application/json"):
                     return self.reply(415, {"error": "Expected application/json"})
@@ -94,6 +105,8 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 voice = fields.get("voice", b"").decode("utf-8", "ignore").strip()
                 blend_voice = fields.get("blendVoice", b"").decode("utf-8", "ignore").strip()
                 tone = fields.get("tone", b"calm").decode("utf-8", "ignore").strip().lower() or "calm"
+                k2k_raw = fields.get("kanjiToKana", b"1").decode("utf-8", "ignore").strip().lower()
+                kanji_to_kana = k2k_raw not in ("0", "false", "no", "off")
                 try:
                     speed = float(fields.get("speed", b"1.0").decode("utf-8", "ignore").strip() or "1.0")
                 except ValueError:
@@ -110,6 +123,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                     blend_voice=blend_voice,
                     blend_ratio=blend_ratio,
                     tone=tone,
+                    kanji_to_kana=kanji_to_kana,
                 )
                 return self.reply(
                     200,

@@ -115,6 +115,56 @@ class HeavyGpuManager:
             self._active_name = ""
 
 
+def wsola_time_stretch(samples: np.ndarray, sr: int, speed: float) -> np.ndarray:
+    """Fast pitch-preserving WSOLA time-stretch for speech (speed > 1 faster, < 1 slower)."""
+    spd = max(0.65, min(1.5, float(speed or 1.0)))
+    arr = np.asarray(samples, dtype=np.float32)
+    if abs(spd - 1.0) < 0.02 or arr.size < int(sr * 0.15):
+        return arr
+    win_len = max(256, int(round(sr * 0.028)))  # 28 ms Hann window
+    if win_len % 2:
+        win_len += 1
+    syn_hop = win_len // 2
+    ana_hop = max(1, int(round(syn_hop * spd)))
+    search = max(32, int(round(sr * 0.008)))  # +-8 ms pitch alignment window
+    window = np.hanning(win_len).astype(np.float32)
+
+    n_frames = max(1, int((arr.size - win_len) / ana_hop) + 1)
+    out_len = (n_frames - 1) * syn_hop + win_len
+    out = np.zeros(out_len, dtype=np.float32)
+    norm = np.zeros(out_len, dtype=np.float32)
+
+    out[:win_len] += arr[:win_len] * window
+    norm[:win_len] += window
+    prev_ana = 0
+    for i in range(1, n_frames):
+        target = int(round(i * syn_hop * spd))
+        if target + win_len >= arr.size:
+            break
+        nat_start = prev_ana + syn_hop
+        if nat_start + win_len <= arr.size:
+            template = arr[nat_start : nat_start + win_len]
+            lo = max(0, target - search)
+            hi = min(arr.size - win_len, target + search)
+            if hi > lo:
+                span = hi - lo + 1
+                strides = (arr.strides[0], arr.strides[0])
+                cands = np.lib.stride_tricks.as_strided(arr[lo:], shape=(span, win_len), strides=strides)
+                best_pos = lo + int(np.argmax(cands @ template))
+            else:
+                best_pos = target
+        else:
+            best_pos = target
+        syn_pos = i * syn_hop
+        out[syn_pos : syn_pos + win_len] += arr[best_pos : best_pos + win_len] * window
+        norm[syn_pos : syn_pos + win_len] += window
+        prev_ana = best_pos
+
+    valid = norm > 1e-4
+    out[valid] /= norm[valid]
+    return out
+
+
 def _ja_to_katakana(text: str, tagger_holder: list) -> str:
     """Convert Japanese Kanji+Kana text to space-separated Katakana for CosyVoice 3 Japanese mode."""
     if not tagger_holder:
@@ -209,7 +259,7 @@ class Qwen3CustomVoiceEngine:
         self._model = Qwen3TTSModel.from_pretrained(str(self.model_dir), device_map=self._device, dtype=dtype)
         return self._model
 
-    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm") -> bytes:
+    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
         spk = (voice_id or "").split(":", 1)[-1].strip() or "Serena"
         valid_map = {s[0].lower(): s[0] for s in QWEN17B_SPEAKER_META}
         speaker = valid_map.get(spk.lower(), "Serena")
@@ -251,7 +301,8 @@ class Qwen3CustomVoiceEngine:
             self._warmed = True
         if not wavs or len(wavs[0]) == 0:
             raise RuntimeError("Qwen3-TTS-1.7B returned empty audio")
-        return self._pcm16_wav(wavs[0], int(sr))
+        wav = wsola_time_stretch(np.asarray(wavs[0], dtype=np.float32), int(sr), speed)
+        return self._pcm16_wav(wav, int(sr))
 
     def warm(self):
         if not self.weights_available():
@@ -550,7 +601,7 @@ class FishS1MiniEngine:
         self._ref_tokens_cache[key] = (prompt_tokens, ref_text)
         return prompt_tokens, ref_text
 
-    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm") -> bytes:
+    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
         profiles = self._discover_refs()
         if not profiles:
             raise ValueError("尚未配置 Fish S1-mini 参考音色。")
@@ -593,4 +644,5 @@ class FishS1MiniEngine:
             sr = int(getattr(dac, "sample_rate", 44100))
         if wav is None or wav.size == 0:
             raise RuntimeError("Fish S1-mini decoded empty audio")
+        wav = wsola_time_stretch(wav, sr, speed)
         return self._pcm16_wav(wav, sr)

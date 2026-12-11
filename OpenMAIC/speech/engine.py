@@ -327,11 +327,11 @@ def _synth_f5_zh(text, voice_id, speed=1.0):
     return _synth_gpu_sidecar("/v1/f5", {"text": text, "voice": voice_id, "speed": float(speed or 1.0)}, timeout=60)
 
 
-def _synth_qwen17b(text, language, voice_id, tone="calm"):
+def _synth_qwen17b(text, language, voice_id, tone="calm", speed=1.0):
     """Synthesize calm/expressive studio ZH/JA via local RTX Qwen3-TTS-1.7B-CustomVoice sidecar."""
     return _synth_gpu_sidecar(
         "/v1/qwen17b",
-        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm"},
+        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm", "speed": float(speed or 1.0)},
         timeout=75,
     )
 
@@ -345,18 +345,22 @@ def _synth_cosy3(text, language, voice_id, speed=1.0):
     )
 
 
-def _synth_fish(text, language, voice_id, tone="calm"):
+def _synth_fish(text, language, voice_id, tone="calm", speed=1.0):
     """Synthesize 44.1 kHz ZH/JA via local RTX Fish Audio OpenAudio S1-mini sidecar."""
     return _synth_gpu_sidecar(
         "/v1/fish",
-        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm"},
+        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm", "speed": float(speed or 1.0)},
         timeout=75,
     )
 
 
-def _synth_voice_clone(text, language, voice_id):
+def _synth_voice_clone(text, language, voice_id, speed=1.0):
     """Synthesize text via the local RTX Qwen3-TTS voice-cloning server."""
-    return _synth_gpu_sidecar("/v1/clone", {"text": text, "language": language, "voice": voice_id}, timeout=60)
+    return _synth_gpu_sidecar(
+        "/v1/clone",
+        {"text": text, "language": language, "voice": voice_id, "speed": float(speed or 1.0)},
+        timeout=60,
+    )
 
 
 def list_local_voices():
@@ -598,21 +602,66 @@ def _synth_ja_kokoro(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0)
     return _synth_kokoro(text, "ja", voice=voice, speed=speed, blend_voice=blend_voice, blend_ratio=blend_ratio)
 
 
-def _normalize_ja_tts(text):
-    # Strip inline furigana readings like 大丈夫（だいじょうぶ） so TTS does not read kanji twice.
-    cleaned = re.sub(r"([\u4e00-\u9fff々])[（(][\u3040-\u30ffー・\s]+[）)]", r"\1", text)
+_JA_KANJI_RE = re.compile(r"[\u4e00-\u9fff々〆ヵヶ]")
+_JA_INLINE_FURI_RE = re.compile(r"([\u4e00-\u9fff々〆ヵヶ]+)[（(]([\u3040-\u30ffー・\s]+)[）)]")
+
+
+def _katakana_to_hiragana(text):
+    return "".join(chr(ord(ch) - 0x60) if 0x30A1 <= ord(ch) <= 0x30F6 else ch for ch in text)
+
+
+def ja_kanji_to_kana(text):
+    """Convert Japanese Kanji into contextual Hiragana via OpenJTalk MeCab so bilingual TTS never reads Kanji as Chinese."""
+    raw = str(text or "")
+    if not raw.strip():
+        return raw
+    # 1. Explicit inline furigana like 大丈夫（だいじょうぶ） takes top priority.
+    replaced = _JA_INLINE_FURI_RE.sub(lambda m: m.group(2).strip(), raw)
+    if not _JA_KANJI_RE.search(replaced):
+        return replaced
+    try:
+        with _JTALK_LOCK:
+            features = open_jtalk().run_frontend(replaced)
+    except Exception as exc:
+        print(f"ja_kanji_to_kana fallback: {exc}", file=sys.stderr, flush=True)
+        return replaced
+    parts = []
+    for feat in features:
+        surf = feat.get("string") or ""
+        read = feat.get("read") or ""
+        if _JA_KANJI_RE.search(surf) and read and read != "*":
+            parts.append(_katakana_to_hiragana(read))
+        else:
+            parts.append(surf)
+    converted = "".join(parts).strip()
+    return converted or replaced
+
+
+def _normalize_ja_tts(text, kanji_to_kana=False):
+    if kanji_to_kana:
+        cleaned = ja_kanji_to_kana(text)
+    else:
+        # Strip inline furigana readings like 大丈夫（だいじょうぶ） so TTS does not read kanji twice.
+        cleaned = re.sub(r"([\u4e00-\u9fff々])[（(][\u3040-\u30ffー・\s]+[）)]", r"\1", text)
     cleaned = re.sub(r"[［］\[\]（）()　]+", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
-def _synth_segment_pcm(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0, tone="calm"):
+def _synth_segment_pcm(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True):
     pcm, rate, _ = _synth_segment_pcm_meta(
-        text, language, speed=speed, voice=voice, blend_voice=blend_voice, blend_ratio=blend_ratio, tone=tone
+        text,
+        language,
+        speed=speed,
+        voice=voice,
+        blend_voice=blend_voice,
+        blend_ratio=blend_ratio,
+        tone=tone,
+        kanji_to_kana=kanji_to_kana,
     )
     return pcm, rate
 
 
-def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0, tone="calm"):
+def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True):
     spd = max(0.5, min(2.0, float(speed or 1.0)))
     req_voice = (voice or "").strip()
     req_voice_lower = req_voice.lower()
@@ -624,7 +673,7 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
         zh_vid = req_voice or DEFAULT_ZH_VOICE.strip()
         if effective_zh.startswith("qwen17b:"):
             try:
-                pcm, rate = _synth_qwen17b(cleaned, "zh", zh_vid, tone=tone)
+                pcm, rate = _synth_qwen17b(cleaned, "zh", zh_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
                     return _normalize_pcm_rms(pcm), rate, f"qwen3-17b:{zh_vid}"
             except Exception as exc:
@@ -640,7 +689,7 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
                 effective_zh = "zf_xiaoxiao"
         elif effective_zh.startswith("fish:"):
             try:
-                pcm, rate = _synth_fish(cleaned, "zh", zh_vid, tone=tone)
+                pcm, rate = _synth_fish(cleaned, "zh", zh_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
                     return _normalize_pcm_rms(pcm), rate, f"fish-s1:{zh_vid}"
             except Exception as exc:
@@ -655,7 +704,7 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
                 print(f"F5-TTS ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
                 effective_zh = "zf_xiaoxiao"
         elif effective_zh.startswith("clone:"):
-            pcm, rate = _synth_voice_clone(cleaned, "zh", zh_vid)
+            pcm, rate = _synth_voice_clone(cleaned, "zh", zh_vid, speed=spd)
             return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{zh_vid}"
         if effective_zh and effective_zh != "melo_zh":
             try:
@@ -682,14 +731,14 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
             return None, 0, "silent"
         return _normalize_pcm_rms(np.asarray(samples, dtype=np.float32) * 32767.0), rate, "melo-zh"
     if language == "ja":
-        cleaned = _normalize_ja_tts(text)
+        cleaned = _normalize_ja_tts(text, kanji_to_kana=kanji_to_kana)
         if not cleaned or not re.search(r"[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
         effective_ja = req_voice_lower or DEFAULT_JA_VOICE.strip().lower()
         ja_vid = req_voice or DEFAULT_JA_VOICE.strip()
         if effective_ja.startswith("qwen17b:"):
             try:
-                pcm, rate = _synth_qwen17b(cleaned, "ja", ja_vid, tone=tone)
+                pcm, rate = _synth_qwen17b(cleaned, "ja", ja_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
                     return _normalize_pcm_rms(pcm), rate, f"qwen3-17b:{ja_vid}"
             except Exception as exc:
@@ -705,14 +754,14 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
                 effective_ja = _resolve_ja_voice()
         elif effective_ja.startswith("fish:"):
             try:
-                pcm, rate = _synth_fish(cleaned, "ja", ja_vid, tone=tone)
+                pcm, rate = _synth_fish(cleaned, "ja", ja_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
                     return _normalize_pcm_rms(pcm), rate, f"fish-s1:{ja_vid}"
             except Exception as exc:
                 print(f"Fish S1-mini JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
                 effective_ja = _resolve_ja_voice()
         elif effective_ja.startswith("clone:"):
-            pcm, rate = _synth_voice_clone(cleaned, "ja", ja_vid)
+            pcm, rate = _synth_voice_clone(cleaned, "ja", ja_vid, speed=spd)
             return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{ja_vid}"
         if effective_ja != "openjtalk":
             # Prefer Kokoro-82M neural Japanese voice; fall back cleanly to OpenJTalk if unavailable.
@@ -840,18 +889,34 @@ def synthesize_bilingual_wav(text, voice="", speed=1.0, blend_voice="", blend_ra
     return _pcm16_wav(np.concatenate(pieces), out_rate)
 
 
-def reference_wav_with_meta(text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm"):
+def reference_wav_with_meta(
+    text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True
+):
     pcm, rate, actual = _synth_segment_pcm_meta(
-        text, language, speed=speed, voice=voice, blend_voice=blend_voice, blend_ratio=blend_ratio, tone=tone
+        text,
+        language,
+        speed=speed,
+        voice=voice,
+        blend_voice=blend_voice,
+        blend_ratio=blend_ratio,
+        tone=tone,
+        kanji_to_kana=kanji_to_kana,
     )
     if pcm is None or rate <= 0:
         return _silent_wav(), actual
     return _pcm16_wav(pcm, rate), actual
 
 
-def reference_wav(text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm"):
+def reference_wav(text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True):
     wav, _ = reference_wav_with_meta(
-        text, language=language, voice=voice, speed=speed, blend_voice=blend_voice, blend_ratio=blend_ratio, tone=tone
+        text,
+        language=language,
+        voice=voice,
+        speed=speed,
+        blend_voice=blend_voice,
+        blend_ratio=blend_ratio,
+        tone=tone,
+        kanji_to_kana=kanji_to_kana,
     )
     return wav
 

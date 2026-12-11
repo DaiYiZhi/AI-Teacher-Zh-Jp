@@ -506,21 +506,49 @@ export function VoiceMatcher({
                   </small>
                 </div>
 
-                <div className="jp-slider-row">
-                  <div className="jp-slider-head">
-                    <span>朗读语速</span>
-                    <strong>{prefs.speed.toFixed(2)}x</strong>
+                <div className="jp-voice-pair-grid">
+                  <div className="jp-slider-row">
+                    <div className="jp-slider-head">
+                      <span>中文讲解语速</span>
+                      <strong>{(prefs.zhSpeed || prefs.speed || 1.0).toFixed(2)}x</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.75}
+                      max={1.35}
+                      step={0.05}
+                      value={prefs.zhSpeed || prefs.speed || 1.0}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        patch({ zhSpeed: v, speed: v });
+                      }}
+                    />
                   </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={1.25}
-                    step={0.05}
-                    value={prefs.speed}
-                    onChange={(e) => patch({ speed: Number(e.target.value) })}
-                  />
+                  <div className="jp-slider-row">
+                    <div className="jp-slider-head">
+                      <span>日语示范语速</span>
+                      <strong>{(prefs.jaSpeed || prefs.speed || 1.0).toFixed(2)}x</strong>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.75}
+                      max={1.35}
+                      step={0.05}
+                      value={prefs.jaSpeed || prefs.speed || 1.0}
+                      onChange={(e) => patch({ jaSpeed: Number(e.target.value) })}
+                    />
+                  </div>
                 </div>
               </div>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
+                  checked={prefs.jaKanjiToKana !== false}
+                  onChange={(e) => patch({ jaKanjiToKana: e.target.checked })}
+                />
+                <span>日语汉字先转假名再朗读（防止双语模型把日语汉字误读成中文，如「東京→とうきょう」）</span>
+              </label>
 
               <label className="jp-voice-check">
                 <input
@@ -594,6 +622,15 @@ export function VoiceMatcher({
               <label className="jp-voice-check">
                 <input
                   type="checkbox"
+                  checked={prefs.jaKanjiToKana !== false}
+                  onChange={(e) => patch({ jaKanjiToKana: e.target.checked })}
+                />
+                <span>日语汉字先转假名再送云端 TTS（彻底防止 MiniMax / 豆包等双语模型把日语汉字读成中文）</span>
+              </label>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
                   checked={prefs.calmTone !== false}
                   onChange={(e) => patch({ calmTone: e.target.checked })}
                 />
@@ -641,19 +678,38 @@ export function VoiceMatcher({
                 </div>
               )}
 
-              <div className="jp-slider-row">
-                <div className="jp-slider-head">
-                  <span>朗读语速</span>
-                  <strong>{prefs.speed.toFixed(2)}x</strong>
+              <div className="jp-voice-pair-grid">
+                <div className="jp-slider-row">
+                  <div className="jp-slider-head">
+                    <span>中文讲解语速</span>
+                    <strong>{(prefs.zhSpeed || prefs.speed || 1.0).toFixed(2)}x</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.75}
+                    max={1.35}
+                    step={0.05}
+                    value={prefs.zhSpeed || prefs.speed || 1.0}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      patch({ zhSpeed: v, speed: v });
+                    }}
+                  />
                 </div>
-                <input
-                  type="range"
-                  min={0.8}
-                  max={1.25}
-                  step={0.05}
-                  value={prefs.speed}
-                  onChange={(e) => patch({ speed: Number(e.target.value) })}
-                />
+                <div className="jp-slider-row">
+                  <div className="jp-slider-head">
+                    <span>日语示范语速</span>
+                    <strong>{(prefs.jaSpeed || prefs.speed || 1.0).toFixed(2)}x</strong>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.75}
+                    max={1.35}
+                    step={0.05}
+                    value={prefs.jaSpeed || prefs.speed || 1.0}
+                    onChange={(e) => patch({ jaSpeed: Number(e.target.value) })}
+                  />
+                </div>
               </div>
 
               <p className="jp-slider-hint">

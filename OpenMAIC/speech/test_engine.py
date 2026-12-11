@@ -45,6 +45,10 @@ class SpeechTests(unittest.TestCase):
     def test_japanese_tts_normalization_and_voice_resolution(self):
         self.assertEqual(_normalize_ja_tts("大丈夫（だいじょうぶ）です。"), "大丈夫です。")
         self.assertEqual(_normalize_ja_tts("切手(きって)を二枚ください。"), "切手を二枚ください。")
+        self.assertEqual(engine.ja_kanji_to_kana("東京は初めてなんです。"), "とうきょうははじめてなんです。")
+        self.assertEqual(engine.ja_kanji_to_kana("大丈夫（だいじょうぶ）です。"), "だいじょうぶです。")
+        self.assertEqual(engine.ja_kanji_to_kana("切手を二枚ください。"), "きってをにまいください。")
+        self.assertEqual(engine.ja_kanji_to_kana("コーヒーを飲みます。"), "コーヒーをのみます。")
         self.assertEqual(_resolve_ja_voice("jm_kumo"), "jm_kumo")
         self.assertEqual(_resolve_ja_voice("JF_GONGITSUNE"), "jf_gongitsune")
         self.assertEqual(_resolve_ja_voice("zf_xiaoxiao"), "jf_alpha")
@@ -185,23 +189,38 @@ class SpeechTests(unittest.TestCase):
         with patch.object(engine, "_synth_qwen17b", return_value=(fake_pcm, 24000)) as m_qwen, \
              patch.object(engine, "_synth_cosy3", return_value=(fake_pcm, 24000)) as m_cosy, \
              patch.object(engine, "_synth_fish", return_value=(fake_pcm, 44100)) as m_fish:
-            wav1, tag1 = reference_wav_with_meta("你好。", "zh", voice="qwen17b:Serena")
+            wav1, tag1 = reference_wav_with_meta("你好。", "zh", voice="qwen17b:Serena", speed=1.15)
             self.assertEqual(tag1, "qwen3-17b:qwen17b:Serena")
-            m_qwen.assert_called_once_with("你好", "zh", "qwen17b:Serena", tone="calm")
+            m_qwen.assert_called_once_with("你好", "zh", "qwen17b:Serena", tone="calm", speed=1.15)
             with wave.open(io.BytesIO(wav1), "rb") as w:
                 self.assertEqual(w.getframerate(), 24000)
 
-            wav2, tag2 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="cosy3:zh_female", speed=1.05)
+            wav2, tag2 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="cosy3:zh_female", speed=0.85)
             self.assertEqual(tag2, "cosyvoice3:cosy3:zh_female")
-            m_cosy.assert_called_once_with("東京は初めてなんです。", "ja", "cosy3:zh_female", speed=1.05)
+            m_cosy.assert_called_once_with("とうきょうははじめてなんです。", "ja", "cosy3:zh_female", speed=0.85)
             with wave.open(io.BytesIO(wav2), "rb") as w:
                 self.assertEqual(w.getframerate(), 24000)
 
-            wav3, tag3 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="fish:zh_female")
+            wav3, tag3 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="fish:zh_female", speed=0.9)
             self.assertEqual(tag3, "fish-s1:fish:zh_female")
-            m_fish.assert_called_once_with("東京は初めてなんです。", "ja", "fish:zh_female", tone="calm")
+            m_fish.assert_called_once_with("とうきょうははじめてなんです。", "ja", "fish:zh_female", tone="calm", speed=0.9)
             with wave.open(io.BytesIO(wav3), "rb") as w:
                 self.assertEqual(w.getframerate(), 44100)
+
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=10)
+            try:
+                body = json.dumps({"text": "東京は初めてなんです。"}, ensure_ascii=False).encode("utf-8")
+                conn.request("POST", "/v1/ja-kana", body, {"Content-Type": "application/json"})
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.load(resp), {"kana": "とうきょうははじめてなんです。"})
+            finally:
+                conn.close()
+                thread.join(5)
 
         fake_sidecar = {
             "ready": True,

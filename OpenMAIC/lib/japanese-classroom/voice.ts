@@ -21,13 +21,20 @@ export interface ClassroomVoicePrefs {
   jaVoice: string;
   /** 0.0 - 0.65: symmetric style-vector blend between Kokoro ZH and Kokoro JA voices */
   crossBlend: number;
+  /** Legacy fallback speed kept in sync with zhSpeed for older callers */
   speed: number;
+  /** Independent Mandarin explanation speed (0.75 - 1.35) */
+  zhSpeed: number;
+  /** Independent Japanese demonstration speed (0.75 - 1.35) */
+  jaSpeed: number;
   /** When engine === 'openmaic-tts', share one multilingual/cloned voice across ZH & JA */
   sharedExternalVoice: boolean;
   externalZhVoice: string;
   externalJaVoice: string;
   /** Keep classroom TTS calm and understated: softens dramatic punctuation and sends calm emotion/stability tags */
   calmTone: boolean;
+  /** Convert Japanese Kanji to Hiragana before TTS so bilingual models never misread Kanji as Chinese */
+  jaKanjiToKana: boolean;
 }
 
 export interface LocalVoiceOption {
@@ -77,10 +84,13 @@ export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
   jaVoice: 'qwen17b:Ono_Anna',
   crossBlend: 0,
   speed: 1.0,
+  zhSpeed: 1.0,
+  jaSpeed: 1.0,
   sharedExternalVoice: true,
   externalZhVoice: '',
   externalJaVoice: '',
   calmTone: true,
+  jaKanjiToKana: true,
 };
 
 export const VOICE_PRESETS: VoicePreset[] = [
@@ -228,12 +238,21 @@ function isHeavyLocalGpuVoice(voiceId: string): boolean {
   return v.startsWith('qwen17b:') || v.startsWith('cosy3:') || v.startsWith('fish:') || v.startsWith('clone:');
 }
 
+function clampSpeed(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(0.75, Math.min(1.35, value))
+    : fallback;
+}
+
 export function loadVoicePrefs(): ClassroomVoicePrefs {
   if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
   try {
     const rawV3 = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
     if (rawV3) {
       const parsed = JSON.parse(rawV3) as Partial<ClassroomVoicePrefs>;
+      const baseSpeed = clampSpeed(parsed.speed, DEFAULT_VOICE_PREFS.speed);
+      const zhSpeed = clampSpeed(parsed.zhSpeed, baseSpeed);
+      const jaSpeed = clampSpeed(parsed.jaSpeed, baseSpeed);
       return {
         engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
         zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
@@ -242,10 +261,9 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
           typeof parsed.crossBlend === 'number' && Number.isFinite(parsed.crossBlend)
             ? Math.max(0, Math.min(0.65, parsed.crossBlend))
             : DEFAULT_VOICE_PREFS.crossBlend,
-        speed:
-          typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
-            ? Math.max(0.75, Math.min(1.35, parsed.speed))
-            : DEFAULT_VOICE_PREFS.speed,
+        speed: zhSpeed,
+        zhSpeed,
+        jaSpeed,
         sharedExternalVoice:
           typeof parsed.sharedExternalVoice === 'boolean'
             ? parsed.sharedExternalVoice
@@ -253,6 +271,10 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
         externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
         externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
         calmTone: typeof parsed.calmTone === 'boolean' ? parsed.calmTone : DEFAULT_VOICE_PREFS.calmTone,
+        jaKanjiToKana:
+          typeof parsed.jaKanjiToKana === 'boolean'
+            ? parsed.jaKanjiToKana
+            : DEFAULT_VOICE_PREFS.jaKanjiToKana,
       };
     }
     // Migrate legacy v2/v1 prefs: preserve explicit cloud TTS or clone:* choices,
@@ -269,15 +291,17 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
     const preferMale = oldZh.startsWith('zm_') || oldZh === 'f5:zh_male';
     const upgradedZh = keepOldZh ? oldZh : preferMale ? 'qwen17b:Uncle_Fu' : DEFAULT_VOICE_PREFS.zhVoice;
     const upgradedJa = keepOldJa ? oldJa : preferMale ? 'qwen17b:Uncle_Fu' : DEFAULT_VOICE_PREFS.jaVoice;
+    const baseSpeed = clampSpeed(parsed.speed, DEFAULT_VOICE_PREFS.speed);
+    const zhSpeed = clampSpeed(parsed.zhSpeed, baseSpeed);
+    const jaSpeed = clampSpeed(parsed.jaSpeed, baseSpeed);
     return {
       engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
       zhVoice: upgradedZh,
       jaVoice: upgradedJa,
       crossBlend: 0,
-      speed:
-        typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
-          ? Math.max(0.75, Math.min(1.35, parsed.speed))
-          : DEFAULT_VOICE_PREFS.speed,
+      speed: zhSpeed,
+      zhSpeed,
+      jaSpeed,
       sharedExternalVoice:
         typeof parsed.sharedExternalVoice === 'boolean'
           ? parsed.sharedExternalVoice
@@ -285,6 +309,10 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
       externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
       externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
       calmTone: typeof parsed.calmTone === 'boolean' ? parsed.calmTone : DEFAULT_VOICE_PREFS.calmTone,
+      jaKanjiToKana:
+        typeof parsed.jaKanjiToKana === 'boolean'
+          ? parsed.jaKanjiToKana
+          : DEFAULT_VOICE_PREFS.jaKanjiToKana,
     };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
@@ -527,6 +555,45 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
   return chunks;
 }
 
+const JA_KANJI_RE = /[\u4e00-\u9fff々〆ヵヶ]/u;
+const JA_INLINE_FURI_RE = /([\u4e00-\u9fff々〆ヵヶ]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
+const jaKanaCache = new Map<string, string>();
+
+export async function convertJaKanjiToKana(text: string, signal?: AbortSignal): Promise<string> {
+  const inlineResolved = text.replace(JA_INLINE_FURI_RE, (_, _kanji: string, reading: string) =>
+    reading.trim(),
+  );
+  if (!JA_KANJI_RE.test(inlineResolved)) {
+    return inlineResolved;
+  }
+  const cached = jaKanaCache.get(inlineResolved);
+  if (cached) return cached;
+  try {
+    const reqSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(2_500)])
+      : AbortSignal.timeout(2_500);
+    const res = await fetch('/api/japanese-classroom/ja-kana', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: inlineResolved }),
+      signal: reqSignal,
+    });
+    if (!res.ok) return inlineResolved;
+    const data = (await res.json().catch(() => null)) as { kana?: string } | null;
+    const kana = typeof data?.kana === 'string' && data.kana.trim() ? data.kana.trim() : inlineResolved;
+    if (jaKanaCache.size > 500) jaKanaCache.clear();
+    jaKanaCache.set(inlineResolved, kana);
+    return kana;
+  } catch {
+    return inlineResolved;
+  }
+}
+
+function speedForLang(prefs: ClassroomVoicePrefs, lang: 'ja' | 'zh'): number {
+  const raw = lang === 'ja' ? prefs.jaSpeed : prefs.zhSpeed;
+  return clampSpeed(raw, clampSpeed(prefs.speed, 1.0));
+}
+
 async function synthesizeLocalChunk(
   text: string,
   lang: 'ja' | 'zh',
@@ -538,8 +605,11 @@ async function synthesizeLocalChunk(
   form.set('language', lang);
   const voice = lang === 'zh' ? prefs.zhVoice : prefs.jaVoice;
   if (voice) form.set('voice', voice);
-  form.set('speed', String(prefs.speed || 1.0));
+  form.set('speed', String(speedForLang(prefs, lang)));
   form.set('tone', prefs.calmTone === false ? 'natural' : 'calm');
+  if (lang === 'ja') {
+    form.set('kanjiToKana', prefs.jaKanjiToKana === false ? '0' : '1');
+  }
   if (prefs.crossBlend > 0 && isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice)) {
     const partner = lang === 'zh' ? prefs.jaVoice : prefs.zhVoice;
     if (partner && partner !== voice) {
@@ -610,13 +680,18 @@ async function synthesizeOpenMAICChunk(
       }
     : baseProviderOptions;
 
+  const spokenText =
+    lang === 'ja' && prefs.jaKanjiToKana !== false
+      ? await convertJaKanjiToKana(text, signal)
+      : text;
+
   const body: Record<string, unknown> = {
-    text,
+    text: spokenText,
     audioId: `jp-${lang}`,
     ttsProviderId: providerId,
     ttsModelId: modelId,
     ttsVoice: voice,
-    ttsSpeed: prefs.speed || state.ttsSpeed || 1.0,
+    ttsSpeed: speedForLang(prefs, lang) || state.ttsSpeed || 1.0,
   };
   if (providerConfig?.apiKey?.trim()) body.ttsApiKey = providerConfig.apiKey;
   const customBaseUrl = providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl || '';
@@ -660,11 +735,24 @@ async function playBlob(blob: Blob, signal: AbortSignal) {
   }
 }
 
-async function playBrowserChunks(chunks: SpeechLine[], speed: number, signal: AbortSignal) {
+async function playBrowserChunks(
+  chunks: SpeechLine[],
+  prefs: ClassroomVoicePrefs,
+  signal: AbortSignal,
+) {
   for (const { lang, text } of chunks) {
     signal.throwIfAborted();
     const language = lang === 'ja' ? 'ja-JP' : 'zh-CN';
-    const playback = playBrowserTTSPreview({ text, voice: language, language, rate: speed });
+    const spoken =
+      lang === 'ja' && prefs.jaKanjiToKana !== false
+        ? await convertJaKanjiToKana(text, signal)
+        : text;
+    const playback = playBrowserTTSPreview({
+      text: spoken,
+      voice: language,
+      language,
+      rate: speedForLang(prefs, lang),
+    });
     signal.addEventListener('abort', playback.cancel, { once: true });
     try {
       await playback.promise;
@@ -796,16 +884,18 @@ export async function speak(
 
   if (useExternal) {
     const providerId = useSettingsStore.getState().ttsProviderId;
+    const splitDiffSpeed = Math.abs(speedForLang(prefs, 'zh') - speedForLang(prefs, 'ja')) > 0.01;
+    const needsLangSplit = !prefs.sharedExternalVoice || splitDiffSpeed || prefs.jaKanjiToKana !== false;
     const externalChunks = speechChunks(lines, {
       firstChunkMax: 30,
       maxChunk: 58,
       minMerge: 10,
-      preserveMixedLang: prefs.sharedExternalVoice,
+      preserveMixedLang: !needsLangSplit,
       calmTone: prefs.calmTone !== false,
     });
     if (externalChunks.length === 0) return;
     if (providerId === 'browser-native-tts') {
-      await playBrowserChunks(externalChunks, prefs.speed, signal);
+      await playBrowserChunks(externalChunks, prefs, signal);
       return;
     }
     await runPrefetchedQueue(
@@ -831,7 +921,7 @@ export async function speak(
   if (chunks.length === 0) return;
 
   if (!local) {
-    await playBrowserChunks(chunks, prefs.speed, signal);
+    await playBrowserChunks(chunks, prefs, signal);
     return;
   }
 
