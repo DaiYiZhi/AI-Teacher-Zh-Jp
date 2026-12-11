@@ -1015,8 +1015,118 @@ def speech_phones(symbols):
     return [s.lower() if s in ("I", "U") else s for s in symbols if s not in skip]
 
 
-_ASCII_ONLY_ASR_RE = re.compile(r"^[A-Za-z0-9\s.,!?'\-\"]+$")
+_ASCII_ONLY_ASR_RE = re.compile(r"^[A-Za-z0-9\s.,!?'\-\"。、！？「」『』（）()]+$")
+_LATIN_ASR_RE = re.compile(r"[A-Za-z]")
+_CJK_OR_KANA_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _HANGUL_ASR_RE = re.compile(r"[\uac00-\ud7a3]")
+_IU_VERB_TEXT_RE = re.compile(r"(?:言う|いう)")
+
+_PHONE_VOWELS = {"a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
+_PHONE_CV_TO_HIRA = {
+    ("k", "a"): "か", ("k", "i"): "き", ("k", "u"): "く", ("k", "e"): "け", ("k", "o"): "こ",
+    ("g", "a"): "が", ("g", "i"): "ぎ", ("g", "u"): "ぐ", ("g", "e"): "げ", ("g", "o"): "ご",
+    ("s", "a"): "さ", ("s", "i"): "し", ("s", "u"): "す", ("s", "e"): "せ", ("s", "o"): "そ",
+    ("sh", "a"): "しゃ", ("sh", "i"): "し", ("sh", "u"): "しゅ", ("sh", "e"): "しぇ", ("sh", "o"): "しょ",
+    ("z", "a"): "ざ", ("z", "i"): "じ", ("z", "u"): "ず", ("z", "e"): "ぜ", ("z", "o"): "ぞ",
+    ("j", "a"): "じゃ", ("j", "i"): "じ", ("j", "u"): "じゅ", ("j", "e"): "じぇ", ("j", "o"): "じょ",
+    ("t", "a"): "た", ("t", "i"): "てぃ", ("t", "u"): "とぅ", ("t", "e"): "て", ("t", "o"): "と",
+    ("ch", "a"): "ちゃ", ("ch", "i"): "ち", ("ch", "u"): "ちゅ", ("ch", "e"): "ちぇ", ("ch", "o"): "ちょ",
+    ("ts", "a"): "つぁ", ("ts", "i"): "つぃ", ("ts", "u"): "つ", ("ts", "e"): "つぇ", ("ts", "o"): "つぉ",
+    ("d", "a"): "だ", ("d", "i"): "でぃ", ("d", "u"): "どぅ", ("d", "e"): "で", ("d", "o"): "ど",
+    ("n", "a"): "な", ("n", "i"): "に", ("n", "u"): "ぬ", ("n", "e"): "ね", ("n", "o"): "の",
+    ("h", "a"): "は", ("h", "i"): "ひ", ("h", "u"): "ふ", ("h", "e"): "へ", ("h", "o"): "ほ",
+    ("f", "a"): "ふぁ", ("f", "i"): "ふぃ", ("f", "u"): "ふ", ("f", "e"): "ふぇ", ("f", "o"): "ふぉ",
+    ("b", "a"): "ば", ("b", "i"): "び", ("b", "u"): "ぶ", ("b", "e"): "べ", ("b", "o"): "ぼ",
+    ("p", "a"): "ぱ", ("p", "i"): "ぴ", ("p", "u"): "ぷ", ("p", "e"): "ぺ", ("p", "o"): "ぽ",
+    ("m", "a"): "ま", ("m", "i"): "み", ("m", "u"): "む", ("m", "e"): "め", ("m", "o"): "も",
+    ("y", "a"): "や", ("y", "i"): "い", ("y", "u"): "ゆ", ("y", "e"): "いぇ", ("y", "o"): "よ",
+    ("r", "a"): "ら", ("r", "i"): "り", ("r", "u"): "る", ("r", "e"): "れ", ("r", "o"): "ろ",
+    ("w", "a"): "わ", ("w", "i"): "うぃ", ("w", "u"): "う", ("w", "e"): "うぇ", ("w", "o"): "を",
+    ("v", "a"): "ゔぁ", ("v", "i"): "ゔぃ", ("v", "u"): "ゔ", ("v", "e"): "ゔぇ", ("v", "o"): "ゔぉ",
+    ("ky", "a"): "きゃ", ("ky", "i"): "きぃ", ("ky", "u"): "きゅ", ("ky", "e"): "きぇ", ("ky", "o"): "きょ",
+    ("gy", "a"): "ぎゃ", ("gy", "i"): "ぎぃ", ("gy", "u"): "ぎゅ", ("gy", "e"): "ぎぇ", ("gy", "o"): "ぎょ",
+    ("ny", "a"): "にゃ", ("ny", "i"): "にぃ", ("ny", "u"): "にゅ", ("ny", "e"): "にぇ", ("ny", "o"): "にょ",
+    ("hy", "a"): "ひゃ", ("hy", "i"): "ひぃ", ("hy", "u"): "ひゅ", ("hy", "e"): "ひぇ", ("hy", "o"): "ひょ",
+    ("by", "a"): "びゃ", ("by", "i"): "びぃ", ("by", "u"): "びゅ", ("by", "e"): "びぇ", ("by", "o"): "びょ",
+    ("py", "a"): "ぴゃ", ("py", "i"): "ぴぃ", ("py", "u"): "ぴゅ", ("py", "e"): "ぴぇ", ("py", "o"): "ぴょ",
+    ("my", "a"): "みゃ", ("my", "i"): "みぃ", ("my", "u"): "みゅ", ("my", "e"): "みぇ", ("my", "o"): "みょ",
+    ("ry", "a"): "りゃ", ("ry", "i"): "りぃ", ("ry", "u"): "りゅ", ("ry", "e"): "りぇ", ("ry", "o"): "りょ",
+    ("ty", "a"): "ちゃ", ("ty", "i"): "てぃ", ("ty", "u"): "てゅ", ("ty", "e"): "ちぇ", ("ty", "o"): "ちょ",
+    ("dy", "a"): "ぢゃ", ("dy", "i"): "でぃ", ("dy", "u"): "でゅ", ("dy", "e"): "ぢぇ", ("dy", "o"): "ぢょ",
+    ("fy", "a"): "ふゃ", ("fy", "u"): "ふゅ", ("fy", "o"): "ふょ",
+    ("kw", "a"): "くぁ", ("gw", "a"): "ぐぁ",
+}
+
+
+def phones_to_hiragana(phones):
+    """Convert Japanese wav2vec2/OpenJTalk phoneme sequences into readable Hiragana."""
+    out = []
+    idx = 0
+    total = len(phones)
+    while idx < total:
+        sym = phones[idx]
+        if sym == "cl":
+            out.append("っ")
+            idx += 1
+        elif sym == "N":
+            out.append("ん")
+            idx += 1
+        elif sym in _PHONE_VOWELS:
+            out.append(_PHONE_VOWELS[sym])
+            idx += 1
+        elif idx + 1 < total and (sym, phones[idx + 1]) in _PHONE_CV_TO_HIRA:
+            out.append(_PHONE_CV_TO_HIRA[(sym, phones[idx + 1])])
+            idx += 2
+        else:
+            # Stray consonant without vowel (e.g. clipped tail): drop rather than emitting raw ASCII
+            idx += 1
+    return "".join(out)
+
+
+def _expected_phone_variants(text, base_expected):
+    """Generate accepted standard Tokyo spoken variants alongside OpenJTalk's orthographic G2P.
+
+    In standard spoken Japanese, dictionary-form 言う / いう (and と言う) is routinely pronounced
+    [juː] (ゆう / ゆ) rather than orthographic [i.u]. Accepting both prevents unfair 50% penalties.
+    """
+    variants = [base_expected]
+    if _IU_VERB_TEXT_RE.search(text or ""):
+        for i in range(len(base_expected) - 1):
+            if base_expected[i] == "i" and base_expected[i + 1] == "u":
+                # Avoid rewriting inside 言います (i i m a s u) — only when not preceded by another 'i'
+                if i > 0 and base_expected[i - 1] == "i":
+                    continue
+                prefix = base_expected[:i]
+                suffix = base_expected[i + 2 :]
+                variants.append(prefix + ["y", "u", "u"] + suffix)
+                variants.append(prefix + ["y", "u"] + suffix)
+                break
+    return variants
+
+
+def _compare_best_variant(expected_variants, heard):
+    best_scores, best_comparison = compare_phones(expected_variants[0], heard)
+    for alt in expected_variants[1:]:
+        scores, comparison = compare_phones(alt, heard)
+        if scores["pronScore"] > best_scores["pronScore"] or (
+            scores["pronScore"] == best_scores["pronScore"]
+            and len(comparison["edits"]) < len(best_comparison["edits"])
+        ):
+            best_scores, best_comparison = scores, comparison
+    return best_scores, best_comparison
+
+
+def _is_non_japanese_hallucination(text, allow_ascii=False):
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return True
+    if _HANGUL_ASR_RE.search(cleaned):
+        return True
+    if not allow_ascii and _LATIN_ASR_RE.search(cleaned):
+        return True
+    if not allow_ascii and not _CJK_OR_KANA_RE.search(cleaned):
+        return True
+    return False
 
 
 class ClassroomSpeech:
@@ -1048,37 +1158,7 @@ class ClassroomSpeech:
         clean_text = re.sub(r"<\|[^|]*\|>", "", raw_text).strip()
         return clean_text, detected_lang
 
-    def transcribe(self, audio, language):
-        # Short single words (e.g. あらう / きる) benefit from 150ms silence padding
-        # on both sides so SenseVoice does not clip word onset/offset or misclassify as English.
-        padded = np.pad(audio, (2400, 2400)).astype(np.float32)
-        with _ASR_LOCK:
-            if language in ("zhja", "ja_zh"):
-                text, detected = self._decode_sensevoice(padded, "auto")
-                if "yue" in detected:
-                    zh_text, _ = self._decode_sensevoice(padded, "zh")
-                    return zh_text or text
-                non_zh_ja = (
-                    "en" in detected
-                    or "ko" in detected
-                    or "nospeech" in detected
-                    or not text
-                    or bool(_ASCII_ONLY_ASR_RE.match(text))
-                    or bool(_HANGUL_ASR_RE.search(text))
-                )
-                if non_zh_ja:
-                    ja_text, _ = self._decode_sensevoice(padded, "ja")
-                    if ja_text:
-                        return ja_text
-                    zh_text, _ = self._decode_sensevoice(padded, "zh")
-                    return zh_text or text
-                return text
-            text, _ = self._decode_sensevoice(padded, language)
-            return text
-
-    def assess(self, text, audio):
-        with _JTALK_LOCK:
-            expected = speech_phones(open_jtalk().g2p(text).split())
+    def _extract_ja_phones(self, audio):
         # The model card specifies unnormalised 16 kHz mono audio; short
         # syllables benefit from 150 ms silence on either side.
         samples = np.pad(audio, (2400, 2400))[None, :].astype(np.float32)
@@ -1092,7 +1172,72 @@ class ClassroomSpeech:
                 raise RuntimeError("Unexpected Japanese phoneme model input: " + item.name)
         with _PHONE_LOCK:
             logits = self.phone_model.run(["logits"], feed)[0][0]
-        heard = speech_phones(self.symbols[int(k)] for k, _ in itertools.groupby(logits.argmax(axis=-1)))
-        scores, comparison = compare_phones(expected, heard)
-        return dict(referenceText=text, recognizedText=self.transcribe(audio, "ja"), language="ja-JP",
+        return speech_phones(self.symbols[int(k)] for k, _ in itertools.groupby(logits.argmax(axis=-1)))
+
+    def _ja_kana_fallback(self, audio):
+        if getattr(self, "phone_model", None) is None:
+            return ""
+        try:
+            heard = self._extract_ja_phones(audio)
+            return phones_to_hiragana(heard)
+        except Exception:
+            return ""
+
+    def transcribe(self, audio, language):
+        # Short single words (e.g. あらう / きる / いう) benefit from 150ms silence padding
+        # on both sides so SenseVoice does not clip word onset/offset or misclassify as English.
+        padded = np.pad(audio, (2400, 2400)).astype(np.float32)
+        with _ASR_LOCK:
+            if language == "ja":
+                text, _ = self._decode_sensevoice(padded, "ja")
+                # SenseVoice's multilingual BPE still emits English words like "you" for いう/ゆう
+                # even when language="ja". Fall back to the dedicated Japanese phoneme model.
+                if _is_non_japanese_hallucination(text, allow_ascii=False):
+                    kana = self._ja_kana_fallback(audio)
+                    if kana:
+                        return kana
+                return text
+            if language in ("zhja", "ja_zh"):
+                text, detected = self._decode_sensevoice(padded, "auto")
+                if "yue" in detected:
+                    zh_text, _ = self._decode_sensevoice(padded, "zh")
+                    return zh_text or text
+                non_zh_ja = (
+                    "en" in detected
+                    or "ko" in detected
+                    or "nospeech" in detected
+                    or not text
+                    or not _CJK_OR_KANA_RE.search(text)
+                    or bool(_ASCII_ONLY_ASR_RE.match(text))
+                    or bool(_HANGUL_ASR_RE.search(text))
+                )
+                if non_zh_ja:
+                    ja_text, _ = self._decode_sensevoice(padded, "ja")
+                    if ja_text and not _is_non_japanese_hallucination(ja_text, allow_ascii=False):
+                        return ja_text
+                    kana = self._ja_kana_fallback(audio)
+                    if kana:
+                        return kana
+                    zh_text, _ = self._decode_sensevoice(padded, "zh")
+                    if zh_text and _CJK_OR_KANA_RE.search(zh_text):
+                        return zh_text
+                    return ja_text or text
+                return text
+            text, _ = self._decode_sensevoice(padded, language)
+            return text
+
+    def assess(self, text, audio):
+        with _JTALK_LOCK:
+            base_expected = speech_phones(open_jtalk().g2p(text).split())
+        heard = self._extract_ja_phones(audio)
+        variants = _expected_phone_variants(text, base_expected)
+        scores, comparison = _compare_best_variant(variants, heard)
+
+        padded = np.pad(audio, (2400, 2400)).astype(np.float32)
+        with _ASR_LOCK:
+            recognized, _ = self._decode_sensevoice(padded, "ja")
+        allow_ascii = bool(_LATIN_ASR_RE.search(text or ""))
+        if _is_non_japanese_hallucination(recognized, allow_ascii=allow_ascii):
+            recognized = phones_to_hiragana(heard) or recognized
+        return dict(referenceText=text, recognizedText=recognized, language="ja-JP",
                     scores=scores, words=[], phoneComparison=comparison)

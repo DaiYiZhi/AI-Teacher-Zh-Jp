@@ -327,6 +327,36 @@ class SpeechTests(unittest.TestCase):
                 conn.close()
                 thread.join(5)
 
+    def test_assess_and_ja_asr_block_english_you_and_accept_spoken_iu_variant(self):
+        # 1. phones_to_hiragana renders full Japanese mora sequences cleanly
+        self.assertEqual(engine.phones_to_hiragana(["i", "u"]), "いう")
+        self.assertEqual(engine.phones_to_hiragana(["y", "u", "u"]), "ゆう")
+        self.assertEqual(engine.phones_to_hiragana(["k", "i", "cl", "t", "e"]), "きって")
+        self.assertEqual(engine.phones_to_hiragana(["t", "o", "o", "ky", "o", "o"]), "とおきょお")
+        self.assertEqual(engine.phones_to_hiragana(["a", "r", "a", "u"]), "あらう")
+
+        # 2. assess() accepts standard Tokyo spoken pronunciation [ju:] for 言う / と言う
+        #    and replaces SenseVoice English hallucinations ("you" / "You。") with Japanese Hiragana!
+        cs = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        cs.phone_model = object()
+        cs._extract_ja_phones = lambda _audio: ["y", "u", "u"]
+        cs._decode_sensevoice = lambda _padded, _lang: ("You。", "<|en|>")
+        short_audio = np.zeros(8000, dtype=np.float32)
+
+        res = cs.assess("言う", short_audio)
+        self.assertEqual(res["scores"]["pronScore"], 100)
+        self.assertEqual(res["recognizedText"], "ゆう")
+
+        # 3. transcribe(audio, "ja") & transcribe(audio, "zhja") never leak "you" / "You。"
+        self.assertEqual(cs.transcribe(short_audio, "ja"), "ゆう")
+        self.assertEqual(cs.transcribe(short_audio, "zhja"), "ゆう")
+
+        # 4. Orthographic ['i', 'u'] for 言う also scores 100%
+        cs._extract_ja_phones = lambda _audio: ["i", "u"]
+        res2 = cs.assess("言う", short_audio)
+        self.assertEqual(res2["scores"]["pronScore"], 100)
+        self.assertEqual(res2["recognizedText"], "いう")
+
 
 if __name__ == "__main__":
     unittest.main()
