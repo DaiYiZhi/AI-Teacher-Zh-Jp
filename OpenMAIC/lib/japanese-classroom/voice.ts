@@ -827,13 +827,17 @@ async function synthesizeOpenMAICChunk(
       : providerConfig?.providerOptions;
 
   const calmTone = prefs.calmTone !== false;
-  const providerOptions = calmTone
-    ? {
-        ...(providerId === 'minimax-tts' ? { emotion: 'calm' } : {}),
-        ...(providerId === 'elevenlabs-tts' ? { stability: 0.72 } : {}),
-        ...(baseProviderOptions || {}),
-      }
-    : baseProviderOptions;
+  const qwenLangOpt =
+    providerId === 'qwen-tts'
+      ? { languageType: lang === 'ja' ? 'Japanese' : 'Chinese' }
+      : {};
+  const providerOptions = {
+    ...(calmTone && providerId === 'minimax-tts' ? { emotion: 'calm' } : {}),
+    ...(calmTone && providerId === 'elevenlabs-tts' ? { stability: 0.72 } : {}),
+    ...qwenLangOpt,
+    ...(baseProviderOptions || {}),
+  };
+  const hasProviderOptions = Object.keys(providerOptions).length > 0;
 
   const spokenText =
     lang === 'ja' && prefs.jaKanjiToKana !== false
@@ -851,7 +855,7 @@ async function synthesizeOpenMAICChunk(
   if (providerConfig?.apiKey?.trim()) body.ttsApiKey = providerConfig.apiKey;
   const customBaseUrl = providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl || '';
   if (customBaseUrl.trim()) body.ttsBaseUrl = customBaseUrl;
-  if (providerOptions) body.ttsProviderOptions = providerOptions;
+  if (hasProviderOptions) body.ttsProviderOptions = providerOptions;
 
   const res = await fetch('/api/generate/tts', {
     method: 'POST',
@@ -1186,6 +1190,234 @@ function localVoiceBackendGroup(voiceId: string): string {
 }
 
 /**
+ * Fast-start streaming playback for Qwen3-TTS-Flash-Realtime:
+ * Streams chunk 0 as live 24kHz Int16LE PCM (~380ms TTFA!) while synthesizing chunks 1..N
+ * concurrently in parallel and stitching them gaplessly on the same Web Audio timeline.
+ */
+async function speakQwenRealtimeHybrid(
+  chunks: SpeechLine[],
+  prefs: ClassroomVoicePrefs,
+  modelId: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const ctx = getAudioContext();
+  if (!ctx || chunks.length === 0) return false;
+  if (ctx.state === 'suspended') {
+    void ctx.resume().catch(() => {});
+  }
+
+  const state = useSettingsStore.getState();
+  const providerConfig = state.ttsProvidersConfig['qwen-tts'];
+  const providerDefault = DEFAULT_TTS_VOICES['qwen-tts'] || 'Cherry';
+  const rawDefaultVoice = state.ttsVoice || providerDefault;
+  const defaultVoice = isLocalOnlyVoiceId(rawDefaultVoice) ? providerDefault : rawDefaultVoice;
+  const firstChunk = chunks[0];
+  const customExt = firstChunk.lang === 'zh' ? prefs.externalZhVoice.trim() : prefs.externalJaVoice.trim();
+  const safeExt = customExt && !isLocalOnlyVoiceId(customExt) ? customExt : '';
+  const firstVoice = prefs.sharedExternalVoice ? defaultVoice : safeExt || defaultVoice;
+  const firstText =
+    firstChunk.lang === 'ja' && prefs.jaKanjiToKana !== false
+      ? await convertJaKanjiToKana(firstChunk.text, signal)
+      : firstChunk.text;
+
+  // Kick off chunks 1..4 in parallel IMMEDIATELY at t=0 while chunk 0 streams live!
+  const parallelOn = prefs.parallelSynthesis !== false;
+  const maxAhead = parallelOn ? 4 : 1;
+  type DecodedItem = { blob: Blob; buffer: AudioBuffer | null };
+  const inflight = new Map<number, Promise<DecodedItem>>();
+  const ensureQueued = (index: number) => {
+    if (index < 1 || index >= chunks.length || inflight.has(index) || signal.aborted) return;
+    const p = synthesizeOpenMAICChunk(chunks[index].text, chunks[index].lang, prefs, signal).then(
+      async (blob): Promise<DecodedItem> => {
+        if (signal.aborted) return { blob, buffer: null };
+        try {
+          return { blob, buffer: await decodeBlobBuffer(ctx, blob) };
+        } catch {
+          return { blob, buffer: null };
+        }
+      },
+    );
+    p.catch(() => {});
+    inflight.set(index, p);
+  };
+  if (parallelOn) {
+    for (let k = 1; k < Math.min(chunks.length, 1 + maxAhead); k++) ensureQueued(k);
+  }
+
+  const res = await fetch('/api/japanese-classroom/qwen-realtime-tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text: firstText,
+      voice: firstVoice,
+      modelId,
+      speed: speedForLang(prefs, firstChunk.lang) || state.ttsSpeed || 1.0,
+      languageType: firstChunk.lang === 'ja' ? 'Japanese' : 'Chinese',
+      ...(providerConfig?.apiKey && !providerConfig?.isServerConfigured
+        ? { apiKey: providerConfig.apiKey }
+        : {}),
+      ...(providerConfig?.baseUrl && !providerConfig?.isServerConfigured
+        ? { baseUrl: providerConfig.baseUrl }
+        : {}),
+    }),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    return false;
+  }
+
+  const sampleRate = Number(res.headers.get('X-Sample-Rate') || '24000') || 24000;
+  const activeSources = new Set<AudioBufferSourceNode>();
+  const stopAll = () => {
+    for (const s of activeSources) {
+      try {
+        s.stop();
+      } catch {
+        // Ignore
+      }
+      try {
+        s.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+    activeSources.clear();
+  };
+  signal.addEventListener('abort', stopAll, { once: true });
+
+  let scheduledEnd = 0;
+  let lastEndedPromise: Promise<void> = Promise.resolve();
+  let playedAnyPcm = false;
+
+  const scheduleBuffer = (buffer: AudioBuffer, gapSec: number) => {
+    const startAt = Math.max(ctx.currentTime + 0.008, scheduledEnd + gapSec);
+    scheduledEnd = startAt + buffer.duration;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(ctx.destination);
+    activeSources.add(src);
+    lastEndedPromise = new Promise<void>((resolve) => {
+      src.onended = () => {
+        activeSources.delete(src);
+        try {
+          src.disconnect();
+        } catch {
+          // Ignore
+        }
+        resolve();
+      };
+    });
+    src.start(startAt);
+  };
+
+  try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    const reader = res.body.getReader();
+    let carryByte: number | null = null;
+    // Buffer ~120ms of PCM (5760 bytes @ 24kHz s16le) per Web Audio node for clean gapless slices
+    const MIN_SLICE_BYTES = Math.floor(sampleRate * 0.12) * 2;
+    let pending: Uint8Array[] = [];
+    let pendingBytes = 0;
+
+    const flushPending = () => {
+      if (pendingBytes < 2) return;
+      const merged = new Uint8Array(pendingBytes);
+      let off = 0;
+      for (const b of pending) {
+        merged.set(b, off);
+        off += b.byteLength;
+      }
+      pending = [];
+      pendingBytes = 0;
+
+      const sampleCount = Math.floor(merged.byteLength / 2);
+      if (sampleCount <= 0) return;
+      const audioBuf = ctx.createBuffer(1, sampleCount, sampleRate);
+      const ch = audioBuf.getChannelData(0);
+      const dv = new DataView(merged.buffer, merged.byteOffset, sampleCount * 2);
+      for (let i = 0; i < sampleCount; i++) {
+        ch[i] = dv.getInt16(i * 2, true) / 32768;
+      }
+      scheduleBuffer(audioBuf, playedAnyPcm ? 0 : 0.01);
+      playedAnyPcm = true;
+    };
+
+    while (true) {
+      signal.throwIfAborted();
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      let piece = value;
+      if (carryByte !== null) {
+        const joined = new Uint8Array(1 + piece.byteLength);
+        joined[0] = carryByte;
+        joined.set(piece, 1);
+        piece = joined;
+        carryByte = null;
+      }
+      if (piece.byteLength % 2 === 1) {
+        carryByte = piece[piece.byteLength - 1];
+        piece = piece.subarray(0, piece.byteLength - 1);
+      }
+      if (piece.byteLength > 0) {
+        pending.push(piece);
+        pendingBytes += piece.byteLength;
+        if (pendingBytes >= MIN_SLICE_BYTES) {
+          flushPending();
+        }
+      }
+    }
+    flushPending();
+
+    if (!playedAnyPcm) {
+      return false;
+    }
+
+    // Stitch remaining parallel-synthesized chunks seamlessly onto the same timeline!
+    for (let i = 1; i < chunks.length; i++) {
+      signal.throwIfAborted();
+      ensureQueued(i);
+      const item = await inflight.get(i)!;
+      inflight.delete(i);
+      signal.throwIfAborted();
+      for (let offset = 1; offset <= maxAhead; offset++) ensureQueued(i + offset);
+
+      if (item.buffer) {
+        const gap = chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025;
+        scheduleBuffer(item.buffer, gap);
+      } else {
+        await lastEndedPromise;
+        scheduledEnd = 0;
+        await playBlob(item.blob, signal);
+      }
+    }
+
+    if (activeSources.size > 0) {
+      await new Promise<void>((resolve, reject) => {
+        if (signal.aborted) {
+          reject(new DOMException('Stopped', 'AbortError'));
+          return;
+        }
+        const onStop = () => reject(new DOMException('Stopped', 'AbortError'));
+        signal.addEventListener('abort', onStop, { once: true });
+        lastEndedPromise.then(() => {
+          signal.removeEventListener('abort', onStop);
+          resolve();
+        });
+      });
+    }
+    return true;
+  } finally {
+    signal.removeEventListener('abort', stopAll);
+    stopAll();
+  }
+}
+
+/**
  * Speak bilingual lines with low-TTFA sentence/clause chunking, parallel TTS generation,
  * silence trimming, and sample-accurate gapless Web Audio playback.
  * Supports both:
@@ -1217,6 +1449,17 @@ export async function speak(
     if (providerId === 'browser-native-tts') {
       await playBrowserChunks(externalChunks, prefs, signal);
       return;
+    }
+    // Fast-start live PCM streaming for Qwen3-TTS-Flash-Realtime (~380ms first audio!)
+    const activeQwenModel = useSettingsStore.getState().ttsProvidersConfig['qwen-tts']?.modelId || '';
+    if (providerId === 'qwen-tts' && /realtime/i.test(activeQwenModel)) {
+      try {
+        const streamed = await speakQwenRealtimeHybrid(externalChunks, prefs, activeQwenModel, signal);
+        if (streamed) return;
+      } catch (err) {
+        if (signal.aborted) throw err;
+        // Fall through cleanly to standard parallel queue on transient stream error
+      }
     }
     await runParallelSpeechQueue(
       externalChunks,

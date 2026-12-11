@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getManuallySelectableTTSModels,
+  QWEN_TTS_REALTIME_MODEL,
   QWEN_TTS_VOICE_CLONE_MODEL,
   TTS_PROVIDERS,
 } from '@/lib/audio/constants';
@@ -17,7 +18,11 @@ import { clearQwenVoiceRegistrationMemoForTests } from '@/lib/audio/qwen-voice-c
 import { getVoiceRegistrationAdapter } from '@/lib/audio/voice-registration';
 import { getEnabledProvidersWithVoices } from '@/lib/audio/voice-resolver';
 import { validateReferenceAudio } from '@/lib/audio/wav-validate';
-import { generateTTS } from '@/lib/audio/tts-providers';
+import {
+  generateTTS,
+  pcm16MonoToWav,
+  resolveQwenRealtimeWsUrl,
+} from '@/lib/audio/tts-providers';
 
 // The Qwen voice-clone helpers issue their API calls through undici's fetch
 // (with a pinned dispatcher); the audio download keeps using the global fetch.
@@ -691,5 +696,23 @@ describe('Qwen voice cloning', () => {
     expect(getManuallySelectableTTSModels('openai-tts')).toEqual(
       TTS_PROVIDERS['openai-tts'].models,
     );
+    expect(manualModels.map((model) => model.id)).toContain(QWEN_TTS_REALTIME_MODEL);
+  });
+
+  it('builds valid DashScope Realtime WSS URLs and valid 24kHz PCM WAV headers', () => {
+    expect(
+      resolveQwenRealtimeWsUrl('https://dashscope.aliyuncs.com/api/v1', QWEN_TTS_REALTIME_MODEL),
+    ).toBe('wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime');
+    expect(
+      resolveQwenRealtimeWsUrl('https://dashscope-intl.aliyuncs.com/api/v1', QWEN_TTS_REALTIME_MODEL),
+    ).toBe('wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model=qwen3-tts-flash-realtime');
+
+    const pcm = new Uint8Array([0, 0, 1, 0, 2, 0, 3, 0]);
+    const wav = pcm16MonoToWav(pcm, 24000);
+    expect(wav.byteLength).toBe(44 + 8);
+    expect(Buffer.from(wav.subarray(0, 4)).toString('ascii')).toBe('RIFF');
+    expect(Buffer.from(wav.subarray(8, 12)).toString('ascii')).toBe('WAVE');
+    expect(new DataView(wav.buffer).getUint32(24, true)).toBe(24000);
+    expect(new DataView(wav.buffer).getUint32(40, true)).toBe(8);
   });
 });

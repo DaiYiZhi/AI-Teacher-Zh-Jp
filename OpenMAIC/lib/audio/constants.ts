@@ -82,6 +82,7 @@ export const MINIMAX_TTS_MODELS = [
 export const DEFAULT_QWEN_TTS_VOICE_CLONE_MODEL = 'qwen3-tts-vc-2026-01-22';
 /** Client-visible VC model. Server-only overrides are resolved in provider-config. */
 export const QWEN_TTS_VOICE_CLONE_MODEL = DEFAULT_QWEN_TTS_VOICE_CLONE_MODEL;
+export const QWEN_TTS_REALTIME_MODEL = 'qwen3-tts-flash-realtime';
 
 export function isQwenVoiceCloneModel(modelId?: string, configuredModelId?: string): boolean {
   return (
@@ -388,9 +389,8 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     // only the preset list is excluded from the agent catalog.
     excludeFromAgentVoiceCatalog: true,
     models: [
-      { id: 'qwen3-tts-flash', name: 'Qwen3 TTS Flash' },
-      { id: 'qwen3-tts-instruct-flash', name: 'Qwen3 TTS Instruct Flash' },
-      { id: 'qwen-tts', name: 'Qwen TTS' },
+      { id: QWEN_TTS_REALTIME_MODEL, name: 'Qwen3 TTS Flash Realtime（实时流式 ~380ms）' },
+      { id: 'qwen3-tts-flash', name: 'Qwen3 TTS Flash（HTTP）' },
       { id: QWEN_TTS_VOICE_CLONE_MODEL, name: 'Qwen3 TTS Voice Clone' },
     ],
     defaultModelId: 'qwen3-tts-flash',

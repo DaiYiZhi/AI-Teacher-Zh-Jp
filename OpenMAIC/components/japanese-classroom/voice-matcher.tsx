@@ -21,6 +21,7 @@ import {
   DOUBAO_ICL_2_MODEL,
   DOUBAO_TTS_2_MODEL,
   DOUBAO_TTS_3_MODEL,
+  QWEN_TTS_REALTIME_MODEL,
   TTS_PROVIDERS,
   resolveDoubaoResourceId,
 } from '@/lib/audio/constants';
@@ -58,8 +59,8 @@ const CLOUD_RECOMMENDATIONS = [
   },
   {
     id: 'qwen-tts' as const,
-    title: '阿里云百炼 Qwen-TTS',
-    desc: '通义旗舰云端免显存，支持官方音色与云端克隆',
+    title: '阿里云百炼 Qwen3-TTS（支持实时流式）',
+    desc: 'Realtime 模式首音仅 ~380ms，支持 Serena / 小野杏 / 复刻',
   },
 ];
 
@@ -637,6 +638,42 @@ export function VoiceMatcher({
                   <Settings size={15} /> 去「TTS 设置」填 Key / 选音色
                 </button>
               </div>
+
+              {openmaicProviderId === 'qwen-tts' && (
+                <div className="jp-voice-pair-grid">
+                  <label className="jp-voice-field">
+                    <span>Qwen 合成模式</span>
+                    <select
+                      value={openmaicConfigs['qwen-tts']?.modelId || 'qwen3-tts-flash'}
+                      onChange={(e) => {
+                        setTTSProviderConfig('qwen-tts', { modelId: e.target.value });
+                      }}
+                    >
+                      <option value={QWEN_TTS_REALTIME_MODEL}>
+                        实时流式 WebSocket（qwen3-tts-flash-realtime · ~380ms 推荐）
+                      </option>
+                      <option value="qwen3-tts-flash">标准 HTTP（qwen3-tts-flash）</option>
+                    </select>
+                  </label>
+                  <label className="jp-voice-field">
+                    <span>Qwen 官方音色（推荐 Serena / Ono Anna / Cherry）</span>
+                    <select
+                      value={
+                        TTS_PROVIDERS['qwen-tts'].voices.some((v) => v.id === openmaicVoice)
+                          ? openmaicVoice
+                          : 'Cherry'
+                      }
+                      onChange={(e) => setTTSVoice(e.target.value)}
+                    >
+                      {TTS_PROVIDERS['qwen-tts'].voices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.language})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
 
               {openmaicProviderId === 'doubao-tts' && (
                 <div className="jp-voice-pair-grid">

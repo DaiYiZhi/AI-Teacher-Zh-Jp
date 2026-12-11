@@ -759,9 +759,51 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     name: 'Qwen',
     type: 'openai',
     defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    alternateBaseUrls: [
+      {
+        label: 'settings.baseUrlRegion.china',
+        url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      },
+      {
+        label: 'settings.baseUrlRegion.international',
+        url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
+      },
+    ],
     requiresApiKey: true,
     icon: '/logos/qwen.svg',
     models: [
+      {
+        id: 'qwen3.7-flash',
+        name: 'Qwen3.7 Flash（极速推荐）',
+        contextWindow: 1000000,
+        outputWindow: 64000,
+        capabilities: {
+          streaming: true,
+          tools: true,
+          vision: true,
+          thinking: {
+            toggleable: true,
+            budgetAdjustable: true,
+            defaultEnabled: true,
+          },
+        },
+      },
+      {
+        id: 'qwen3.8-flash',
+        name: 'Qwen3.8 Flash',
+        contextWindow: 1000000,
+        outputWindow: 64000,
+        capabilities: {
+          streaming: true,
+          tools: true,
+          vision: true,
+          thinking: {
+            toggleable: true,
+            budgetAdjustable: true,
+            defaultEnabled: true,
+          },
+        },
+      },
       {
         id: 'qwen3.7-plus',
         name: 'Qwen3.7 Plus',
@@ -779,9 +821,57 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         },
       },
       {
+        id: 'qwen3.8-max',
+        name: 'Qwen3.8 Max',
+        contextWindow: 1000000,
+        outputWindow: 64000,
+        capabilities: {
+          streaming: true,
+          tools: true,
+          vision: false,
+          thinking: {
+            toggleable: true,
+            budgetAdjustable: true,
+            defaultEnabled: true,
+          },
+        },
+      },
+      {
         id: 'qwen3.7-max',
         name: 'Qwen3.7 Max',
         contextWindow: 1000000,
+        outputWindow: 64000,
+        capabilities: {
+          streaming: true,
+          tools: true,
+          vision: false,
+          thinking: {
+            toggleable: true,
+            budgetAdjustable: true,
+            defaultEnabled: true,
+          },
+        },
+      },
+      {
+        id: 'qwen4-35b-a3b',
+        name: 'Qwen4 35B A3B',
+        contextWindow: 262144,
+        outputWindow: 64000,
+        capabilities: {
+          streaming: true,
+          tools: true,
+          vision: true,
+          thinking: {
+            toggleable: true,
+            budgetAdjustable: true,
+            defaultEnabled: true,
+          },
+        },
+      },
+      {
+        id: 'qwen4-max',
+        name: 'Qwen4 Max',
+        contextWindow: 262144,
         outputWindow: 64000,
         capabilities: {
           streaming: true,
@@ -905,10 +995,17 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
         capabilities: { streaming: true, tools: true, vision: true },
       },
       {
-        id: 'qwen3-max',
-        name: 'Qwen3 Max',
-        contextWindow: 262144,
-        outputWindow: 65536,
+        id: 'qwen-plus',
+        name: 'Qwen Plus',
+        contextWindow: 1000000,
+        outputWindow: 32768,
+        capabilities: { streaming: true, tools: true, vision: false },
+      },
+      {
+        id: 'qwen-flash',
+        name: 'Qwen Flash',
+        contextWindow: 1000000,
+        outputWindow: 32768,
         capabilities: { streaming: true, tools: true, vision: false },
       },
       {
@@ -1702,7 +1799,7 @@ export interface ModelWithInfo {
 }
 
 const LIKELY_REASONING_MODEL_RE =
-  /(gemini-2\.5|gemini-3|gpt-5|(^|\/)o[134]($|[-.])|claude-(3\.7|sonnet-4|opus-4|haiku-4|5)|deepseek-(r1|reasoner|v3\.2|v4)|qwen3|qwq|glm-(4\.[5-9]|5)|kimi-k[23]|doubao-seed|grok-[34]|minimax-m[23]|thinking|reason)/i;
+  /(gemini-2\.5|gemini-3|gpt-5|(^|\/)o[134]($|[-.])|claude-(3\.7|sonnet-4|opus-4|haiku-4|5)|deepseek-(r1|reasoner|v3\.2|v4)|qwen[34]|qwq|glm-(4\.[5-9]|5)|kimi-k[23]|doubao-seed|grok-[34]|minimax-m[23]|thinking|reason)/i;
 
 function getFallbackCompatThinkingBodyParams(
   providerId: ProviderId,
@@ -1724,7 +1821,7 @@ function getFallbackCompatThinkingBodyParams(
     return { reasoning };
   }
 
-  if (providerId === 'qwen' && /(qwen3|qwq|qvq)/.test(lower)) {
+  if (providerId === 'qwen' && /(qwen[34]|qwq|qvq|qwen-flash)/.test(lower)) {
     if (mode === 'disabled') return { enable_thinking: false };
     const body: Record<string, unknown> = { enable_thinking: true };
     if (typeof config.budgetTokens === 'number' && config.budgetTokens > 0) {

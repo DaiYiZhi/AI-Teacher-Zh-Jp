@@ -34,6 +34,7 @@ import {
   DOUBAO_TTS_2_MODEL,
   DOUBAO_ICL_2_MODEL,
   isQwenCloneVoice,
+  QWEN_TTS_REALTIME_MODEL,
   QWEN_TTS_VOICE_CLONE_MODEL,
   resolveDoubaoResourceId,
   resolveTTSModelForVoice,
@@ -234,7 +235,9 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
       case 'azure-tts':
         return '/cognitiveservices/v1';
       case 'qwen-tts':
-        return '/services/aigc/multimodal-generation/generation';
+        return /realtime/i.test(ttsProvidersConfig['qwen-tts']?.modelId || '')
+          ? '/api-ws/v1/realtime?model=qwen3-tts-flash-realtime'
+          : '/services/aigc/multimodal-generation/generation';
       case 'voxcpm-tts':
         return getVoxCPMBackendEndpoint(voxcpmBackend);
       case 'elevenlabs-tts':
@@ -621,6 +624,69 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
               className="font-mono text-xs"
             />
           </div>
+        </div>
+      )}
+
+      {selectedProviderId === 'qwen-tts' && (
+        <div className="space-y-3 rounded-lg border border-border/60 bg-background p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-sm">合成模式 / 模型</Label>
+              <Select
+                value={
+                  ttsProvidersConfig['qwen-tts']?.modelId ||
+                  TTS_PROVIDERS['qwen-tts'].defaultModelId ||
+                  'qwen3-tts-flash'
+                }
+                onValueChange={(nextModel) => {
+                  setTTSProviderConfig('qwen-tts', { modelId: nextModel });
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={QWEN_TTS_REALTIME_MODEL}>
+                    Qwen3 TTS Flash Realtime（实时流式 ~380ms · 推荐）
+                  </SelectItem>
+                  <SelectItem value="qwen3-tts-flash">
+                    Qwen3 TTS Flash（标准 HTTP）
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-sm">官方预置音色</Label>
+              <Select
+                value={
+                  TTS_PROVIDERS['qwen-tts'].voices.some((v) => v.id === effectiveVoice)
+                    ? effectiveVoice
+                    : '__clone__'
+                }
+                onValueChange={(val) => {
+                  if (val === '__clone__') return;
+                  setTTSVoice(val);
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue placeholder="选择 Qwen 音色" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TTS_PROVIDERS['qwen-tts'].voices.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.name} ({v.language})
+                    </SelectItem>
+                  ))}
+                  {!TTS_PROVIDERS['qwen-tts'].voices.some((v) => v.id === effectiveVoice) && (
+                    <SelectItem value="__clone__">云端复刻音色：{effectiveVoice}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            支持百炼新版 <code>sk-ws-...</code> 与经典 <code>sk-...</code> 密钥（北京地域默认即可）。推荐选「实时流式」搭配 <code>Serena</code> / <code>Ono Anna</code> / <code>Cherry</code>，首音延迟仅 ~380ms。
+          </p>
         </div>
       )}
 

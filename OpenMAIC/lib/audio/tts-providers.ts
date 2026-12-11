@@ -98,6 +98,7 @@ import {
   DOUBAO_TTS_2_MODEL,
   DOUBAO_TTS_3_MODEL,
   isQwenCloneVoice,
+  QWEN_TTS_REALTIME_MODEL,
   resolveDoubaoResourceId,
   resolveTTSModelForVoice,
   TTS_PROVIDERS,
@@ -864,14 +865,214 @@ async function generateGLMTTS(
 }
 
 /**
- * Qwen TTS implementation (DashScope API - Qwen3 TTS Flash)
+ * Build the DashScope Realtime WebSocket URL from a DashScope HTTP/WS base URL.
+ * e.g. https://dashscope.aliyuncs.com/api/v1 -> wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=...
+ */
+export function resolveQwenRealtimeWsUrl(baseUrl: string, modelId: string): string {
+  const trimmed = (baseUrl || TTS_PROVIDERS['qwen-tts'].defaultBaseUrl || 'https://dashscope.aliyuncs.com/api/v1').trim();
+  const parsed = new URL(trimmed);
+  parsed.protocol = parsed.protocol === 'http:' || parsed.protocol === 'ws:' ? 'ws:' : 'wss:';
+  parsed.pathname = '/api-ws/v1/realtime';
+  parsed.search = '';
+  parsed.searchParams.set('model', modelId || QWEN_TTS_REALTIME_MODEL);
+  return parsed.toString();
+}
+
+/**
+ * Wrap raw 16-bit signed mono PCM bytes into a standard 44-byte RIFF/WAVE file.
+ */
+export function pcm16MonoToWav(pcm: Uint8Array, sampleRate = 24000): Uint8Array {
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const wav = new Uint8Array(44 + pcm.byteLength);
+  const view = new DataView(wav.buffer);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) wav[offset + i] = s.charCodeAt(i);
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcm.byteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcm.byteLength, true);
+  wav.set(pcm, 44);
+  return wav;
+}
+
+/**
+ * Qwen3 TTS Realtime WebSocket synthesis (`qwen3-tts-flash-realtime`).
+ * Streams 24kHz PCM frames directly over WSS (no OSS upload/download round-trip).
+ */
+async function generateQwenRealtimeTTS(
+  config: TTSModelConfig,
+  text: string,
+  modelId: string,
+  baseUrl: string,
+  signal: AbortSignal,
+): Promise<TTSGenerationResult> {
+  const { WebSocket: UndiciWebSocket } = await import('undici');
+  const wsUrl = resolveQwenRealtimeWsUrl(baseUrl, modelId);
+  const sampleRate = 24000;
+  const speechRate = Math.max(0.5, Math.min(2.0, Number(config.speed || 1.0)));
+  const languageType =
+    typeof config.providerOptions?.languageType === 'string' &&
+    config.providerOptions.languageType.trim()
+      ? config.providerOptions.languageType.trim()
+      : 'Auto';
+
+  const pcmChunks: Uint8Array[] = [];
+
+  await new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'));
+      return;
+    }
+
+    const ws = new UndiciWebSocket(wsUrl, {
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+    });
+
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      try {
+        ws.close();
+      } catch {
+        // Ignore close errors
+      }
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const onAbort = () =>
+      finish(signal.reason instanceof Error ? signal.reason : new Error('Qwen Realtime TTS aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const timer = setTimeout(() => {
+      finish(new QwenTTSError('Qwen Realtime TTS timed out.', 504));
+    }, 20_000);
+
+    ws.addEventListener('open', () => {
+      try {
+        ws.send(
+          JSON.stringify({
+            event_id: `evt_cfg_${Date.now()}`,
+            type: 'session.update',
+            session: {
+              mode: 'server_commit',
+              voice: config.voice || 'Cherry',
+              language_type: languageType,
+              response_format: 'pcm',
+              sample_rate: sampleRate,
+              speech_rate: speechRate,
+            },
+          }),
+        );
+        ws.send(
+          JSON.stringify({
+            event_id: `evt_txt_${Date.now()}`,
+            type: 'input_text_buffer.append',
+            text,
+          }),
+        );
+        ws.send(
+          JSON.stringify({
+            event_id: `evt_fin_${Date.now()}`,
+            type: 'session.finish',
+          }),
+        );
+      } catch (err) {
+        finish(err instanceof Error ? err : new QwenTTSError(String(err), 502));
+      }
+    });
+
+    ws.addEventListener('message', (event) => {
+      try {
+        const msg = JSON.parse(String(event.data)) as {
+          type?: string;
+          delta?: string;
+          error?: { message?: string; code?: string };
+        };
+        if (msg.type === 'response.audio.delta' && msg.delta) {
+          pcmChunks.push(new Uint8Array(Buffer.from(msg.delta, 'base64')));
+        } else if (msg.type === 'session.finished') {
+          finish();
+        } else if (msg.type === 'error') {
+          const errMsg = msg.error?.message || msg.error?.code || 'unknown realtime error';
+          finish(new QwenTTSError(`Qwen Realtime TTS failed: ${errMsg}`, 502));
+        }
+      } catch {
+        // Ignore malformed non-JSON frames
+      }
+    });
+
+    ws.addEventListener('error', (event) => {
+      const msg =
+        event && typeof event === 'object' && 'message' in event
+          ? String((event as { message?: unknown }).message || 'WebSocket connection failed')
+          : 'WebSocket connection failed';
+      finish(new QwenTTSError(`Qwen Realtime TTS connection error: ${msg}`, 502));
+    });
+
+    ws.addEventListener('close', (event) => {
+      if (!settled) {
+        if (pcmChunks.length > 0) {
+          finish();
+        } else {
+          const code =
+            event && typeof event === 'object' && 'code' in event
+              ? String((event as { code?: unknown }).code)
+              : '';
+          finish(
+            new QwenTTSError(
+              `Qwen Realtime TTS closed unexpectedly${code ? ` (code ${code})` : ''}.`,
+              502,
+            ),
+          );
+        }
+      }
+    });
+  });
+
+  if (pcmChunks.length === 0) {
+    throw new QwenTTSError('Qwen Realtime TTS returned no audio data.', 502);
+  }
+
+  const totalLen = pcmChunks.reduce((sum, c) => sum + c.byteLength, 0);
+  const combinedPcm = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const chunk of pcmChunks) {
+    combinedPcm.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return {
+    audio: pcm16MonoToWav(combinedPcm, sampleRate),
+    format: 'wav',
+  };
+}
+
+/**
+ * Qwen TTS implementation (DashScope API - Qwen3 TTS Flash & Realtime)
  */
 async function generateQwenTTS(
   config: TTSModelConfig,
   text: string,
   signal: AbortSignal,
 ): Promise<TTSGenerationResult> {
-  const baseUrl = config.baseUrl || TTS_PROVIDERS['qwen-tts'].defaultBaseUrl;
+  const baseUrl = config.baseUrl || TTS_PROVIDERS['qwen-tts'].defaultBaseUrl || 'https://dashscope.aliyuncs.com/api/v1';
   const cloneVoice = isQwenCloneVoice(config.voice);
 
   if (cloneVoice) {
@@ -895,11 +1096,20 @@ async function generateQwenTTS(
     }
   }
 
+  const modelId = resolveTTSModelForVoice('qwen-tts', config.voice, config.modelId);
+  if (modelId && /realtime/i.test(modelId)) {
+    return await generateQwenRealtimeTTS(config, text, modelId, baseUrl, signal);
+  }
+
   // Calculate speed: Qwen3 uses rate parameter from -500 to 500
   // speed 1.0 = rate 0, speed 2.0 = rate 500, speed 0.5 = rate -250
-  const rate = Math.round(((config.speed || 1.0) - 1.0) * 500);
+  const rate = Math.max(-500, Math.min(500, Math.round(((config.speed || 1.0) - 1.0) * 500)));
+  const languageType =
+    typeof config.providerOptions?.languageType === 'string' &&
+    config.providerOptions.languageType.trim()
+      ? config.providerOptions.languageType.trim()
+      : 'Chinese';
 
-  const modelId = resolveTTSModelForVoice('qwen-tts', config.voice, config.modelId);
   const response = await ttsFetch(
     config.publicOnly,
     `${baseUrl}/services/aigc/multimodal-generation/generation`,
@@ -914,7 +1124,7 @@ async function generateQwenTTS(
         input: {
           text,
           voice: config.voice,
-          language_type: 'Chinese', // Default to Chinese, can be made configurable
+          language_type: languageType,
         },
         parameters: {
           rate, // Speech rate from -500 to 500
