@@ -1905,3 +1905,95 @@
     padding: 6px 7px;
   }
 }
+
+/* Daily Warmup & Dedicated Vocab Spotlight Cards */
+.jp-lobby-daily-badge {
+  font-size: 12px;
+  color: #1f5c47;
+  background: #e6f2eb;
+  border: 1px solid #b5d5c3;
+  padding: 6px 14px;
+  border-radius: 999px;
+  margin: 0;
+}
+.jp-lobby-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.jp-focus-card.is-warmup {
+  border-left: 4px solid #c58437;
+  background: #fffdf7;
+}
+.jp-focus-card.is-warmup .jp-focus-badge {
+  color: #8a5117;
+  background: #faeedc;
+}
+.jp-focus-card.is-vocab {
+  border-left: 4px solid #1e6e58;
+  background: #fbfef9;
+}
+.jp-warmup-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.jp-focus-vocab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.jp-vocab-headword {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.jp-vocab-headword strong {
+  font-family: 'Noto Serif JP', 'Yu Mincho', 'MS PMincho', serif;
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.25;
+}
+.jp-vocab-headword span {
+  font-size: 16px;
+  color: #3f6f60;
+  background: #eaf4ee;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+.jp-vocab-collocation {
+  margin-top: 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f3f7f1;
+  border: 1px solid #dce6da;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.jp-vocab-collocation small {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.jp-vocab-collocation p {
+  font-family: 'Noto Serif JP', 'Yu Mincho', serif;
+  font-size: 18px;
+  color: var(--ink);
+  margin: 0;
+}
+.jp-vocab-collocation span {
+  font-size: 13px;
+  color: #467062;
+}
+.jp-vocab-collocation em {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--muted);
+}

@@ -287,6 +287,13 @@ describe('bilingual outline-based classes', () => {
       lesson: demoLessons[0],
       step: 0,
       eventType: 'start_lesson',
+      sessionContext: {
+        today: '2026-12-11',
+        timeOfDay: 'morning',
+        isFirstClassToday: true,
+        dailyWarmupDone: false,
+        classesTodayCount: 0,
+      },
       history: [],
       student: '学生刚刚点击开始一对一上课',
     });
@@ -294,5 +301,14 @@ describe('bilingual outline-based classes', () => {
     const body = await res.json();
     expect(body.result.focusCard.kind).toBe('shadow');
     expect(body.result.speakOrder).toBe('zh_first');
+
+    // Verify N5-14 intro builds clean core vocab cards without scraped advanced corpus sentences
+    const n514 = await loadWorkspaceUnit('N5-14');
+    expect(n514).not.toBeNull();
+    const intro = n514!.instantLesson.sections[0];
+    expect(intro.kind).toBe('intro');
+    expect(intro.examples.every((ex) => ex.speaker === '核心词')).toBe(true);
+    expect(intro.examples.some((ex) => ex.ja.includes('トランプ') || ex.zh.includes('Please'))).toBe(false);
+    expect(intro.examples.some((ex) => ex.zh.includes('【'))).toBe(false);
   });
 });

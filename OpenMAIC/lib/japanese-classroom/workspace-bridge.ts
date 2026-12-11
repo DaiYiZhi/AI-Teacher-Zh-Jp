@@ -194,6 +194,19 @@ function mapDueHints(selected: {
 
 const VALID_UNIT_ID = /^N[1-5]-\d{2}$/;
 
+function cleanVocabMeaningZh(raw: string | undefined, fallbackEn?: string): string {
+  const cleaned = (raw || '')
+    .replace(/【[^】]{1,12}】/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned) {
+    // Keep the first 1-2 core meanings so beginners are not overwhelmed by rare dictionary senses.
+    const senses = cleaned.split(/[；;]/).map((s) => s.trim()).filter(Boolean);
+    return senses.slice(0, 2).join('；');
+  }
+  return (fallbackEn || '').trim();
+}
+
 /**
  * Build an instant, high-quality interactive Lesson directly from a sharded JLPT unit JSON
  * (+ optional handcrafted N5-01 / N4-01 guide) so learners can start in 1 click without waiting
@@ -227,33 +240,47 @@ export function buildInstantUnitLesson(
       sections: [
         {
           kind: 'intro',
-          title: 'N5 直说 vs N4 地道缓冲',
-          durationMinutes: 4,
-          goal: '体会先交代背景再礼貌求助的语感差异，并试说 1 句自己的求助开头',
-          gateMode: 'dialogue',
+          title: '核心词汇精讲（先认准 4 个高频词）',
+          durationMinutes: 6,
+          goal: '先逐个听准、读顺本课 4 个核心词，用最简短语开口，再进入语法',
+          gateMode: 'open',
           teacher: {
-            ja: '東京の駅で道に迷ったとき、どうやって聞きますか。二つの言い方を比べてみましょう。',
-            zh: '假设你第一次来东京车站迷路了。只用 N5 可能会直说「道が分かりません。教えてください。」，意思对但对陌生人略显生硬。N4 第一课我们升级成更自然、更有缓冲感的三步求助法！先听两句对比。',
+            ja: 'まず今日の大切な言葉を四つ、一つずつ声に出して覚えましょう。',
+            zh: '在学句型之前，我们先一个一个认识本课最常用的 4 个词：初めて、切符、動く、道に迷う。先把词读顺、搭配用熟，后面造句就非常轻松。',
           },
           examples: [
             {
-              ja: 'すみません、ちょっと聞きたいんですが。',
-              kana: 'すみません、ちょっと ききたいんですが。',
-              zh: '不好意思，我想稍微打听一下。',
-              speaker: '留学生',
+              speaker: '核心词',
+              ja: '初めて',
+              kana: 'はじめて',
+              zh: '第一次（搭配：東京は初めて · 第一次来东京）',
               itemId: 'gr-n4-235',
             },
             {
-              ja: '東京は初めてなんです。',
-              kana: 'とうきょうは はじめてなんです。',
-              zh: '我是第一次来东京。',
-              speaker: '留学生',
-              itemId: 'gr-n4-235',
+              speaker: '核心词',
+              ja: '切符',
+              kana: 'きっぷ',
+              zh: '车票、门票（搭配：切符を買う · 买车票，注意促音 っ）',
+              itemId: 'gr-n4-107',
+            },
+            {
+              speaker: '核心词',
+              ja: '動く',
+              kana: 'うごく',
+              zh: '动、运转（搭配：機械が動かない · 机器不动了）',
+              itemId: 'e54d4fef93',
+            },
+            {
+              speaker: '核心词',
+              ja: '道に迷う',
+              kana: 'みちに まよう',
+              zh: '迷路（搭配：駅で道に迷った · 在车站迷路了）',
+              itemId: 'gr-n4-241',
             },
           ],
           question: {
-            ja: '日本に行って困ったとき、まず何と言いたいですか。日本語でも中国語でもいいですよ。',
-            zh: '你在日本遇到麻烦时最怕不会问什么场景（车站、点餐还是医院）？可以用中文或试着说一句日语告诉我。',
+            ja: 'まず「初めて（はじめて）」から一緒に読んでみましょう。',
+            zh: '我们先从第一个词「初めて（はじめて）」开始，你按住空格跟我读一遍，或者告诉我这四个词里哪几个你已经认识。',
           },
           check: null,
         },
@@ -553,46 +580,41 @@ export function buildInstantUnitLesson(
   }
 
   // Generic deterministic builder for ANY of the 260 JLPT N5-N1 units!
+  // Never dump scraped corpus sentences (which often contain N3-N1 words/idioms) into vocab intro;
+  // instead present clean target words first so the live AI teacher teaches each word with i+1 collocations.
   const grammars = unit.grammar.slice(0, 4);
   const vocabs = unit.vocab.slice(0, 6);
   const g0 = grammars[0];
   const g1 = grammars[1] || g0;
 
-  const introExamples = vocabs.slice(0, 3).map((v) => {
-    const headword =
-      v.word && v.reading && v.word !== v.reading ? `${v.word}（${v.reading}）` : v.word || v.reading;
-    const sentenceKana = v.example?.furigana
-      ? v.example.furigana.replace(/\{[^|{}]+\|([^|{}]+)\}/g, '$1')
-      : v.reading || v.word;
-    return {
-      speaker: '',
-      ja: v.example?.ja || `${v.word || v.reading}を使います。`,
-      kana: sentenceKana,
-      zh: `${headword}：${v.meaning_zh || v.meanings_en[0] || ''}${v.example?.en ? ` · ${v.example.en}` : ''}`.slice(0, 200),
-      itemId: v.id,
-    };
-  });
+  const introExamples = vocabs.slice(0, 4).map((v) => ({
+    speaker: '核心词',
+    ja: (v.word || v.reading).slice(0, 80),
+    kana: (v.reading || v.word).slice(0, 120),
+    zh: cleanVocabMeaningZh(v.meaning_zh, v.meanings_en[0]).slice(0, 140),
+    itemId: v.id,
+  }));
 
   const explainExamples = grammars.slice(0, 3).map((g) => ({
     speaker: g.title.slice(0, 30),
     ja: (g.example_jp || `${g.title}の例文です。`).slice(0, 240),
     kana: (g.structure || g.title).slice(0, 300),
-    zh: `${g.meaning_zh}${g.example_zh ? `｜例：${g.example_zh}` : ''}`.slice(0, 400),
+    zh: `${g.meaning_zh}${g.example_zh ? `｜${g.example_zh}` : ''}`.slice(0, 400),
     itemId: g.id,
   }));
 
   const modelExamples = [
     {
       speaker: 'A',
-      ja: (g0?.example_jp || introExamples[0]?.ja || 'こんにちは。').slice(0, 240),
-      kana: (g0?.structure || g0?.title || 'こんにちは。').slice(0, 300),
-      zh: (g0?.example_zh || g0?.meaning_zh || '核心语法示范句 1').slice(0, 400),
+      ja: (g0?.example_jp || `${introExamples[0]?.ja || 'こんにちは'}。`).slice(0, 240),
+      kana: (g0?.structure || g0?.title || introExamples[0]?.kana || 'こんにちは。').slice(0, 300),
+      zh: (g0?.example_zh || g0?.meaning_zh || introExamples[0]?.zh || '核心示范句 1').slice(0, 400),
     },
     {
       speaker: 'B',
-      ja: (g1?.example_jp || introExamples[1]?.ja || 'なるほど、分かりました。').slice(0, 240),
-      kana: (g1?.structure || g1?.title || 'なるほど、わかりました。').slice(0, 300),
-      zh: (g1?.example_zh || g1?.meaning_zh || '核心语法示范句 2').slice(0, 400),
+      ja: (g1?.example_jp || `${introExamples[1]?.ja || '分かりました'}。`).slice(0, 240),
+      kana: (g1?.structure || g1?.title || introExamples[1]?.kana || 'わかりました。').slice(0, 300),
+      zh: (g1?.example_zh || g1?.meaning_zh || introExamples[1]?.zh || '核心示范句 2').slice(0, 400),
     },
   ];
 
@@ -629,18 +651,18 @@ export function buildInstantUnitLesson(
     sections: [
       {
         kind: 'intro',
-        title: `主题导入：${unit.theme}`,
-        durationMinutes: 5,
-        goal: '浏览本单元高频词与场景语境，确认今日目标',
+        title: `核心词汇精讲：${unit.theme}`,
+        durationMinutes: 7,
+        goal: '逐个听准、读顺本单元 4 个核心词并学会用最简搭配开口',
         gateMode: 'open',
         teacher: {
-          ja: `今日は${unit.level}の「${unit.theme}」を一緒に勉強しましょう。まず大事な言葉を確認します。`.slice(0, 240),
-          zh: `欢迎进入 ${unit.unit_id}《${unit.title}》！本单元包含 ${unit.counts.grammar} 个同主题语法和 ${unit.counts.vocab} 个词。${reviewNote} 先听一遍高频词与例句热热身。`.slice(0, 560),
+          ja: `まず${unit.level}の大切な言葉を一つずつ一緒に覚えましょう。`,
+          zh: `我们先不急着看长句，先把今天最核心的 ${introExamples.length} 个词一个个读顺、弄懂意思。${reviewNote}`,
         },
         examples: introExamples,
         question: {
-          ja: 'この中で、もう知っている言葉や使ってみたい言葉はありますか。',
-          zh: '这几个核心词里有哪些你已经认识，或者最想用在自己生活里的？在右侧跟老师打个招呼吧。',
+          ja: `まず「${introExamples[0]?.ja || unit.theme}」から一緒に読んでみましょう。`,
+          zh: `先看第一个词「${introExamples[0]?.ja || unit.theme}」（${introExamples[0]?.zh || ''}），按住空格跟我读一遍，或者说说你对这个词有没有印象。`,
         },
         check: null,
       },
@@ -763,6 +785,7 @@ export async function loadWorkspaceUnit(unitId: string) {
     [
       `# ${unit.unit_id} ${unit.title}`,
       `级别：${unit.level}｜主题：${unit.theme}`,
+      `教学约束：严格遵守 ${unit.level} 词汇范围（i+1），例句除目标新词外只用 ${unit.level} 及以下最基础日常词，先逐个精讲 3–4 个核心词与 2–3 词极简搭配，再进语法与对话。`,
       '',
       '## 核心语法',
       ...unit.grammar.map(
@@ -770,10 +793,13 @@ export async function loadWorkspaceUnit(unitId: string) {
           `- **${g.title}**（${g.structure}）：${g.meaning_zh}。例：${g.example_jp}（${g.example_zh}）${g.common_mistake_zh ? `｜易错：${g.common_mistake_zh}` : ''}`,
       ),
       '',
-      '## 本单元重点词（精选）',
+      '## 本单元核心词汇（精选，不含超纲例句）',
       ...unit.vocab
-        .slice(0, 15)
-        .map((v) => `- ${v.word}（${v.reading}）：${v.meaning_zh || v.meanings_en[0] || ''}`),
+        .slice(0, 12)
+        .map(
+          (v) =>
+            `- ${v.word}${v.reading && v.reading !== v.word ? `（${v.reading}）` : ''}：${cleanVocabMeaningZh(v.meaning_zh, v.meanings_en[0])}`,
+        ),
     ].join('\n');
 
   return {

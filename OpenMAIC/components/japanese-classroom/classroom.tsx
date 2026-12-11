@@ -55,6 +55,7 @@ import {
   type Pair,
   type Reply,
   type Section,
+  type SessionContext,
   type SrsSignal,
 } from '@/lib/japanese-classroom/lesson';
 import {
@@ -96,18 +97,123 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+const DAILY_CONTEXT_STORAGE_KEY = 'jp-classroom-daily-context-v1';
+
+interface StoredDailyState {
+  lastDate: string;
+  warmupDoneDate: string;
+  classesTodayCount: number;
+  lastClassNote: string;
+}
+
+function getLocalTodayString(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getTimeOfDay(): NonNullable<SessionContext['timeOfDay']> {
+  const h = new Date().getHours();
+  if (h >= 5 && h <= 10) return 'morning';
+  if (h >= 11 && h <= 13) return 'noon';
+  if (h >= 14 && h <= 17) return 'afternoon';
+  if (h >= 18 && h <= 22) return 'evening';
+  return 'late_night';
+}
+
+function timeOfDayGreeting(tod: NonNullable<SessionContext['timeOfDay']>): string {
+  switch (tod) {
+    case 'morning':
+      return '早上好';
+    case 'noon':
+      return '中午好';
+    case 'afternoon':
+      return '下午好';
+    case 'evening':
+      return '晚上好';
+    case 'late_night':
+      return '这么晚还在学，辛苦了';
+  }
+}
+
+function loadDailyState(): StoredDailyState {
+  if (typeof window === 'undefined') {
+    return { lastDate: '', warmupDoneDate: '', classesTodayCount: 0, lastClassNote: '' };
+  }
+  try {
+    const raw = window.localStorage.getItem(DAILY_CONTEXT_STORAGE_KEY);
+    if (!raw) return { lastDate: '', warmupDoneDate: '', classesTodayCount: 0, lastClassNote: '' };
+    const parsed = JSON.parse(raw) as Partial<StoredDailyState>;
+    return {
+      lastDate: typeof parsed.lastDate === 'string' ? parsed.lastDate : '',
+      warmupDoneDate: typeof parsed.warmupDoneDate === 'string' ? parsed.warmupDoneDate : '',
+      classesTodayCount: typeof parsed.classesTodayCount === 'number' ? parsed.classesTodayCount : 0,
+      lastClassNote: typeof parsed.lastClassNote === 'string' ? parsed.lastClassNote : '',
+    };
+  } catch {
+    return { lastDate: '', warmupDoneDate: '', classesTodayCount: 0, lastClassNote: '' };
+  }
+}
+
+function saveDailyState(next: StoredDailyState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DAILY_CONTEXT_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildSessionContext(stored: StoredDailyState, skipWarmup = false): SessionContext {
+  const today = getLocalTodayString();
+  const timeOfDay = getTimeOfDay();
+  const dailyWarmupDone = skipWarmup || stored.warmupDoneDate === today;
+  let daysSinceLastClass: number | null = null;
+  if (stored.lastDate) {
+    const prev = Date.parse(`${stored.lastDate}T00:00:00`);
+    const cur = Date.parse(`${today}T00:00:00`);
+    if (Number.isFinite(prev) && Number.isFinite(cur)) {
+      daysSinceLastClass = Math.max(0, Math.round((cur - prev) / 86_400_000));
+    }
+  }
+  return {
+    today,
+    timeOfDay,
+    isFirstClassToday: stored.lastDate !== today || !dailyWarmupDone,
+    dailyWarmupDone,
+    classesTodayCount: stored.lastDate === today ? stored.classesTodayCount : 0,
+    daysSinceLastClass,
+    lastClassNote: stored.lastClassNote || undefined,
+  };
+}
+
 function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusCard {
-  const ex = sec.examples[exampleIdx] ?? sec.examples[0];
+  const safeIdx = sec.examples.length ? Math.min(Math.max(0, exampleIdx), sec.examples.length - 1) : 0;
+  const ex = sec.examples[safeIdx] ?? sec.examples[0];
+  if (sec.kind === 'intro' && ex && ex.speaker === '核心词') {
+    return {
+      kind: 'vocab',
+      title: `核心词汇精讲 · 第 ${safeIdx + 1}/${sec.examples.length} 词`,
+      word: ex.ja,
+      ja: ex.ja,
+      kana: ex.kana,
+      zh: ex.zh,
+      tip: '先听准读音、跟我读一遍，再试着用最简单的词做个小搭配。',
+      exampleIndex: safeIdx,
+    };
+  }
   if (sec.kind === 'practice') {
     if (ex) {
       return {
         kind: 'shadow',
-        title: `点名跟读 · 第 ${Math.min(exampleIdx, sec.examples.length - 1) + 1}/${sec.examples.length} 句`,
+        title: `点名跟读 · 第 ${safeIdx + 1}/${sec.examples.length} 句`,
         ja: ex.ja,
         kana: ex.kana,
         zh: ex.zh,
         tip: '先听示范，再按住空格或点麦克风跟读，老师会当场点评。',
-        exampleIndex: Math.min(exampleIdx, sec.examples.length - 1),
+        exampleIndex: safeIdx,
       };
     }
     if (sec.check) {
@@ -139,7 +245,7 @@ function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusCard {
         sec.kind === 'model'
           ? '听完示范可直接跟读，或直接开口仿说。'
           : sec.goal || '听老师讲完后直接开口回应。',
-      exampleIndex: Math.min(exampleIdx, sec.examples.length - 1),
+      exampleIndex: safeIdx,
     };
   }
   return {
@@ -156,8 +262,26 @@ function enrichFocusCard(card: FocusCard | null | undefined, sec: Section): Focu
   if (card.kind === 'quiz' && !sec.check) {
     return defaultFocusCardForSection(sec);
   }
+  if (card.kind === 'warmup') {
+    return {
+      ...card,
+      title: card.title || '今日开场 · 轻松聊一句日常',
+      tip: card.tip || '用中文聊聊今天的小事，老师顺手教你 1–2 个实用的日常日语表达。',
+    };
+  }
   const ex =
     typeof card.exampleIndex === 'number' ? sec.examples[card.exampleIndex] : sec.examples[0];
+  if (card.kind === 'vocab') {
+    const word = card.word || card.ja || ex?.ja;
+    return {
+      ...card,
+      title: card.title || '核心词汇精讲',
+      word,
+      ja: card.collocationJa || word,
+      kana: card.kana || ex?.kana,
+      zh: card.zh || ex?.zh,
+    };
+  }
   return {
     ...card,
     title: card.title || sec.title,
@@ -382,6 +506,7 @@ function LiveCallRoom({
   const [liveUtterance, setLiveUtterance] = useState<LiveUtterance | null>(null);
   const [liveCard, setLiveCard] = useState<FocusCard>(() => defaultFocusCardForSection(block));
   const [adHocScore, setAdHocScore] = useState<{ ja: string; value: number; hint: string } | null>(null);
+  const [dailyState, setDailyState] = useState<StoredDailyState>(() => loadDailyState());
   const [error, setError] = useState('');
   const [softNotice, setSoftNotice] = useState('');
   const [voiceError, setVoiceError] = useState('');
@@ -558,6 +683,20 @@ function LiveCallRoom({
         }
       });
 
+      if (response.warmupComplete) {
+        const today = getLocalTodayString();
+        setDailyState((prev) => {
+          const updated: StoredDailyState = {
+            ...prev,
+            lastDate: today,
+            warmupDoneDate: today,
+            lastClassNote: `${material.unitId || material.title}`,
+          };
+          saveDailyState(updated);
+          return updated;
+        });
+      }
+
       const utterance: LiveUtterance = {
         ja: response.ja,
         zh: response.zh,
@@ -573,7 +712,7 @@ function LiveCallRoom({
       setMicMode(nextCard.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
       speakUtterance(utterance);
     },
-    [material.sections, record.id, speakUtterance],
+    [material.sections, material.title, material.unitId, record.id, speakUtterance],
   );
 
   const callTeacherEvent = useCallback(
@@ -584,12 +723,14 @@ function LiveCallRoom({
         | 'pronunciation_result'
         | 'quiz_answer'
         | 'next_step'
-        | 'hint_request';
+        | 'hint_request'
+        | 'explain_unknown_words';
       studentPrompt: string;
       historyStudentLabel: string | null;
       studentEcho?: string;
       targetStep?: number;
       choiceText?: string;
+      sessionContextOverride?: SessionContext;
       fallback?: () => { utterance: LiveUtterance; card: FocusCard };
     }) => {
       const targetStep = params.targetStep ?? stateRef.current.step;
@@ -600,6 +741,7 @@ function LiveCallRoom({
       const ctl = new AbortController();
       taskRef.current = ctl;
       setBusy('thinking');
+      const liveSessionCtx = params.sessionContextOverride ?? buildSessionContext(loadDailyState());
       try {
         const response = await askTeacher<Reply>(
           'turn',
@@ -608,6 +750,7 @@ function LiveCallRoom({
             lesson: material,
             step: targetStep,
             eventType: params.eventType,
+            sessionContext: liveSessionCtx,
             history: stateRef.current.record.turns
               .slice(-10)
               .map(({ sectionTitle, student: st, teacher }) => ({
@@ -662,57 +805,97 @@ function LiveCallRoom({
   );
 
   // Start / resume the 1-on-1 live class call
-  const startLiveClass = useCallback(() => {
-    setInCall(true);
-    const sec = material.sections[step];
-    const hasHistory = record.turns.length > 0;
-    const lastTurn = record.turns[record.turns.length - 1];
-    if (hasHistory && lastTurn) {
-      const resumedCard = enrichFocusCard(lastTurn.teacher.focusCard, sec);
-      const resumedUtterance: LiveUtterance = {
-        ja: lastTurn.teacher.ja,
-        zh: lastTurn.teacher.zh,
-        correction: lastTurn.teacher.correction,
-        hint: lastTurn.teacher.hint,
-        readyForNext: lastTurn.teacher.readyForNext,
-        readyReason: lastTurn.teacher.readyReason,
-        speakOrder: lastTurn.teacher.speakOrder || 'zh_first',
+  const startLiveClass = useCallback(
+    (skipWarmup = false) => {
+      setInCall(true);
+      const sec = material.sections[step];
+      const stored = loadDailyState();
+      const sessionCtx = buildSessionContext(stored, skipWarmup);
+      const today = getLocalTodayString();
+      const updatedDaily: StoredDailyState = {
+        lastDate: today,
+        warmupDoneDate: skipWarmup ? today : stored.warmupDoneDate,
+        classesTodayCount: stored.lastDate === today ? stored.classesTodayCount + 1 : 1,
+        lastClassNote: stored.lastClassNote || material.unitId || material.title,
       };
-      setLiveCard(resumedCard);
-      setLiveUtterance(resumedUtterance);
-      setMicMode(resumedCard.kind === 'shadow' && local ? 'shadow' : 'chat');
-      if (voice) {
-        play([
-          { lang: 'zh', text: `欢迎回来，我们接着刚才的「${sec.title}」继续练。` },
-          ...aloud(resumedUtterance, resumedUtterance.speakOrder || 'zh_first'),
-        ]);
+      saveDailyState(updatedDaily);
+      setDailyState(updatedDaily);
+
+      const hasHistory = record.turns.length > 0;
+      const lastTurn = record.turns[record.turns.length - 1];
+      if (hasHistory && lastTurn && !sessionCtx.isFirstClassToday) {
+        const resumedCard = enrichFocusCard(lastTurn.teacher.focusCard, sec);
+        const resumedUtterance: LiveUtterance = {
+          ja: lastTurn.teacher.ja,
+          zh: lastTurn.teacher.zh,
+          correction: lastTurn.teacher.correction,
+          hint: lastTurn.teacher.hint,
+          readyForNext: lastTurn.teacher.readyForNext,
+          readyReason: lastTurn.teacher.readyReason,
+          speakOrder: lastTurn.teacher.speakOrder || 'zh_first',
+        };
+        setLiveCard(resumedCard);
+        setLiveUtterance(resumedUtterance);
+        setMicMode(resumedCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+        if (voice) {
+          play([
+            { lang: 'zh', text: `欢迎回来，我们接着刚才的「${sec.title}」继续练。` },
+            ...aloud(resumedUtterance, resumedUtterance.speakOrder || 'zh_first'),
+          ]);
+        }
+        return;
       }
-      return;
-    }
 
-    const initialCard = defaultFocusCardForSection(sec);
-    setLiveCard(initialCard);
-    setLiveUtterance({
-      ja: sec.teacher.ja,
-      zh: '老师正在连线开场，马上开始上课。',
-      speakOrder: 'zh_first',
-    });
+      const wantDailyWarmup = Boolean(sessionCtx.isFirstClassToday && !sessionCtx.dailyWarmupDone);
+      const greet = timeOfDayGreeting(sessionCtx.timeOfDay || 'afternoon');
+      const initialCard: FocusCard = wantDailyWarmup
+        ? {
+            kind: 'warmup',
+            title: '今日开场 · 轻松聊一句日常',
+            zh: '今天过得怎么样？有没有什么有意思的小事，或者一会儿打算做什么？',
+            tip: '用中文随便说一句就行，老师会顺手教你 1–2 个贴合你级别的日常日语表达。',
+          }
+        : defaultFocusCardForSection(sec);
+      setLiveCard(initialCard);
+      setMicMode('chat');
+      setLiveUtterance({
+        ja: wantDailyWarmup ? 'こんにちは。今日はどうですか。' : sec.teacher.ja,
+        zh: wantDailyWarmup
+          ? `${greet}，今天的第一节课，老师先跟你随便聊两句。`
+          : '老师正在连线开场，马上开始本课词汇热身。',
+        speakOrder: 'zh_first',
+      });
 
-    void callTeacherEvent({
-      eventType: 'start_lesson',
-      targetStep: step,
-      studentPrompt: `学生刚刚点击了「开始一对一上课」，进入本课第 ${step + 1} 阶段「${sec.title}」。请你以真人私教口吻简短平淡地打招呼并开讲第一个核心点，贴出第一张 focusCard，然后把话头交给学生。`,
-      historyStudentLabel: null,
-      fallback: () => ({
-        utterance: {
-          ja: sec.question.ja,
-          zh: `${sec.teacher.zh} ${sec.question.zh}`.slice(0, 320),
-          speakOrder: 'zh_first',
-        },
-        card: initialCard,
-      }),
-    });
-  }, [callTeacherEvent, local, material.sections, play, record.turns, step, voice]);
+      void callTeacherEvent({
+        eventType: 'start_lesson',
+        targetStep: step,
+        sessionContextOverride: sessionCtx,
+        studentPrompt: wantDailyWarmup
+          ? `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课。请先不要讲课本，用平淡自然的口语跟学生寒暄，问问他今天有没有遇到什么有意思的事、吃了什么或者打算做什么，说明可以用中文聊，你顺手教他用符合 ${material.level || 'N4'} 级别的日常日语怎么说。返回 focusCard.kind="warmup"。`
+          : `学生开始今天的第 ${(sessionCtx.classesTodayCount || 0) + 1} 节课，进入第 ${step + 1} 阶段「${sec.title}」。不用重复日常破冰，直接用简短平实的口语打个招呼，先用 vocab 聚焦卡逐个带学本课第一个核心词（严格遵守 ${material.level || 'N4'} 词汇范围，配一个 2–3 词极简搭配），然后把话头交给学生。`,
+        historyStudentLabel: null,
+        fallback: () =>
+          wantDailyWarmup
+            ? {
+                utterance: {
+                  ja: 'こんにちは。今日は何か面白いことがありましたか。',
+                  zh: `${greet}。今天第一节课我们先轻松聊两句，今天有没有遇到什么有意思的事，或者打算干点什么？用中文说就行，我顺手教你用日语怎么说。`,
+                  speakOrder: 'zh_first',
+                },
+                card: initialCard,
+              }
+            : {
+                utterance: {
+                  ja: sec.question.ja,
+                  zh: `${sec.teacher.zh} ${sec.question.zh}`.slice(0, 320),
+                  speakOrder: 'zh_first',
+                },
+                card: initialCard,
+              },
+      });
+    },
+    [callTeacherEvent, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, voice],
+  );
 
   // Move to another lesson phase (and let the teacher immediately lead it!)
   const goToStep = useCallback(
@@ -752,15 +935,18 @@ function LiveCallRoom({
 
   // Send spoken or typed student text straight to teacher
   const submitStudentText = useCallback(
-    (rawText: string, eventType: 'student_speech' | 'hint_request' = 'student_speech') => {
+    (
+      rawText: string,
+      eventType: 'student_speech' | 'hint_request' | 'explain_unknown_words' = 'student_speech',
+    ) => {
       const trimmed = rawText.trim();
       if (!trimmed || stateRef.current.busy) return;
       setDraft('');
       void callTeacherEvent({
         eventType,
         studentPrompt: trimmed,
-        historyStudentLabel: trimmed,
-        studentEcho: trimmed,
+        historyStudentLabel: eventType === 'explain_unknown_words' ? '请求拆解本句生词' : trimmed,
+        studentEcho: eventType === 'explain_unknown_words' ? '有生词，请老师拆解一下' : trimmed,
       });
     },
     [callTeacherEvent],
@@ -1387,10 +1573,28 @@ function LiveCallRoom({
                 ? ` · 今日顺带夹带复习 ${activeDueReviews.length} 项到期词`
                 : ''}
             </p>
-            <button type="button" className="jp-call-start-btn" onClick={startLiveClass}>
-              <PhoneCall size={18} />
-              {record.turns.length > 0 ? '继续一对一上课' : '开始一对一上课'}
-            </button>
+            {dailyState.warmupDoneDate !== getLocalTodayString() && (
+              <p className="jp-lobby-daily-badge">
+                今日第一节课 · 老师会先跟你轻松聊两句日常、顺手教 1–2 个生活日语，再逐词精讲进入正课
+              </p>
+            )}
+            <div className="jp-lobby-cta-row">
+              <button type="button" className="jp-call-start-btn" onClick={() => startLiveClass(false)}>
+                <PhoneCall size={18} />
+                {record.turns.length > 0 && dailyState.warmupDoneDate === getLocalTodayString()
+                  ? '继续一对一上课'
+                  : '开始一对一上课'}
+              </button>
+              {dailyState.warmupDoneDate !== getLocalTodayString() && (
+                <button
+                  type="button"
+                  className="jp-plain"
+                  onClick={() => startLiveClass(true)}
+                >
+                  跳过破冰，直接学词
+                </button>
+              )}
+            </div>
             <p className="jp-lobby-tip">
               开课后老师会主动开口带你一步步练。课上可按住键盘 <kbd>Space</kbd> 说话、松开发送，或直接点麦克风。
             </p>
@@ -1452,57 +1656,160 @@ function LiveCallRoom({
             <div className={`jp-focus-card is-${liveCard.kind}`}>
               <div className="jp-focus-head">
                 <span className="jp-focus-badge">
-                  {liveCard.kind === 'shadow'
-                    ? `点名跟读 · 达标线 ${passThreshold}%`
-                    : liveCard.kind === 'quiz'
-                      ? '随堂小测'
-                      : liveCard.kind === 'roleplay'
-                        ? '情景对练'
-                        : '当前板书'}
+                  {liveCard.kind === 'warmup'
+                    ? '今日破冰 · 日常闲聊学日语'
+                    : liveCard.kind === 'vocab'
+                      ? '核心词汇精讲'
+                      : liveCard.kind === 'shadow'
+                        ? `点名跟读 · 达标线 ${passThreshold}%`
+                        : liveCard.kind === 'quiz'
+                          ? '随堂小测'
+                          : liveCard.kind === 'roleplay'
+                            ? '情景对练'
+                            : '当前板书'}
                 </span>
                 <div className="jp-focus-head-actions">
-                  {liveCard.ja && (
+                  {(liveCard.word || liveCard.ja) && liveCard.kind !== 'warmup' && (
                     <button
                       type="button"
                       className="jp-chip-btn"
                       disabled={!!busy}
-                      onClick={() => play([{ lang: 'ja', text: liveCard.ja! }])}
+                      onClick={() => play([{ lang: 'ja', text: (liveCard.word || liveCard.ja)! }])}
                     >
-                      <Play size={12} /> 听示范
+                      <Play size={12} /> {liveCard.kind === 'vocab' ? '听单词' : '听示范'}
                     </button>
                   )}
-                  {liveCard.kind === 'board' && liveCard.ja && local && (
+                  {liveCard.kind === 'vocab' && liveCard.collocationJa && (
                     <button
                       type="button"
                       className="jp-chip-btn"
                       disabled={!!busy}
-                      onClick={() => {
-                        setLiveCard({ ...liveCard, kind: 'shadow' });
-                        setMicMode('shadow');
-                      }}
+                      onClick={() => play([{ lang: 'ja', text: liveCard.collocationJa! }])}
                     >
-                      <Mic size={12} /> 跟读这句
+                      <Play size={12} /> 听搭配
                     </button>
                   )}
-                  {liveCard.kind === 'shadow' && block.examples.length > 1 && (
+                  {(liveCard.kind === 'board' || liveCard.kind === 'vocab') &&
+                    (liveCard.collocationJa || liveCard.ja || liveCard.word) &&
+                    local && (
+                      <button
+                        type="button"
+                        className="jp-chip-btn"
+                        disabled={!!busy}
+                        onClick={() => {
+                          const targetJa = liveCard.collocationJa || liveCard.ja || liveCard.word!;
+                          const targetKana = liveCard.collocationKana || liveCard.kana;
+                          const targetZh = liveCard.collocationZh || liveCard.zh;
+                          setLiveCard({
+                            ...liveCard,
+                            kind: 'shadow',
+                            ja: targetJa,
+                            kana: targetKana,
+                            zh: targetZh,
+                          });
+                          setMicMode('shadow');
+                        }}
+                      >
+                        <Mic size={12} /> 跟读这句
+                      </button>
+                    )}
+                  {liveCard.kind !== 'warmup' && liveCard.kind !== 'vocab' && (liveCard.ja || liveUtterance?.ja) && (
                     <button
                       type="button"
                       className="jp-chip-btn"
                       disabled={!!busy}
-                      onClick={() => {
-                        const nextIdx = (currentExampleIdx + 1) % block.examples.length;
-                        setLiveCard(defaultFocusCardForSection(block, nextIdx));
-                      }}
+                      onClick={() =>
+                        submitStudentText(
+                          `刚才这句「${liveCard.ja || liveUtterance?.ja}」里有我没学过的生词，请帮我挑出超出当前级别或不常见的 1–2 个词，用简单中文单独教读音和意思，并贴出 vocab 词汇卡带我先读顺。`,
+                          'explain_unknown_words',
+                        )
+                      }
                     >
-                      换下一句
+                      有生词？
                     </button>
                   )}
+                  {(liveCard.kind === 'shadow' || liveCard.kind === 'vocab') &&
+                    block.examples.length > 1 && (
+                      <button
+                        type="button"
+                        className="jp-chip-btn"
+                        disabled={!!busy}
+                        onClick={() => {
+                          const nextIdx = (currentExampleIdx + 1) % block.examples.length;
+                          setLiveCard(defaultFocusCardForSection(block, nextIdx));
+                        }}
+                      >
+                        {liveCard.kind === 'vocab' ? '下一个词' : '换下一句'}
+                      </button>
+                    )}
                 </div>
               </div>
 
               {liveCard.title && <h3 className="jp-focus-title">{liveCard.title}</h3>}
 
-              {liveCard.kind === 'quiz' && block.check ? (
+              {liveCard.kind === 'warmup' ? (
+                <div className="jp-focus-warmup">
+                  {liveCard.zh && <p className="jp-focus-zh">{liveCard.zh}</p>}
+                  {liveCard.tip && <p className="jp-focus-tip">{liveCard.tip}</p>}
+                  <div className="jp-warmup-starters">
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => submitStudentText('今天吃了一顿挺好吃的饭，想学怎么用日语聊吃饭。')}
+                    >
+                      聊聊今天吃了啥
+                    </button>
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => submitStudentText('今天有点忙有点累，想学两句平时吐槽或放松的日常日语。')}
+                    >
+                      聊聊今天心情/日常
+                    </button>
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => {
+                        const today = getLocalTodayString();
+                        const updated: StoredDailyState = {
+                          ...loadDailyState(),
+                          lastDate: today,
+                          warmupDoneDate: today,
+                        };
+                        saveDailyState(updated);
+                        setDailyState(updated);
+                        submitStudentText('今天没什么特别的事，我们直接进入本课的核心词汇学习吧。');
+                      }}
+                    >
+                      直接开始学词 →
+                    </button>
+                  </div>
+                </div>
+              ) : liveCard.kind === 'vocab' ? (
+                <div className="jp-focus-vocab">
+                  <div className="jp-vocab-headword">
+                    <strong lang="ja">{liveCard.word || liveCard.ja}</strong>
+                    {liveCard.kana && liveCard.kana !== (liveCard.word || liveCard.ja) && (
+                      <span lang="ja">{liveCard.kana}</span>
+                    )}
+                  </div>
+                  {liveCard.zh && <p className="jp-focus-zh">{liveCard.zh}</p>}
+                  {liveCard.collocationJa && (
+                    <div className="jp-vocab-collocation">
+                      <small>极简搭配</small>
+                      <p lang="ja">{liveCard.collocationJa}</p>
+                      {liveCard.collocationKana && (
+                        <span lang="ja">{liveCard.collocationKana}</span>
+                      )}
+                      {liveCard.collocationZh && <em>{liveCard.collocationZh}</em>}
+                    </div>
+                  )}
+                  {liveCard.tip && <p className="jp-focus-tip">{liveCard.tip}</p>}
+                </div>
+              ) : liveCard.kind === 'quiz' && block.check ? (
                 <div className="jp-focus-quiz">
                   <p className="jp-focus-ja" lang="ja">
                     {block.question.ja}

@@ -83,18 +83,32 @@ export const srsSignal = z.object({
 });
 
 export const focusCard = z.object({
-  kind: z.enum(['board', 'shadow', 'quiz', 'roleplay']),
+  kind: z.enum(['warmup', 'vocab', 'board', 'shadow', 'quiz', 'roleplay']),
   title: z.string().trim().max(120).optional(),
+  word: z.string().trim().max(80).optional(),
   ja: z.string().trim().max(240).optional(),
   kana: z.string().trim().max(320).optional(),
   zh: z.string().trim().max(320).optional(),
+  collocationJa: z.string().trim().max(180).optional(),
+  collocationKana: z.string().trim().max(240).optional(),
+  collocationZh: z.string().trim().max(180).optional(),
   tip: z.string().trim().max(240).optional(),
   exampleIndex: z.number().int().min(0).max(12).optional(),
 });
 
+export const sessionContext = z.object({
+  today: z.string().trim().max(20).optional(),
+  timeOfDay: z.enum(['morning', 'noon', 'afternoon', 'evening', 'late_night']).optional(),
+  isFirstClassToday: z.boolean().optional(),
+  dailyWarmupDone: z.boolean().optional(),
+  classesTodayCount: z.number().int().min(0).max(50).optional(),
+  daysSinceLastClass: z.number().int().min(0).max(3650).nullable().optional(),
+  lastClassNote: z.string().trim().max(240).optional(),
+});
+
 export const reply = pair.extend({
   correction: z.string().trim().max(420).default(''),
-  studentIntent: z.enum(['answer', 'question', 'roleplay', 'stuck', 'off_topic']).optional(),
+  studentIntent: z.enum(['answer', 'question', 'roleplay', 'stuck', 'off_topic', 'smalltalk']).optional(),
   masterySignal: z.enum(['not_yet', 'progressing', 'passed']).optional(),
   readyForNext: z.boolean().optional(),
   readyReason: z.string().trim().max(260).optional(),
@@ -102,6 +116,7 @@ export const reply = pair.extend({
   srsSignals: z.array(srsSignal).max(6).optional(),
   focusCard: focusCard.nullish(),
   advanceStep: z.boolean().optional(),
+  warmupComplete: z.boolean().optional(),
   speakOrder: z.enum(['zh_first', 'ja_first']).optional(),
 });
 
@@ -119,6 +134,7 @@ export type Pair = z.infer<typeof pair>;
 export type Plan = z.infer<typeof plan>;
 export type ClassTurn = z.infer<typeof classTurn>;
 export type FocusCard = z.infer<typeof focusCard>;
+export type SessionContext = z.infer<typeof sessionContext>;
 export type Reply = z.infer<typeof reply>;
 export type SrsSignal = z.infer<typeof srsSignal>;
 export type DueReviewHint = z.infer<typeof dueReviewHint>;
