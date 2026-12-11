@@ -15,7 +15,15 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { TTS_PROVIDERS } from '@/lib/audio/constants';
+import {
+  DEFAULT_DOUBAO_3_VOICE,
+  DEFAULT_TTS_VOICES,
+  DOUBAO_ICL_2_MODEL,
+  DOUBAO_TTS_2_MODEL,
+  DOUBAO_TTS_3_MODEL,
+  TTS_PROVIDERS,
+  resolveDoubaoResourceId,
+} from '@/lib/audio/constants';
 import { useSettingsStore } from '@/lib/store/settings';
 import {
   DEFAULT_VOICE_PREFS,
@@ -35,8 +43,8 @@ const DEFAULT_JA_SAMPLE = '東京は初めてなんです。すみませんが�
 const CLOUD_RECOMMENDATIONS = [
   {
     id: 'doubao-tts' as const,
-    title: '豆包 TTS 2.0（火山引擎）',
-    desc: '字节系中文口语天花板，中日双语连贯自然',
+    title: '豆包 TTS 3.0 / 2.0（火山引擎）',
+    desc: 'Seed-TTS 3.0 多语种中日自然切换 + 2.0 / 复刻',
   },
   {
     id: 'minimax-tts' as const,
@@ -81,6 +89,8 @@ export function VoiceMatcher({
   const openmaicVoice = useSettingsStore((s) => s.ttsVoice);
   const openmaicConfigs = useSettingsStore((s) => s.ttsProvidersConfig);
   const setTTSProvider = useSettingsStore((s) => s.setTTSProvider);
+  const setTTSVoice = useSettingsStore((s) => s.setTTSVoice);
+  const setTTSProviderConfig = useSettingsStore((s) => s.setTTSProviderConfig);
   const activeProviderMeta = TTS_PROVIDERS[openmaicProviderId as keyof typeof TTS_PROVIDERS];
 
   function reloadCatalog() {
@@ -619,14 +629,75 @@ export function VoiceMatcher({
                   </p>
                   <small>
                     已放行 Clash/Mihomo TUN 虚拟网卡地址（<code>198.18.x.x</code>），无需关闭代理即可直连{' '}
-                    <b>MiniMax Speech-2.8-HD</b>、<b>豆包 TTS 2.0</b>、<b>ElevenLabs</b> 与 <b>阿里云百炼 Qwen-TTS</b>；
-                    也支持自定义 OpenAI 兼容克隆端。
+                    <b>豆包 Seed-TTS 3.0 / 2.0</b>、<b>MiniMax Speech-2.8-HD</b>、<b>ElevenLabs</b> 与{' '}
+                    <b>阿里云百炼 Qwen-TTS</b>；也支持自定义 OpenAI 兼容克隆端。
                   </small>
                 </div>
                 <button type="button" className="jp-primary" onClick={onOpenSettings}>
                   <Settings size={15} /> 去「TTS 设置」填 Key / 选音色
                 </button>
               </div>
+
+              {openmaicProviderId === 'doubao-tts' && (
+                <div className="jp-voice-pair-grid">
+                  <label className="jp-voice-field">
+                    <span>豆包语音版本（Resource ID）</span>
+                    <select
+                      value={resolveDoubaoResourceId(
+                        openmaicVoice,
+                        openmaicConfigs['doubao-tts']?.modelId,
+                      )}
+                      onChange={(e) => {
+                        const nextModel = e.target.value;
+                        setTTSProviderConfig('doubao-tts', { modelId: nextModel });
+                        if (
+                          nextModel === DOUBAO_TTS_3_MODEL &&
+                          !/_v3_/i.test(openmaicVoice) &&
+                          !openmaicVoice.startsWith('S_')
+                        ) {
+                          setTTSVoice(DEFAULT_DOUBAO_3_VOICE);
+                        } else if (
+                          nextModel === DOUBAO_TTS_2_MODEL &&
+                          /_v3_/i.test(openmaicVoice)
+                        ) {
+                          setTTSVoice(DEFAULT_TTS_VOICES['doubao-tts']);
+                        }
+                      }}
+                    >
+                      <option value={DOUBAO_TTS_3_MODEL}>豆包 3.0 (seed-tts-3.0 · 推荐)</option>
+                      <option value={DOUBAO_TTS_2_MODEL}>豆包 2.0 (seed-tts-2.0)</option>
+                      <option value={DOUBAO_ICL_2_MODEL}>豆包声音复刻 2.0 (seed-icl-2.0)</option>
+                    </select>
+                  </label>
+                  <label className="jp-voice-field">
+                    <span>豆包音色（可选 3.0 / 2.0 或直接填控制台 ID）</span>
+                    <input
+                      type="text"
+                      list="jp-doubao-voice-list"
+                      value={openmaicVoice}
+                      placeholder={DEFAULT_DOUBAO_3_VOICE}
+                      onChange={(e) => {
+                        const nextVoice = e.target.value.trim();
+                        setTTSVoice(nextVoice);
+                        if (/_v3_/i.test(nextVoice)) {
+                          setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_TTS_3_MODEL });
+                        } else if (nextVoice.startsWith('S_')) {
+                          setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_ICL_2_MODEL });
+                        } else if (/_uranus_bigtts$/i.test(nextVoice)) {
+                          setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_TTS_2_MODEL });
+                        }
+                      }}
+                    />
+                    <datalist id="jp-doubao-voice-list">
+                      {TTS_PROVIDERS['doubao-tts'].voices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name} ({v.language})
+                        </option>
+                      ))}
+                    </datalist>
+                  </label>
+                </div>
+              )}
 
               <label className="jp-voice-check">
                 <input

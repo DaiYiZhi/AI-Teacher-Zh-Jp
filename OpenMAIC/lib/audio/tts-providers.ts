@@ -94,7 +94,14 @@
 
 import type { TTSModelConfig } from './types';
 import { isCustomTTSProvider } from './types';
-import { isQwenCloneVoice, resolveTTSModelForVoice, TTS_PROVIDERS } from './constants';
+import {
+  DOUBAO_TTS_2_MODEL,
+  DOUBAO_TTS_3_MODEL,
+  isQwenCloneVoice,
+  resolveDoubaoResourceId,
+  resolveTTSModelForVoice,
+  TTS_PROVIDERS,
+} from './constants';
 import { downloadAudio, QwenVoiceCloneError, synthesizeQwenVoiceClone } from './qwen-voice-clone';
 import { evictQwenVoiceRegistrationMemo } from './qwen-voice-clone-registration';
 import { splitConcatenatedJsonObjects } from './json-stream';
@@ -1198,77 +1205,166 @@ async function generateDoubaoTTS(
     );
   }
 
-  const baseUrl = config.baseUrl || TTS_PROVIDERS['doubao-tts'].defaultBaseUrl;
-  const speechRate = Math.round(((config.speed || 1.0) - 1.0) * 100);
+  const rawBaseUrl = (
+    config.baseUrl ||
+    TTS_PROVIDERS['doubao-tts'].defaultBaseUrl ||
+    'https://openspeech.bytedance.com/api/v3/tts'
+  ).replace(/\/+$/, '');
+  const endpointUrl = rawBaseUrl.endsWith('/unidirectional')
+    ? rawBaseUrl
+    : `${rawBaseUrl}/unidirectional`;
+  const speechRate = Math.max(-50, Math.min(100, Math.round(((config.speed || 1.0) - 1.0) * 100)));
 
   const authHeaders: Record<string, string> = isPlanKey
     ? { 'X-Api-Key': rawKey }
     : { 'X-Api-App-Id': appId, 'X-Api-Access-Key': accessKey };
 
-  const response = await ttsFetch(config.publicOnly, `${baseUrl}/unidirectional`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders,
-      'X-Api-Resource-Id': 'seed-tts-2.0',
-    },
-    body: JSON.stringify({
-      user: { uid: 'openmaic' },
-      req_params: {
-        text,
-        speaker: config.voice,
-        audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: speechRate },
+  const primaryResourceId = resolveDoubaoResourceId(config.voice, config.modelId);
+
+  const audioParams: Record<string, unknown> = {
+    format: 'mp3',
+    sample_rate: 24000,
+    speech_rate: speechRate,
+  };
+  const providerOpts = config.providerOptions as
+    | { emotion?: string; emotionScale?: number; contextTexts?: string[] }
+    | undefined;
+  if (typeof providerOpts?.emotion === 'string' && providerOpts.emotion.trim()) {
+    audioParams.emotion = providerOpts.emotion.trim();
+    if (typeof providerOpts.emotionScale === 'number' && Number.isFinite(providerOpts.emotionScale)) {
+      audioParams.emotion_scale = Math.max(1, Math.min(5, providerOpts.emotionScale));
+    }
+  }
+
+  const reqParams: Record<string, unknown> = {
+    text,
+    speaker: config.voice,
+    audio_params: audioParams,
+  };
+  if (Array.isArray(providerOpts?.contextTexts) && providerOpts.contextTexts.length > 0) {
+    reqParams.additions = JSON.stringify({
+      context_texts: providerOpts.contextTexts.slice(0, 4),
+    });
+  }
+
+  const requestWithResourceId = async (
+    resourceId: string,
+  ): Promise<{ ok: true; result: TTSGenerationResult } | { ok: false; mismatch: boolean; error: Error }> => {
+    const response = await ttsFetch(config.publicOnly, endpointUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+        'X-Api-Resource-Id': resourceId,
       },
-    }),
-    signal,
-  });
+      body: JSON.stringify({
+        user: { uid: 'openmaic' },
+        req_params: reqParams,
+      }),
+      signal,
+    });
 
-  if (!response.ok) {
-    throwIfTtsRateLimited('Doubao', response.status);
-    const errorText = await response.text().catch(() => response.statusText);
-    throw new Error(`Doubao TTS API error (${response.status}): ${errorText}`);
-  }
-
-  const responseText = await response.text();
-  const audioChunks: Uint8Array[] = [];
-
-  // Doubao streams a run of concatenated JSON objects with no delimiter. Split
-  // them string-aware (see splitConcatenatedJsonObjects) — a naive `{`/`}` depth
-  // counter miscounts braces that appear inside a string value (e.g. an error
-  // `message` containing `}`), which corrupts the object boundaries.
-  for (const objectText of splitConcatenatedJsonObjects(responseText)) {
-    let chunk: { code: number; message?: string; data?: string };
-    try {
-      chunk = JSON.parse(objectText);
-    } catch {
-      continue;
+    if (!response.ok) {
+      throwIfTtsRateLimited('Doubao', response.status);
+      const errorText = await response.text().catch(() => response.statusText);
+      const mismatch =
+        errorText.includes('55000000') || /resource\s*id.*mismatch/i.test(errorText);
+      return {
+        ok: false,
+        mismatch,
+        error: new Error(`Doubao TTS API error (${response.status}): ${errorText}`),
+      };
     }
 
-    if (chunk.code === 0 && chunk.data) {
-      audioChunks.push(new Uint8Array(Buffer.from(chunk.data, 'base64')));
-    } else if (chunk.code === 20000000) {
-      break;
-    } else if (chunk.code && chunk.code !== 0) {
-      if (chunk.code === 45000000 || chunk.code === 45000292) {
-        throw new TTSRateLimitError('doubao-tts', chunk.message || 'concurrency quota exceeded');
+    const contentType = (response.headers?.get?.('content-type') || '').toLowerCase();
+    if (contentType.startsWith('audio/')) {
+      const arrayBuffer = await response.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuffer);
+      if (bytes.byteLength === 0) {
+        return {
+          ok: false,
+          mismatch: false,
+          error: new Error('Doubao TTS: no audio data received'),
+        };
       }
-      throw new Error(`Doubao TTS error: ${chunk.message || 'unknown'} (code: ${chunk.code})`);
+      return { ok: true, result: { audio: bytes, format: 'mp3' } };
+    }
+
+    const responseText = await response.text();
+    const audioChunks: Uint8Array[] = [];
+
+    // Doubao streams a run of concatenated JSON objects with no delimiter. Split
+    // them string-aware (see splitConcatenatedJsonObjects) — a naive `{`/`}` depth
+    // counter miscounts braces that appear inside a string value (e.g. an error
+    // `message` containing `}`), which corrupts the object boundaries.
+    for (const objectText of splitConcatenatedJsonObjects(responseText)) {
+      let chunk: { code: number; message?: string; data?: string };
+      try {
+        chunk = JSON.parse(objectText);
+      } catch {
+        continue;
+      }
+
+      if (chunk.code === 0 && chunk.data) {
+        audioChunks.push(new Uint8Array(Buffer.from(chunk.data, 'base64')));
+      } else if (chunk.code === 20000000) {
+        break;
+      } else if (chunk.code && chunk.code !== 0) {
+        if (chunk.code === 45000000 || chunk.code === 45000292) {
+          throw new TTSRateLimitError('doubao-tts', chunk.message || 'concurrency quota exceeded');
+        }
+        const msg = chunk.message || 'unknown';
+        const mismatch = chunk.code === 55000000 || /resource\s*id.*mismatch/i.test(msg);
+        return {
+          ok: false,
+          mismatch,
+          error: new Error(`Doubao TTS error: ${msg} (code: ${chunk.code})`),
+        };
+      }
+    }
+
+    if (audioChunks.length === 0) {
+      return {
+        ok: false,
+        mismatch: false,
+        error: new Error('Doubao TTS: no audio data received'),
+      };
+    }
+
+    const totalLength = audioChunks.reduce((sum, c) => sum + c.length, 0);
+    const combined = new Uint8Array(totalLength);
+    let offset = 0;
+    for (const chunk of audioChunks) {
+      combined.set(chunk, offset);
+      offset += chunk.length;
+    }
+
+    return { ok: true, result: { audio: combined, format: 'mp3' } };
+  };
+
+  const first = await requestWithResourceId(primaryResourceId);
+  if (first.ok) return first.result;
+
+  // If Volcengine reports a speaker/resource-ID tier mismatch (55000000), try the alternate
+  // Seed-TTS generation once automatically (3.0 <-> 2.0) before surfacing the error.
+  if (first.mismatch) {
+    const fallbackResourceId =
+      primaryResourceId === DOUBAO_TTS_3_MODEL
+        ? DOUBAO_TTS_2_MODEL
+        : primaryResourceId === DOUBAO_TTS_2_MODEL
+          ? DOUBAO_TTS_3_MODEL
+          : null;
+    if (fallbackResourceId) {
+      log.info(
+        `Doubao TTS resource mismatch on ${primaryResourceId} for voice "${config.voice}", retrying with ${fallbackResourceId}`,
+      );
+      const retry = await requestWithResourceId(fallbackResourceId);
+      if (retry.ok) return retry.result;
+      throw retry.error;
     }
   }
 
-  if (audioChunks.length === 0) {
-    throw new Error('Doubao TTS: no audio data received');
-  }
-
-  const totalLength = audioChunks.reduce((sum, c) => sum + c.length, 0);
-  const combined = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const chunk of audioChunks) {
-    combined.set(chunk, offset);
-    offset += chunk.length;
-  }
-
-  return { audio: combined, format: 'mp3' };
+  throw first.error;
 }
 
 /**

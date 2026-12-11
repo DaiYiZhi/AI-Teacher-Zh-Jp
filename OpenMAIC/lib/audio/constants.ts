@@ -100,6 +100,41 @@ export function isQwenCloneVoice(voiceId?: string): boolean {
   return !!voiceId && !isQwenCatalogVoice(voiceId);
 }
 
+export const DOUBAO_TTS_3_MODEL = 'seed-tts-3.0';
+export const DOUBAO_TTS_2_MODEL = 'seed-tts-2.0';
+export const DOUBAO_ICL_2_MODEL = 'seed-icl-2.0';
+export const DEFAULT_DOUBAO_3_VOICE = 'multi_female_tuanzi_v3_uranus_bigtts';
+
+/**
+ * Resolve the Volcengine `X-Api-Resource-Id` header for Doubao TTS.
+ * Matches speaker naming tiers automatically so 3.0 (`_v3_*`), 2.0 (`_uranus_bigtts`),
+ * and cloned (`S_*`) voices never trigger Volcengine's 55000000 resource-mismatch error.
+ */
+export function resolveDoubaoResourceId(
+  voiceId?: string,
+  requestedModelId?: string,
+): string {
+  const voice = (voiceId || '').trim();
+  const model = (requestedModelId || '').trim();
+
+  if (voice.startsWith('S_')) {
+    return model.startsWith('seed-icl-') ? model : DOUBAO_ICL_2_MODEL;
+  }
+  if (/_v3_/i.test(voice)) {
+    return DOUBAO_TTS_3_MODEL;
+  }
+  if (/_uranus_bigtts$/i.test(voice)) {
+    return DOUBAO_TTS_2_MODEL;
+  }
+  if (/_(?:moon|mars)_bigtts$/i.test(voice)) {
+    return model || 'seed-tts-1.0';
+  }
+  if (model) {
+    return model;
+  }
+  return DOUBAO_TTS_2_MODEL;
+}
+
 /**
  * Enforce the client-side half of the model-follows-voice invariant. The server
  * maps the VC sentinel to its operator-resolved model and applies model pins.
@@ -109,6 +144,9 @@ export function resolveTTSModelForVoice(
   voiceId: string,
   requestedModelId?: string,
 ): string | undefined {
+  if (providerId === 'doubao-tts') {
+    return resolveDoubaoResourceId(voiceId, requestedModelId);
+  }
   if (providerId !== 'qwen-tts') return requestedModelId;
   if (isQwenCloneVoice(voiceId)) return QWEN_TTS_VOICE_CLONE_MODEL;
   return requestedModelId && !isQwenVoiceCloneModel(requestedModelId)
@@ -806,13 +844,85 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
 
   'doubao-tts': {
     id: 'doubao-tts',
-    name: '豆包 TTS 2.0（火山引擎）',
+    name: '豆包 TTS 3.0 / 2.0（火山引擎）',
     requiresApiKey: true,
     defaultBaseUrl: 'https://openspeech.bytedance.com/api/v3/tts',
     icon: '/logos/doubao.svg',
-    models: [],
+    models: [
+      { id: DOUBAO_TTS_3_MODEL, name: '豆包语音合成 3.0 (seed-tts-3.0)' },
+      { id: DOUBAO_TTS_2_MODEL, name: '豆包语音合成 2.0 (seed-tts-2.0)' },
+      { id: DOUBAO_ICL_2_MODEL, name: '豆包声音复刻 2.0 (seed-icl-2.0)' },
+    ],
     defaultModelId: '',
     voices: [
+      // Seed-TTS 3.0 multilingual voices (_v3_uranus_bigtts — cross-lingual ZH/JA/EN + 80+ tags)
+      {
+        id: 'multi_female_tuanzi_v3_uranus_bigtts',
+        name: '团子 3.0（多语种推荐）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_shuangkuaisisi_v3_uranus_bigtts',
+        name: '爽快思思 3.0（多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_xiaohe_taiwan_v3_uranus_bigtts',
+        name: '小何 3.0（温柔女声 · 多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_tianmeiyueyue_v3_uranus_bigtts',
+        name: '甜美月月 3.0（多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_tiexinnvsheng_v3_uranus_bigtts',
+        name: '贴心女声 3.0（多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_yingyujiaoxue_v3_uranus_bigtts',
+        name: 'Tina老师 3.0（教学清晰 · 多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_female_xinwenjieshuonv_v3_uranus_bigtts',
+        name: '新闻解说女声 3.0（沉稳 · 多语种）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'multi_male_m191_v3_uranus_bigtts',
+        name: '云舟 3.0（沉稳男声 · 多语种）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: 'multi_male_taocheng_v3_uranus_bigtts',
+        name: '小天 3.0（阳光男声 · 多语种）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: 'multi_female_elodie_v3_uranus_bigtts',
+        name: 'Elodie 3.0（跨语种女声）',
+        language: 'en-US',
+        gender: 'female',
+      },
+      {
+        id: 'multi_male_jamie_v3_uranus_bigtts',
+        name: 'Jamie 3.0（多语种男声）',
+        language: 'en-US',
+        gender: 'male',
+      },
+      // Seed-TTS 2.0 preset voices (_uranus_bigtts)
       { id: 'zh_female_vv_uranus_bigtts', name: 'Vivi 2.0', language: 'zh-CN', gender: 'female' },
       {
         id: 'zh_female_xiaohe_uranus_bigtts',

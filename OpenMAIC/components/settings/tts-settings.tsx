@@ -29,8 +29,13 @@ import { useSettingsStore } from '@/lib/store/settings';
 import {
   TTS_PROVIDERS,
   DEFAULT_TTS_VOICES,
+  DEFAULT_DOUBAO_3_VOICE,
+  DOUBAO_TTS_3_MODEL,
+  DOUBAO_TTS_2_MODEL,
+  DOUBAO_ICL_2_MODEL,
   isQwenCloneVoice,
   QWEN_TTS_VOICE_CLONE_MODEL,
+  resolveDoubaoResourceId,
   resolveTTSModelForVoice,
   getManuallySelectableTTSModels,
 } from '@/lib/audio/constants';
@@ -513,8 +518,111 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
                 {t('settings.requestUrl')}: {requestUrl}
               </p>
             )}
+            {isDoubao && (
+              <p className="text-[11px] text-muted-foreground">
+                支持新版控制台单 API Key（左侧 App ID 留空，直接填入右侧 Access Key）或经典 App ID + Access Key 双凭证。
+              </p>
+            )}
           </>
         ))}
+
+      {isDoubao && (
+        <div className="space-y-3 rounded-lg border border-border/60 bg-background p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-sm">模型版本（X-Api-Resource-Id）</Label>
+              <Select
+                value={resolveDoubaoResourceId(
+                  effectiveVoice,
+                  ttsProvidersConfig['doubao-tts']?.modelId,
+                )}
+                onValueChange={(nextModel) => {
+                  setTTSProviderConfig('doubao-tts', { modelId: nextModel });
+                  if (
+                    nextModel === DOUBAO_TTS_3_MODEL &&
+                    !/_v3_/i.test(effectiveVoice) &&
+                    !effectiveVoice.startsWith('S_')
+                  ) {
+                    setTTSVoice(DEFAULT_DOUBAO_3_VOICE);
+                  } else if (
+                    nextModel === DOUBAO_TTS_2_MODEL &&
+                    /_v3_/i.test(effectiveVoice)
+                  ) {
+                    setTTSVoice(DEFAULT_TTS_VOICES['doubao-tts']);
+                  }
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DOUBAO_TTS_3_MODEL}>
+                    豆包语音合成 3.0 (seed-tts-3.0)
+                  </SelectItem>
+                  <SelectItem value={DOUBAO_TTS_2_MODEL}>
+                    豆包语音合成 2.0 (seed-tts-2.0)
+                  </SelectItem>
+                  <SelectItem value={DOUBAO_ICL_2_MODEL}>
+                    豆包声音复刻 2.0 (seed-icl-2.0)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-sm">预设音色</Label>
+              <Select
+                value={
+                  TTS_PROVIDERS['doubao-tts'].voices.some((v) => v.id === effectiveVoice)
+                    ? effectiveVoice
+                    : '__custom__'
+                }
+                onValueChange={(val) => {
+                  if (val === '__custom__') return;
+                  setTTSVoice(val);
+                  setTTSProviderConfig('doubao-tts', {
+                    modelId: resolveDoubaoResourceId(val, ttsProvidersConfig['doubao-tts']?.modelId),
+                  });
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue placeholder="选择预设音色或下方手动输入" />
+                </SelectTrigger>
+                <SelectContent>
+                  {TTS_PROVIDERS['doubao-tts'].voices.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.name}
+                    </SelectItem>
+                  ))}
+                  {!TTS_PROVIDERS['doubao-tts'].voices.some((v) => v.id === effectiveVoice) && (
+                    <SelectItem value="__custom__">自定义音色：{effectiveVoice}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">
+              自定义 Speaker ID（可粘贴火山引擎控制台 3.0 音色 ID 或 S_ 开头复刻音色）
+            </Label>
+            <Input
+              value={effectiveVoice}
+              onChange={(e) => {
+                const nextVoice = e.target.value.trim();
+                setTTSVoice(nextVoice);
+                if (/_v3_/i.test(nextVoice)) {
+                  setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_TTS_3_MODEL });
+                } else if (nextVoice.startsWith('S_')) {
+                  setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_ICL_2_MODEL });
+                } else if (/_uranus_bigtts$/i.test(nextVoice)) {
+                  setTTSProviderConfig('doubao-tts', { modelId: DOUBAO_TTS_2_MODEL });
+                }
+              }}
+              placeholder={DEFAULT_DOUBAO_3_VOICE}
+              className="font-mono text-xs"
+            />
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">

@@ -118,4 +118,77 @@ describe('Doubao TTS dual auth', () => {
       generateTTS({ providerId: 'doubao-tts', apiKey: 'ark-k', voice: 'v' }, 'hi'),
     ).rejects.toThrow(/bad payload: \{"field":"text"\}/);
   });
+
+  it('routes Seed-TTS 3.0 voices (_v3_*) to X-Api-Resource-Id: seed-tts-3.0 automatically', async () => {
+    mockFetch.mockResolvedValueOnce(okResponse(ndjsonBody([helloB64])));
+
+    await generateTTS(
+      {
+        providerId: 'doubao-tts',
+        apiKey: 'volc-api-key-v3',
+        voice: 'multi_female_tuanzi_v3_uranus_bigtts',
+      },
+      '東京は初めてなんです。',
+    );
+
+    const [url, init] = mockFetch.mock.calls[0];
+    expect(url).toBe('https://openspeech.bytedance.com/api/v3/tts/unidirectional');
+    expect(init.headers['X-Api-Key']).toBe('volc-api-key-v3');
+    expect(init.headers['X-Api-Resource-Id']).toBe('seed-tts-3.0');
+  });
+
+  it('honors explicit modelId seed-tts-3.0 for custom 3.0 speaker IDs and routes S_* clones to seed-icl-2.0', async () => {
+    mockFetch
+      .mockResolvedValueOnce(okResponse(ndjsonBody([helloB64])))
+      .mockResolvedValueOnce(okResponse(ndjsonBody([helloB64])));
+
+    await generateTTS(
+      {
+        providerId: 'doubao-tts',
+        apiKey: 'volc-api-key',
+        modelId: 'seed-tts-3.0',
+        voice: 'custom_console_speaker_30',
+      },
+      'こんにちは',
+    );
+    expect(mockFetch.mock.calls[0][1].headers['X-Api-Resource-Id']).toBe('seed-tts-3.0');
+
+    await generateTTS(
+      {
+        providerId: 'doubao-tts',
+        apiKey: 'volc-api-key',
+        voice: 'S_RcCsDWbd2',
+      },
+      '你好',
+    );
+    expect(mockFetch.mock.calls[1][1].headers['X-Api-Resource-Id']).toBe('seed-icl-2.0');
+  });
+
+  it('retries automatically with the alternate Seed-TTS resource ID on code 55000000 mismatch', async () => {
+    mockFetch
+      .mockResolvedValueOnce(
+        okResponse(
+          JSON.stringify({
+            code: 55000000,
+            message: 'resource ID is mismatched with speaker related resource',
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(okResponse(ndjsonBody([helloB64])));
+
+    const result = await generateTTS(
+      {
+        providerId: 'doubao-tts',
+        apiKey: 'volc-api-key',
+        modelId: 'seed-tts-3.0',
+        voice: 'custom_unprefixed_speaker',
+      },
+      '测试回退',
+    );
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0][1].headers['X-Api-Resource-Id']).toBe('seed-tts-3.0');
+    expect(mockFetch.mock.calls[1][1].headers['X-Api-Resource-Id']).toBe('seed-tts-2.0');
+    expect(result.audio.byteLength).toBe(4);
+  });
 });
