@@ -279,6 +279,54 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(cs.transcribe(short_audio, "zhja"), "不会")
         self.assertEqual(seen_calls, ["auto", "zh"])
 
+    def test_warm_endpoint_and_warm_target_resolution(self):
+        import clone_server
+
+        # Conflicting heavy engines only warm the primary heavy slot (never thrash back and forth)
+        self.assertEqual(
+            clone_server._resolve_warm_targets(zh_voice="cosy3:zh_female", ja_voice="qwen17b:Ono_Anna"),
+            ["cosy3"],
+        )
+        # Lightweight F5-TTS (~750 MB) coexists cleanly alongside Qwen3-1.7B
+        self.assertEqual(
+            clone_server._resolve_warm_targets(zh_voice="f5:zh_female", ja_voice="qwen17b:Ono_Anna"),
+            ["qwen17b", "f5"],
+        )
+        # Lightweight Kokoro coexists with heavy engine
+        self.assertEqual(
+            clone_server._resolve_warm_targets(zh_voice="cosy3:zh_female", ja_voice="jf_alpha"),
+            ["cosy3", "kokoro"],
+        )
+
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=10)
+            try:
+                fake_warm = {
+                    "ok": True,
+                    "status": "warming",
+                    "targets": ["cosy3"],
+                    "activeHeavyEngine": "",
+                    "warmingEngine": "cosy3",
+                }
+                with patch("server.warm_local_voice", return_value=fake_warm) as m_warm:
+                    body = json.dumps({"zhVoice": "cosy3:zh_female", "jaVoice": "cosy3:zh_female"}).encode("utf-8")
+                    conn.request("POST", "/v1/warm", body, {"Content-Type": "application/json"})
+                    resp = conn.getresponse()
+                    self.assertEqual(resp.status, 202)
+                    self.assertEqual(json.load(resp), fake_warm)
+                    m_warm.assert_called_once_with(
+                        voice="",
+                        zh_voice="cosy3:zh_female",
+                        ja_voice="cosy3:zh_female",
+                        engine_name="",
+                    )
+            finally:
+                conn.close()
+                thread.join(5)
+
 
 if __name__ == "__main__":
     unittest.main()

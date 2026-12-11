@@ -14,6 +14,7 @@ from engine import (
     pcm_audio,
     reference_wav_with_meta,
     synthesize_bilingual_wav,
+    warm_local_voice,
     warm_voices,
 )
 
@@ -46,15 +47,31 @@ class SpeechHandler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Unknown path"})
 
     def do_POST(self):
-        if self.path not in ("/v1/audio/transcriptions", "/v1/audio/speech", "/v1/assess", "/v1/reference", "/v1/ja-kana"):
+        if self.path not in ("/v1/audio/transcriptions", "/v1/audio/speech", "/v1/assess", "/v1/reference", "/v1/ja-kana", "/v1/warm"):
             return self.reply(404, {"error": "Unknown path"})
         try:
             size = int(self.headers.get("Content-Length", "0"))
             max_limit = (
                 65536 if self.path in ("/v1/audio/speech", "/v1/ja-kana")
-                else 8192 if self.path == "/v1/reference"
+                else 8192 if self.path in ("/v1/reference", "/v1/warm")
                 else MAX_BYTES
             )
+            if self.path == "/v1/warm":
+                payload = {}
+                if 0 < size <= max_limit:
+                    raw = json.loads(self.rfile.read(size).decode("utf-8"))
+                    if isinstance(raw, dict):
+                        payload = raw
+                elif size > max_limit:
+                    return self.reply(413, {"error": "Payload exceeds limit"})
+                result = warm_local_voice(
+                    voice=payload.get("voice", ""),
+                    zh_voice=payload.get("zhVoice", ""),
+                    ja_voice=payload.get("jaVoice", ""),
+                    engine_name=payload.get("engine", ""),
+                )
+                status = 202 if result.get("status") == "warming" else 200
+                return self.reply(status, result)
             if not 0 < size <= max_limit:
                 return self.reply(413, {"error": "Recording or reference exceeds the limit"})
             content_type = self.headers.get("Content-Type", "")

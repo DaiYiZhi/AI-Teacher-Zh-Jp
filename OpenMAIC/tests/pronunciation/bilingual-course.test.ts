@@ -7,7 +7,14 @@ import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
 import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
 import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
-import { cleanForSpeech, runParallelSpeechQueue, speechChunks } from '@/lib/japanese-classroom/voice';
+import {
+  cleanForSpeech,
+  getLocalHeavyConflict,
+  localVoiceBackendGroup,
+  matchingPartnerVoice,
+  runParallelSpeechQueue,
+  speechChunks,
+} from '@/lib/japanese-classroom/voice';
 import {
   loadWorkspaceCatalog,
   loadWorkspaceUnit,
@@ -427,5 +434,43 @@ describe('bilingual outline-based classes', () => {
       'zh:意思是洗。',
       'ja:てをあらいます',
     ]);
+  });
+
+  it('flags mutually exclusive heavy GPU voice pairs while allowing F5 and Kokoro coexistence', () => {
+    // Mismatched exclusive heavy slots -> conflict!
+    expect(getLocalHeavyConflict('cosy3:zh_female', 'qwen17b:Ono_Anna')).toMatchObject({
+      zhSlot: 'cosy3',
+      jaSlot: 'qwen17b',
+    });
+    expect(getLocalHeavyConflict('qwen17b:Serena', 'fish:zh_female')).toMatchObject({
+      zhSlot: 'qwen17b',
+      jaSlot: 'fish',
+    });
+    expect(getLocalHeavyConflict('clone:friend_zh', 'cosy3:zh_female')).toMatchObject({
+      zhSlot: 'clone',
+      jaSlot: 'cosy3',
+    });
+
+    // Same heavy slot -> zero swap!
+    expect(getLocalHeavyConflict('qwen17b:Serena', 'qwen17b:Ono_Anna')).toBeNull();
+    expect(getLocalHeavyConflict('cosy3:zh_female', 'cosy3:zh_female')).toBeNull();
+
+    // Lightweight F5-TTS (~750 MB) & Kokoro (~415 MB) coexist safely alongside heavy engines
+    expect(getLocalHeavyConflict('f5:zh_female', 'qwen17b:Ono_Anna')).toBeNull();
+    expect(getLocalHeavyConflict('f5:zh_female', 'cosy3:zh_female')).toBeNull();
+    expect(getLocalHeavyConflict('cosy3:zh_female', 'jf_alpha')).toBeNull();
+    expect(getLocalHeavyConflict('zf_xiaoxiao', 'qwen17b:Ono_Anna')).toBeNull();
+
+    // Smart partner sync picks natural bilingual pairs
+    expect(matchingPartnerVoice('qwen17b:Serena', 'ja')).toBe('qwen17b:Ono_Anna');
+    expect(matchingPartnerVoice('qwen17b:Ono_Anna', 'zh')).toBe('qwen17b:Serena');
+    expect(matchingPartnerVoice('qwen17b:Uncle_Fu', 'ja')).toBe('qwen17b:Uncle_Fu');
+    expect(matchingPartnerVoice('cosy3:zh_female', 'ja')).toBe('cosy3:zh_female');
+    expect(matchingPartnerVoice('f5:zh_female', 'ja')).toBeNull();
+
+    // PyTorch GPU engines share the torch serialization group while Kokoro runs independently
+    expect(localVoiceBackendGroup('f5:zh_female')).toBe('gpu-torch');
+    expect(localVoiceBackendGroup('qwen17b:Ono_Anna')).toBe('gpu-torch');
+    expect(localVoiceBackendGroup('jf_alpha')).toBe('kokoro');
   });
 });

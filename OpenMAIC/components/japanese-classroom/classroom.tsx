@@ -80,9 +80,16 @@ import {
 import {
   DEFAULT_VOICE_PREFS,
   aloud,
+  describeLocalHeavySlot,
+  fetchLocalVoices,
+  getLocalHeavyConflict,
+  getLocalHeavySlot,
+  isLocalVoiceWarmed,
   loadVoicePrefs,
+  matchingPartnerVoice,
   saveVoicePrefs,
   speak,
+  warmLocalVoices,
   type ClassroomVoicePrefs,
   type SpeechLine,
 } from '@/lib/japanese-classroom/voice';
@@ -323,6 +330,11 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   const [settingsOverModal, setSettingsOverModal] = useState<'providers' | 'tts' | null>(null);
   const [local, setLocal] = useState(false);
   const [voicePrefs, setVoicePrefs] = useState<ClassroomVoicePrefs>(DEFAULT_VOICE_PREFS);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [gpuWarmState, setGpuWarmState] = useState<{
+    status: 'idle' | 'warming' | 'ready';
+    label: string;
+  }>({ status: 'idle', label: '' });
   const [thinkingPreset, setThinkingPreset] = useState<ClassroomThinkingPreset>(
     DEFAULT_CLASSROOM_THINKING,
   );
@@ -358,8 +370,75 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
 
   useEffect(() => {
     setVoicePrefs(loadVoicePrefs());
+    setPrefsLoaded(true);
     setThinkingPreset(loadClassroomThinkingPreset());
   }, []);
+
+  const localHeavyConflict = useMemo(
+    () =>
+      prefsLoaded && local && voicePrefs.engine === 'local'
+        ? getLocalHeavyConflict(voicePrefs.zhVoice, voicePrefs.jaVoice)
+        : null,
+    [prefsLoaded, local, voicePrefs.engine, voicePrefs.zhVoice, voicePrefs.jaVoice],
+  );
+
+  // Proactively warm the selected local GPU TTS engine on Lobby load or voice switch so the first
+  // teacher utterance starts immediately without cold-start waiting.
+  useEffect(() => {
+    if (!prefsLoaded || !local || voicePrefs.engine !== 'local' || localHeavyConflict) {
+      setGpuWarmState({ status: 'idle', label: '' });
+      return;
+    }
+    const ctl = new AbortController();
+    let pollId: ReturnType<typeof setInterval> | null = null;
+    let pollCount = 0;
+    const primarySlot =
+      getLocalHeavySlot(voicePrefs.zhVoice) ||
+      getLocalHeavySlot(voicePrefs.jaVoice) ||
+      (voicePrefs.zhVoice.toLowerCase().startsWith('f5:') ? 'f5' : '');
+
+    void warmLocalVoices(voicePrefs, ctl.signal).then((res) => {
+      if (ctl.signal.aborted || !res || !res.ok) return;
+      const target = res.warmingEngine || res.targets?.[0] || res.activeHeavyEngine || primarySlot;
+      const label = target ? describeLocalHeavySlot(target) : 'Kokoro FP16';
+      if (res.status === 'already_warm') {
+        setGpuWarmState({ status: 'ready', label });
+        return;
+      }
+      if (res.status === 'warming') {
+        setGpuWarmState({ status: 'warming', label });
+        pollId = setInterval(() => {
+          pollCount += 1;
+          if (pollCount > 30) {
+            if (pollId) clearInterval(pollId);
+            setGpuWarmState({ status: 'idle', label: '' });
+            return;
+          }
+          void fetchLocalVoices(ctl.signal).then((cat) => {
+            if (ctl.signal.aborted) return;
+            const warmed =
+              !cat.warmingEngine &&
+              isLocalVoiceWarmed(voicePrefs.zhVoice, cat) &&
+              isLocalVoiceWarmed(voicePrefs.jaVoice, cat);
+            if (warmed) {
+              setGpuWarmState({
+                status: 'ready',
+                label: cat.activeHeavyEngine
+                  ? describeLocalHeavySlot(cat.activeHeavyEngine)
+                  : label,
+              });
+              if (pollId) clearInterval(pollId);
+            }
+          });
+        }, 2000);
+      }
+    });
+
+    return () => {
+      ctl.abort();
+      if (pollId) clearInterval(pollId);
+    };
+  }, [prefsLoaded, local, voicePrefs.engine, voicePrefs.zhVoice, voicePrefs.jaVoice, localHeavyConflict]);
 
   const updateThinkingPreset = useCallback(
     (next: ClassroomThinkingPreset) => {
@@ -517,6 +596,45 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
           课堂提示：{error}
         </p>
       )}
+      {localHeavyConflict && (
+        <div role="alert" className="jp-voice-conflict-alert jp-top-alert">
+          <AlertTriangle size={16} />
+          <div>
+            <strong>
+              检测到中日切换变慢原因：当前中文（{localHeavyConflict.zhLabel}）与日语（
+              {localHeavyConflict.jaLabel}）选了两个互斥的本地 GPU 大模型
+            </strong>
+            <p>
+              8 GB 显存一次只能常驻 1 个大模型，导致每次中日切换都要花 10–15 秒重新加载模型。点下面一键统一即可立刻变快：
+            </p>
+            <div className="jp-conflict-actions">
+              <button
+                type="button"
+                className="jp-primary"
+                onClick={() => {
+                  const partner = matchingPartnerVoice(voicePrefs.zhVoice, 'ja');
+                  if (partner) updateVoicePrefs({ ...voicePrefs, jaVoice: partner, crossBlend: 0 });
+                }}
+              >
+                统一为 {localHeavyConflict.zhLabel}（零切换）
+              </button>
+              <button
+                type="button"
+                className="jp-plain"
+                onClick={() => {
+                  const partner = matchingPartnerVoice(voicePrefs.jaVoice, 'zh');
+                  if (partner) updateVoicePrefs({ ...voicePrefs, zhVoice: partner, crossBlend: 0 });
+                }}
+              >
+                统一为 {localHeavyConflict.jaLabel}（零切换）
+              </button>
+              <button type="button" className="jp-plain" onClick={() => setPanel('voices')}>
+                打开音色配对台
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {current ? (
         <LiveCallRoom
           key={current.record.id}
@@ -524,6 +642,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
           workspace={workspace}
           local={local}
           voicePrefs={voicePrefs}
+          gpuWarmState={gpuWarmState}
           thinkingPreset={thinkingPreset}
           suspended={panel !== null}
           outline={() => setPanel('outline')}
@@ -578,6 +697,7 @@ function LiveCallRoom({
   workspace,
   local,
   voicePrefs,
+  gpuWarmState,
   thinkingPreset,
   suspended,
   outline,
@@ -588,6 +708,7 @@ function LiveCallRoom({
   workspace: WorkspaceCatalog | null;
   local: boolean;
   voicePrefs: ClassroomVoicePrefs;
+  gpuWarmState: { status: 'idle' | 'warming' | 'ready'; label: string };
   thinkingPreset: ClassroomThinkingPreset;
   suspended: boolean;
   outline: () => void;
@@ -1715,6 +1836,24 @@ function LiveCallRoom({
             {dailyState.warmupDoneDate !== getLocalTodayString() && (
               <p className="jp-lobby-daily-badge">
                 今日第一节课 · 老师会先跟你轻松聊两句日常、顺手教 1–2 个生活日语，再逐词精讲进入正课
+              </p>
+            )}
+            {local && voicePrefs.engine === 'local' && gpuWarmState.status !== 'idle' && (
+              <p
+                className={`jp-lobby-gpu-badge ${gpuWarmState.status === 'warming' ? 'is-warming' : 'is-ready'}`}
+                role="status"
+              >
+                {gpuWarmState.status === 'warming' ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    本地 GPU 语音后台预热中（{gpuWarmState.label}），可先点击开始上课…
+                  </>
+                ) : (
+                  <>
+                    <Check size={13} />
+                    本地 GPU 语音已就绪（{gpuWarmState.label} · 零冷启动）
+                  </>
+                )}
               </p>
             )}
             <div className="jp-lobby-cta-row">

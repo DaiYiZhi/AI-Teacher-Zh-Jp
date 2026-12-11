@@ -1,4 +1,5 @@
 """Local RTX GPU speech accelerator: Kokoro-82M FP16 + F5-TTS v1 Base (Mandarin) + Qwen3-TTS clone."""
+import gc
 import io
 import json
 import os
@@ -44,7 +45,85 @@ AUDIO_EXTS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
 _GPU_LOCK = threading.Lock()
 _HEAVY_GPU = HeavyGpuManager(_GPU_LOCK)
 _KOKORO_GPU_LOCK = threading.Lock()
+_WARM_STATE_LOCK = threading.Lock()
+_WARMING_ENGINE = ""
+_WARM_INFLIGHT: set[str] = set()
+LAST_ENGINE_FILE = WORKSPACE_ROOT / "data" / "voice_clone" / ".last_gpu_engine"
+VALID_HEAVY_ENGINES = ("qwen17b", "cosy3", "fish", "clone")
 _CUDA_DLLS_LOADED = False
+
+
+def _load_last_engine() -> str:
+    try:
+        if LAST_ENGINE_FILE.is_file():
+            val = LAST_ENGINE_FILE.read_text(encoding="utf-8").strip().lower()
+            if val in VALID_HEAVY_ENGINES or val == "f5":
+                return val
+    except Exception:
+        pass
+    return ""
+
+
+def _save_last_engine(name: str) -> None:
+    clean = (name or "").strip().lower()
+    if clean not in VALID_HEAVY_ENGINES and clean != "f5":
+        return
+    try:
+        LAST_ENGINE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        LAST_ENGINE_FILE.write_text(clean, encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _get_warming_engine() -> str:
+    with _WARM_STATE_LOCK:
+        return _WARMING_ENGINE
+
+
+def _set_warming_engine(name: str) -> None:
+    global _WARMING_ENGINE
+    with _WARM_STATE_LOCK:
+        _WARMING_ENGINE = name
+
+
+def _voice_to_engine_tag(voice_id: str) -> str:
+    v = (voice_id or "").strip().lower()
+    if not v:
+        return ""
+    if v.startswith("qwen17b:"):
+        return "qwen17b"
+    if v.startswith("cosy3:"):
+        return "cosy3"
+    if v.startswith("fish:"):
+        return "fish"
+    if v.startswith("clone:"):
+        return "clone"
+    if v.startswith("f5:"):
+        return "f5"
+    if v in ("melo_zh", "openjtalk"):
+        return ""
+    return "kokoro"
+
+
+def _resolve_warm_targets(voice: str = "", zh_voice: str = "", ja_voice: str = "", engine_name: str = "") -> list[str]:
+    """Resolve non-conflicting GPU warm targets: at most one heavy engine + optional coexisting f5/kokoro."""
+    explicit = (engine_name or "").strip().lower()
+    if explicit in (*VALID_HEAVY_ENGINES, "f5", "kokoro"):
+        return [explicit]
+    raw_tags = [
+        _voice_to_engine_tag(zh_voice),
+        _voice_to_engine_tag(ja_voice),
+        _voice_to_engine_tag(voice),
+    ]
+    heavy = next((t for t in raw_tags if t in VALID_HEAVY_ENGINES), "")
+    targets: list[str] = []
+    if heavy:
+        targets.append(heavy)
+    if "f5" in raw_tags and "f5" not in targets:
+        targets.append("f5")
+    if "kokoro" in raw_tags and "kokoro" not in targets:
+        targets.append("kokoro")
+    return targets
 _ZH_PUNCT_FOR_KOKORO = str.maketrans({
     "，": ", ",
     "。": ". ",
@@ -402,7 +481,6 @@ class F5TtsZhEngine:
         self.ready = False
 
     def ensure_loaded(self):
-        _HEAVY_GPU.acquire("f5", self)
         if self._model is not None and self._vocoder is not None:
             return self._model, self._vocoder
         if not self.weights_available():
@@ -422,6 +500,17 @@ class F5TtsZhEngine:
 
         self._device = "cuda:0" if torch.cuda.is_available() else "cpu"
         if self._device.startswith("cuda"):
+            # F5-TTS (~750 MiB VRAM) coexists cleanly alongside Qwen3-1.7B / CosyVoice 3 / Clone on 8 GB GPUs
+            # so F5 (ZH) + Qwen3/Cosy3 (JA) switches with ZERO model swapping. Only evict the heavy slot if
+            # free VRAM is genuinely tight (e.g. 4-6 GB GPUs).
+            try:
+                free_bytes, _ = torch.cuda.mem_get_info()
+                if free_bytes < int(1.3 * 1024**3):
+                    _HEAVY_GPU.release_current(
+                        f"free VRAM {free_bytes / 1024**3:.2f} GiB < 1.3 GiB before loading F5-TTS"
+                    )
+            except Exception:
+                pass
             torch.set_float32_matmul_precision("high")
             torch.backends.cuda.matmul.allow_tf32 = True
 
@@ -512,8 +601,10 @@ class F5TtsZhEngine:
     def warm(self):
         if not self.weights_available() or not _discover_f5_profiles():
             return
+        if self.ready and self._model is not None:
+            return
         try:
-            self.synthesize("你好，欢迎来到日语课堂。", voice_id="f5:zh_female", speed=1.0, nfe_step=16)
+            self.synthesize("好。", voice_id="f5:zh_female", speed=1.0, nfe_step=8)
             print(f"F5-TTS v1 Base warm & ready ({self._device}, {len(_discover_f5_profiles())} voices)", flush=True)
         except Exception as exc:
             print(f"F5-TTS warmup note: {exc}", file=sys.stderr, flush=True)
@@ -566,7 +657,7 @@ class Qwen3CloneEngine:
                     str(self.model_dir),
                     device=self._device,
                     dtype=dtype,
-                    max_seq_len=1024,
+                    max_seq_len=512,
                 )
                 self._use_faster = True
                 print(f"FasterQwen3TTS CUDA Graph engine loaded on {self._device} ({self._gpu_name})", flush=True)
@@ -654,14 +745,16 @@ class Qwen3CloneEngine:
                 profiles = _discover_profiles()
                 if profiles:
                     first = profiles.get("clone:friend_zh") or next(iter(profiles.values()))
+                    if self._warmed and self._model is not None:
+                        return
                     if self._use_faster:
                         model.generate_voice_clone(
-                            text="你好。",
+                            text="好。",
                             language="Chinese",
                             ref_audio=str(first["audio_path"]),
                             ref_text=first["ref_text"] or "",
                             xvec_only=first["x_vector_only"],
-                            max_new_tokens=36,
+                            max_new_tokens=16,
                             append_silence=True,
                         )
                         self._profile_mtimes[first["id"]] = first["mtime"]
@@ -706,6 +799,7 @@ class CloneHandler(BaseHTTPRequestHandler):
             "device": "cuda:0" if (self.server.kokoro.ready or _HEAVY_GPU.active_name) else "cpu",
             "gpu": gpu_name,
             "activeHeavyEngine": _HEAVY_GPU.active_name,
+            "warmingEngine": _get_warming_engine(),
             "fasterCudaGraph": self.server.qwen17b._use_faster or self.server.engine._use_faster,
             "qwen17bReady": self.server.qwen17b.weights_available(),
             "qwen17bWarmed": self.server.qwen17b._warmed,
@@ -754,7 +848,98 @@ class CloneHandler(BaseHTTPRequestHandler):
         else:
             self.reply(404, {"error": "Unknown path"})
 
+    def _is_target_warmed(self, target: str) -> bool:
+        if target == "qwen17b":
+            return bool(self.server.qwen17b._warmed and self.server.qwen17b._model is not None)
+        if target == "cosy3":
+            return bool(self.server.cosy3._warmed and self.server.cosy3._cv is not None)
+        if target == "fish":
+            return bool(self.server.fish._warmed and self.server.fish._llama is not None)
+        if target == "clone":
+            return bool(self.server.engine._warmed and self.server.engine._model is not None)
+        if target == "f5":
+            return bool(self.server.f5.ready and self.server.f5._model is not None)
+        if target == "kokoro":
+            return bool(self.server.kokoro.ready)
+        return True
+
+    def _run_warm_target(self, target: str, voice_hint: str = "") -> None:
+        if target == "kokoro":
+            self.server.kokoro.warm()
+            return
+        with _WARM_STATE_LOCK:
+            if target in _WARM_INFLIGHT:
+                return
+            _WARM_INFLIGHT.add(target)
+        _set_warming_engine(target)
+        try:
+            if target == "qwen17b":
+                self.server.qwen17b.warm()
+            elif target == "cosy3":
+                vid = voice_hint if voice_hint.lower().startswith("cosy3:") else "cosy3:zh_female"
+                self.server.cosy3.warm(vid)
+            elif target == "fish":
+                vid = voice_hint if voice_hint.lower().startswith("fish:") else "fish:zh_female"
+                self.server.fish.warm(vid)
+            elif target == "clone":
+                self.server.engine.warm()
+            elif target == "f5":
+                self.server.f5.warm()
+        finally:
+            global _WARMING_ENGINE
+            with _WARM_STATE_LOCK:
+                _WARM_INFLIGHT.discard(target)
+                if _WARMING_ENGINE == target:
+                    _WARMING_ENGINE = ""
+
     def do_POST(self):
+        if self.path == "/v1/warm":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                payload = {}
+                if 0 < size <= 8192:
+                    raw = json.loads(self.rfile.read(size).decode("utf-8"))
+                    if isinstance(raw, dict):
+                        payload = raw
+                voice_id = str(payload.get("voice") or "").strip()
+                zh_voice = str(payload.get("zhVoice") or "").strip()
+                ja_voice = str(payload.get("jaVoice") or "").strip()
+                engine_name = str(payload.get("engine") or "").strip()
+                targets = _resolve_warm_targets(
+                    voice=voice_id,
+                    zh_voice=zh_voice,
+                    ja_voice=ja_voice,
+                    engine_name=engine_name,
+                )
+                pending = [t for t in targets if not self._is_target_warmed(t)]
+                if not pending:
+                    return self.reply(
+                        200,
+                        {
+                            "ok": True,
+                            "status": "already_warm",
+                            "targets": targets,
+                            "activeHeavyEngine": _HEAVY_GPU.active_name,
+                            "warmingEngine": _get_warming_engine(),
+                        },
+                    )
+                hint = zh_voice or ja_voice or voice_id
+                def _bg_warm():
+                    for tgt in pending:
+                        self._run_warm_target(tgt, hint)
+                threading.Thread(target=_bg_warm, daemon=True).start()
+                return self.reply(
+                    202,
+                    {
+                        "ok": True,
+                        "status": "warming",
+                        "targets": pending,
+                        "activeHeavyEngine": _HEAVY_GPU.active_name,
+                        "warmingEngine": pending[0] if pending else _get_warming_engine(),
+                    },
+                )
+            except Exception as exc:
+                return self.reply(400, {"ok": False, "error": str(exc)})
         if self.path not in (
             "/v1/clone",
             "/v1/kokoro",
@@ -826,20 +1011,73 @@ if __name__ == "__main__":
     cosy3_engine = CosyVoice3Engine(COSY3_DIR, COSY_REPO, _HEAVY_GPU, _discover_f5_profiles, _load_audio_array, _pcm16_wav)
     fish_engine = FishS1MiniEngine(FISH_DIR, FISH_REPO, _HEAVY_GPU, _discover_f5_profiles, _load_audio_array, _pcm16_wav)
 
-    def _startup_warm():
-        # 1. Always warm lightweight Kokoro FP16 GPU first (~415 MB VRAM, instant 270ms JA fallback).
-        kokoro_gpu.warm()
-        # 2. Warm ONLY the single primary heavy flagship engine (exclusive VRAM slot on 8 GB GPUs);
-        #    switching to any other heavy engine (CosyVoice 3 / Fish S1-mini / F5-TTS / Qwen3-0.6B)
-        #    cleanly unloads the previous heavy model first so 8 GB VRAM never OOMs.
-        if qwen17b_engine.weights_available():
-            qwen17b_engine.warm()
-        elif f5_engine.weights_available():
-            f5_engine.warm()
-        elif clone_engine.model_dir.is_dir():
-            clone_engine.warm()
+    def _reclaim_f5_locked(reason: str = ""):
+        if f5_engine._model is not None or f5_engine._vocoder is not None:
+            f5_engine.unload()
+            gc.collect()
+            try:
+                import torch
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            print(f"Reclaimed F5-TTS VRAM: {reason}", flush=True)
 
-    threading.Thread(target=_startup_warm, daemon=True).start()
+    _HEAVY_GPU.set_hooks(on_activate=_save_last_engine, reclaim_lightweight=_reclaim_f5_locked)
+
+    def _warm_preferred_heavy():
+        preferred = _load_last_engine()
+        order = [preferred] if preferred else []
+        for fallback in ("qwen17b", "f5", "clone"):
+            if fallback not in order:
+                order.append(fallback)
+        for name in order:
+            if name == "qwen17b" and qwen17b_engine.weights_available():
+                _set_warming_engine("qwen17b")
+                try:
+                    qwen17b_engine.warm()
+                finally:
+                    if _get_warming_engine() == "qwen17b":
+                        _set_warming_engine("")
+                return
+            if name == "cosy3" and cosy3_engine.weights_available():
+                _set_warming_engine("cosy3")
+                try:
+                    cosy3_engine.warm()
+                finally:
+                    if _get_warming_engine() == "cosy3":
+                        _set_warming_engine("")
+                return
+            if name == "fish" and fish_engine.weights_available():
+                _set_warming_engine("fish")
+                try:
+                    fish_engine.warm()
+                finally:
+                    if _get_warming_engine() == "fish":
+                        _set_warming_engine("")
+                return
+            if name == "clone" and clone_engine.model_dir.is_dir() and _discover_profiles():
+                _set_warming_engine("clone")
+                try:
+                    clone_engine.warm()
+                finally:
+                    if _get_warming_engine() == "clone":
+                        _set_warming_engine("")
+                return
+            if name == "f5" and f5_engine.weights_available() and _discover_f5_profiles():
+                _set_warming_engine("f5")
+                try:
+                    f5_engine.warm()
+                finally:
+                    if _get_warming_engine() == "f5":
+                        _set_warming_engine("")
+                return
+
+    # Warm lightweight Kokoro FP16 GPU (ONNX) and the user's last-used PyTorch GPU engine IN PARALLEL
+    # so cold-start warmup finishes faster and immediately loads whichever engine the user actually uses.
+    threading.Thread(target=kokoro_gpu.warm, daemon=True).start()
+    threading.Thread(target=_warm_preferred_heavy, daemon=True).start()
     with ThreadingHTTPServer((HOST, PORT), CloneHandler) as server:
         server.daemon_threads = True
         server.engine = clone_engine

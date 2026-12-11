@@ -30,9 +30,15 @@ import {
   DEFAULT_VOICE_PREFS,
   FALLBACK_LOCAL_CATALOG,
   VOICE_PRESETS,
+  describeLocalHeavySlot,
   fetchLocalVoices,
+  getLocalHeavyConflict,
+  getLocalHeavySlot,
   isKokoroVoiceId,
+  isLocalVoiceWarmed,
+  matchingPartnerVoice,
   speak,
+  warmLocalVoices,
   type ClassroomVoicePrefs,
   type LocalVoicesCatalog,
   type SpeechLine,
@@ -84,6 +90,8 @@ export function VoiceMatcher({
   const [jaSample, setJaSample] = useState(DEFAULT_JA_SAMPLE);
   const [testingMode, setTestingMode] = useState<'zh' | 'ja' | 'pair' | null>(null);
   const [testError, setTestError] = useState('');
+  const [autoSyncHint, setAutoSyncHint] = useState('');
+  const [warmingLabel, setWarmingLabel] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
   const openmaicProviderId = useSettingsStore((s) => s.ttsProviderId);
@@ -111,6 +119,63 @@ export function VoiceMatcher({
   }, []);
 
   const canBlend = isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice);
+  const heavyConflict = useMemo(
+    () => (prefs.engine === 'local' ? getLocalHeavyConflict(prefs.zhVoice, prefs.jaVoice) : null),
+    [prefs.engine, prefs.zhVoice, prefs.jaVoice],
+  );
+  const primarySlot = useMemo(
+    () => getLocalHeavySlot(prefs.zhVoice) || getLocalHeavySlot(prefs.jaVoice),
+    [prefs.zhVoice, prefs.jaVoice],
+  );
+  const currentLocalWarmed = useMemo(() => {
+    if (catalog.backendStatus !== 'ok') return false;
+    return isLocalVoiceWarmed(prefs.zhVoice, catalog) && isLocalVoiceWarmed(prefs.jaVoice, catalog);
+  }, [catalog, prefs.zhVoice, prefs.jaVoice]);
+
+  // Proactively prewarm whichever local GPU engine the user selects, and poll until ready.
+  useEffect(() => {
+    if (!local || prefs.engine !== 'local' || heavyConflict) {
+      setWarmingLabel('');
+      return;
+    }
+    const ctl = new AbortController();
+    let pollId: ReturnType<typeof setInterval> | null = null;
+    let pollCount = 0;
+
+    void warmLocalVoices(prefs, ctl.signal).then((res) => {
+      if (ctl.signal.aborted || !res) return;
+      if (res.status === 'warming') {
+        const target = res.warmingEngine || res.targets?.[0] || primarySlot || '';
+        setWarmingLabel(describeLocalHeavySlot(target));
+        pollId = setInterval(() => {
+          pollCount += 1;
+          if (pollCount > 25) {
+            if (pollId) clearInterval(pollId);
+            setWarmingLabel('');
+            return;
+          }
+          void fetchLocalVoices(ctl.signal).then((nextCat) => {
+            if (ctl.signal.aborted) return;
+            setCatalog(nextCat);
+            if (!nextCat.warmingEngine && isLocalVoiceWarmed(prefs.zhVoice, nextCat)) {
+              setWarmingLabel('');
+              if (pollId) clearInterval(pollId);
+            }
+          });
+        }, 2000);
+      } else {
+        setWarmingLabel('');
+        void fetchLocalVoices(ctl.signal).then((nextCat) => {
+          if (!ctl.signal.aborted) setCatalog(nextCat);
+        });
+      }
+    });
+
+    return () => {
+      ctl.abort();
+      if (pollId) clearInterval(pollId);
+    };
+  }, [local, prefs.engine, prefs.zhVoice, prefs.jaVoice, heavyConflict, primarySlot]);
 
   const extraKokoroVoices = useMemo(() => {
     if (!showAllKokoro) return [];
@@ -161,6 +226,38 @@ export function VoiceMatcher({
   }
 
   const patch = (partial: Partial<ClassroomVoicePrefs>) => onChange({ ...prefs, ...partial });
+
+  function handleZhVoiceChange(nextZh: string) {
+    const conflict = getLocalHeavyConflict(nextZh, prefs.jaVoice);
+    if (conflict) {
+      const syncedJa = matchingPartnerVoice(nextZh, 'ja');
+      if (syncedJa) {
+        patch({ zhVoice: nextZh, jaVoice: syncedJa, crossBlend: 0 });
+        setAutoSyncHint(
+          `已自动同步日语声线为同引擎（${conflict.zhLabel}），避免 8 GB 显存来回卸载重载导致中日切换卡顿 10–15 秒。如需混搭，日语可自由改选 Kokoro 轻量声线。`,
+        );
+        return;
+      }
+    }
+    setAutoSyncHint('');
+    patch({ zhVoice: nextZh });
+  }
+
+  function handleJaVoiceChange(nextJa: string) {
+    const conflict = getLocalHeavyConflict(prefs.zhVoice, nextJa);
+    if (conflict) {
+      const syncedZh = matchingPartnerVoice(nextJa, 'zh');
+      if (syncedZh) {
+        patch({ zhVoice: syncedZh, jaVoice: nextJa, crossBlend: 0 });
+        setAutoSyncHint(
+          `已自动同步中文声线为同引擎（${conflict.jaLabel}），避免 8 GB 显存来回卸载重载导致中日切换卡顿 10–15 秒。如需混搭，中文可自由改选 F5-TTS 或 Kokoro 轻量声线。`,
+        );
+        return;
+      }
+    }
+    setAutoSyncHint('');
+    patch({ jaVoice: nextJa });
+  }
   const blendPct = Math.round(prefs.crossBlend * 100);
   const keepPct = 100 - blendPct;
   const externalVoicesList = activeProviderMeta?.voices || [];
@@ -298,12 +395,111 @@ export function VoiceMatcher({
                 </div>
               </div>
 
+              {catalog.backendStatus === 'ok' && catalog.cloneReady && (
+                <div className="jp-gpu-status-bar" role="status">
+                  {warmingLabel || catalog.warmingEngine ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" />
+                      <span>
+                        正在后台预热本地 GPU 模型（{warmingLabel || describeLocalHeavySlot(catalog.warmingEngine || '')}），预热完成后开课即说…
+                      </span>
+                    </>
+                  ) : heavyConflict ? (
+                    <>
+                      <AlertTriangle size={13} />
+                      <span>当前选中两个互斥大模型，建议先点下方「一键统一」消除中日切换卡顿</span>
+                    </>
+                  ) : currentLocalWarmed ? (
+                    <>
+                      <Check size={13} />
+                      <span>
+                        本地 GPU 已就绪
+                        {catalog.activeHeavyEngine
+                          ? `（常驻 ${describeLocalHeavySlot(catalog.activeHeavyEngine)}${catalog.f5Warmed ? ' + F5-TTS' : ''}）`
+                          : catalog.f5Warmed
+                            ? '（常驻 F5-TTS + Kokoro FP16）'
+                            : '（Kokoro FP16）'}
+                        · 中日零重载切换
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles size={13} />
+                      <span>
+                        本地显卡 {catalog.cloneGpu || 'CUDA'} 已连接
+                        {catalog.activeHeavyEngine
+                          ? ` · 当前驻留 ${describeLocalHeavySlot(catalog.activeHeavyEngine)}`
+                          : ''}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {heavyConflict && (
+                <div className="jp-voice-conflict-alert" role="alert">
+                  <AlertTriangle size={16} />
+                  <div>
+                    <strong>
+                      检测到中日切换卡顿根因：中文（{heavyConflict.zhLabel}）与日语（{heavyConflict.jaLabel}）是两个互斥的本地 GPU 大模型！
+                    </strong>
+                    <p>
+                      8 GB 显存同一时间只能驻留 1 个大模型（单语连续朗读很快，但每次中日切换都会卸载旧模型再重新加载新模型，耗费 10–15 秒）。建议一键统一为同一引擎，或用可共存的 F5-TTS / Kokoro 搭配：
+                    </p>
+                    <div className="jp-conflict-actions">
+                      <button
+                        type="button"
+                        className="jp-primary"
+                        onClick={() => {
+                          const partner = matchingPartnerVoice(prefs.zhVoice, 'ja');
+                          if (partner) {
+                            patch({ jaVoice: partner, crossBlend: 0 });
+                            setAutoSyncHint('');
+                          }
+                        }}
+                      >
+                        一键统一为 {heavyConflict.zhLabel}（零切换）
+                      </button>
+                      <button
+                        type="button"
+                        className="jp-plain"
+                        onClick={() => {
+                          const partner = matchingPartnerVoice(prefs.jaVoice, 'zh');
+                          if (partner) {
+                            patch({ zhVoice: partner, crossBlend: 0 });
+                            setAutoSyncHint('');
+                          }
+                        }}
+                      >
+                        一键统一为 {heavyConflict.jaLabel}（零切换）
+                      </button>
+                      <button
+                        type="button"
+                        className="jp-plain"
+                        onClick={() => {
+                          patch({ jaVoice: 'jf_alpha', crossBlend: 0 });
+                          setAutoSyncHint('');
+                        }}
+                      >
+                        日语改用 Kokoro 极速（~270ms 不抢显存）
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {autoSyncHint && !heavyConflict && (
+                <p className="jp-voice-sync-hint" role="status">
+                  <Check size={13} /> {autoSyncHint}
+                </p>
+              )}
+
               <div className="jp-voice-pair-grid">
                 <label className="jp-voice-field">
                   <span>中文讲解声线</span>
                   <select
                     value={prefs.zhVoice}
-                    onChange={(e) => patch({ zhVoice: e.target.value })}
+                    onChange={(e) => handleZhVoiceChange(e.target.value)}
                   >
                     {catalog.zhVoices.some((v) => v.engine === 'qwen3-17b') && (
                       <optgroup label="Qwen3-TTS 1.7B 官方旗舰（RTX 独显 · 最推荐）">
@@ -399,7 +595,7 @@ export function VoiceMatcher({
                   <span>日语示范声线</span>
                   <select
                     value={prefs.jaVoice}
-                    onChange={(e) => patch({ jaVoice: e.target.value })}
+                    onChange={(e) => handleJaVoiceChange(e.target.value)}
                   >
                     {catalog.jaVoices.some((v) => v.engine === 'qwen3-17b') && (
                       <optgroup label="Qwen3-TTS 1.7B 官方旗舰（原生日语 / 中日同人）">
@@ -510,7 +706,7 @@ export function VoiceMatcher({
                           : prefs.zhVoice.startsWith('fish:') || prefs.jaVoice.startsWith('fish:')
                             ? '当前使用 Fish Audio OpenAudio S1-mini（44.1 kHz 高清拟人；首次切入自动切换显存槽位）。'
                             : prefs.zhVoice.startsWith('f5:')
-                              ? '当前中文使用 F5-TTS 独立标准普通话模型；仅当两端均为 Kokoro 时才需要融合滑块。'
+                              ? '当前中文使用 F5-TTS（仅占 ~750 MB 显存，可与 Qwen3-1.7B / CosyVoice 3 / Kokoro 同时常驻显存，中日切换零重载）。'
                               : prefs.zhVoice.startsWith('clone:') || prefs.jaVoice.startsWith('clone:')
                                 ? '当前使用 Qwen3-TTS 0.6B 零样本克隆声线，无需 Kokoro 向量融合。'
                                 : '将中文声线切换到任意 Kokoro 中文声线即可启用融合。'}

@@ -1139,6 +1139,75 @@
   line-height: 1.5;
 }
 
+.jp-voice-conflict-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #e08d79;
+  background: #fff3f0;
+  color: #7c2414;
+}
+.jp-voice-conflict-alert > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #c83e2b;
+}
+.jp-voice-conflict-alert div {
+  flex: 1;
+}
+.jp-voice-conflict-alert strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.jp-voice-conflict-alert p {
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 0;
+}
+.jp-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.jp-conflict-actions button {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.jp-gpu-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #f2f7f4;
+  border: 1px solid #c9dfd2;
+  color: #215742;
+  font-size: 12px;
+}
+
+.jp-voice-sync-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: #eef6f1;
+  border: 1px solid #bad7c5;
+  color: #1f5c47;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.jp-voice-sync-hint > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
 
 /* ==========================================================================
    1-on-1 Live Voice-Call Classroom Stage (Centered Minimalist Tutoring UI)
@@ -1915,6 +1984,25 @@
   padding: 6px 14px;
   border-radius: 999px;
   margin: 0;
+}
+.jp-lobby-gpu-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin: 0;
+}
+.jp-lobby-gpu-badge.is-warming {
+  color: #7c4a0d;
+  background: #fdf4e3;
+  border: 1px solid #e6c48a;
+}
+.jp-lobby-gpu-badge.is-ready {
+  color: #1c5b43;
+  background: #eaf5ee;
+  border: 1px solid #a8d4bc;
 }
 .jp-lobby-cta-row {
   display: flex;

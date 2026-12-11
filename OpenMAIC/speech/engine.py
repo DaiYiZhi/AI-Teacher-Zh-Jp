@@ -228,18 +228,24 @@ def _fetch_clone_voices():
                     "ready": True,
                     "gpu": str(data.get("gpu") or data.get("device") or ""),
                     "activeHeavyEngine": str(data.get("activeHeavyEngine") or ""),
+                    "warmingEngine": str(data.get("warmingEngine") or ""),
                     "kokoroGpu": bool(data.get("kokoroGpu")),
                     "qwen17bReady": bool(data.get("qwen17bReady")),
+                    "qwen17bWarmed": bool(data.get("qwen17bWarmed")),
                     "qwen17bZhVoices": list(data.get("qwen17bZhVoices") or []),
                     "qwen17bJaVoices": list(data.get("qwen17bJaVoices") or []),
                     "cosy3Ready": bool(data.get("cosy3Ready")),
+                    "cosy3Warmed": bool(data.get("cosy3Warmed")),
                     "cosy3ZhVoices": list(data.get("cosy3ZhVoices") or []),
                     "cosy3JaVoices": list(data.get("cosy3JaVoices") or []),
                     "fishReady": bool(data.get("fishReady")),
+                    "fishWarmed": bool(data.get("fishWarmed")),
                     "fishZhVoices": list(data.get("fishZhVoices") or []),
                     "fishJaVoices": list(data.get("fishJaVoices") or []),
                     "f5Ready": bool(data.get("f5Ready")),
+                    "f5Warmed": bool(data.get("f5Warmed")),
                     "f5Voices": list(data.get("f5Voices") or []),
+                    "cloneWarmed": bool(data.get("cloneWarmed")),
                     "voices": list(data.get("voices") or []),
                 }
     except Exception:
@@ -248,20 +254,53 @@ def _fetch_clone_voices():
         "ready": False,
         "gpu": "",
         "activeHeavyEngine": "",
+        "warmingEngine": "",
         "kokoroGpu": False,
         "qwen17bReady": False,
+        "qwen17bWarmed": False,
         "qwen17bZhVoices": [],
         "qwen17bJaVoices": [],
         "cosy3Ready": False,
+        "cosy3Warmed": False,
         "cosy3ZhVoices": [],
         "cosy3JaVoices": [],
         "fishReady": False,
+        "fishWarmed": False,
         "fishZhVoices": [],
         "fishJaVoices": [],
         "f5Ready": False,
+        "f5Warmed": False,
         "f5Voices": [],
+        "cloneWarmed": False,
         "voices": [],
     }
+
+
+def warm_local_voice(voice="", zh_voice="", ja_voice="", engine_name=""):
+    """Ask the local GPU speech sidecar to asynchronously warm the selected voice engine(s)."""
+    payload = json.dumps(
+        {
+            "voice": str(voice or "").strip(),
+            "zhVoice": str(zh_voice or "").strip(),
+            "jaVoice": str(ja_voice or "").strip(),
+            "engine": str(engine_name or "").strip(),
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        f"{VOICE_CLONE_URL}/v1/warm",
+        data=payload,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with _LOCAL_OPENER.open(req, timeout=2.5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception as exc:
+        return {"ok": False, "status": "unavailable", "error": str(exc)}
+    return {"ok": False, "status": "unavailable"}
 
 
 def _synth_kokoro_gpu(text, language, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
@@ -429,13 +468,19 @@ def list_local_voices():
         "kokoroReady": ja_ready,
         "kokoroZhReady": zh_ready,
         "kokoroGpu": clone_info["kokoroGpu"],
-        "qwen17bReady": clone_info["qwen17bReady"],
-        "cosy3Ready": clone_info["cosy3Ready"],
-        "fishReady": clone_info["fishReady"],
-        "f5Ready": clone_info["f5Ready"],
-        "cloneReady": clone_info["ready"],
-        "cloneGpu": clone_info["gpu"],
-        "activeHeavyEngine": clone_info["activeHeavyEngine"],
+        "qwen17bReady": bool(clone_info.get("qwen17bReady")),
+        "qwen17bWarmed": bool(clone_info.get("qwen17bWarmed")),
+        "cosy3Ready": bool(clone_info.get("cosy3Ready")),
+        "cosy3Warmed": bool(clone_info.get("cosy3Warmed")),
+        "fishReady": bool(clone_info.get("fishReady")),
+        "fishWarmed": bool(clone_info.get("fishWarmed")),
+        "f5Ready": bool(clone_info.get("f5Ready")),
+        "f5Warmed": bool(clone_info.get("f5Warmed")),
+        "cloneReady": bool(clone_info.get("ready")),
+        "cloneWarmed": bool(clone_info.get("cloneWarmed")),
+        "cloneGpu": str(clone_info.get("gpu") or ""),
+        "activeHeavyEngine": str(clone_info.get("activeHeavyEngine") or ""),
+        "warmingEngine": str(clone_info.get("warmingEngine") or ""),
         "clonedVoices": cloned_voices,
         "defaultZhVoice": default_zh,
         "defaultJaVoice": default_ja,

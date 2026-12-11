@@ -80,34 +80,64 @@ class HeavyGpuManager:
         self.lock = lock
         self._active_name: str = ""
         self._active_engine = None
+        self._on_activate = None
+        self._reclaim_lightweight = None
+
+    def set_hooks(self, on_activate=None, reclaim_lightweight=None) -> None:
+        self._on_activate = on_activate
+        self._reclaim_lightweight = reclaim_lightweight
 
     @property
     def active_name(self) -> str:
         return self._active_name
 
+    def release_current(self, reason: str = "") -> None:
+        """Unload whichever heavy model is currently active. Must be called while holding `self.lock`."""
+        if self._active_engine is None:
+            return
+        prev = self._active_name
+        try:
+            self._active_engine.unload()
+        except Exception as exc:
+            print(f"GPU unload warning ({prev}): {exc}", file=sys.stderr, flush=True)
+        self._active_engine = None
+        self._active_name = ""
+        gc.collect()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+        if reason:
+            print(f"Released GPU heavy slot ({prev}): {reason}", flush=True)
+
     def acquire(self, name: str, engine) -> None:
         """Must be called while holding `self.lock`."""
         if self._active_engine is engine:
+            if self._on_activate:
+                self._on_activate(name)
             return
         if self._active_engine is not None:
             prev = self._active_name
-            try:
-                self._active_engine.unload()
-            except Exception as exc:
-                print(f"GPU unload warning ({prev}): {exc}", file=sys.stderr, flush=True)
-            self._active_engine = None
-            self._active_name = ""
-            gc.collect()
+            self.release_current()
+            print(f"Swapped GPU heavy slot: unloaded {prev} -> activating {name}", flush=True)
+        # If a smaller auxiliary model (e.g. F5-TTS ~750 MiB) is resident and VRAM headroom is genuinely
+        # too tight (e.g. 4-6 GB GPUs), reclaim it only when needed; 8 GB+ GPUs keep both resident.
+        if self._reclaim_lightweight is not None:
             try:
                 import torch
                 if torch.cuda.is_available():
-                    torch.cuda.synchronize()
-                    torch.cuda.empty_cache()
+                    free_bytes, _ = torch.cuda.mem_get_info()
+                    if free_bytes < int(4.6 * 1024**3):
+                        self._reclaim_lightweight(f"free VRAM {free_bytes / 1024**3:.2f} GiB < 4.6 GiB before loading {name}")
             except Exception:
                 pass
-            print(f"Swapped GPU heavy slot: unloaded {prev} -> activating {name}", flush=True)
         self._active_name = name
         self._active_engine = engine
+        if self._on_activate:
+            self._on_activate(name)
 
     def release(self, engine) -> None:
         if self._active_engine is engine:
@@ -247,7 +277,7 @@ class Qwen3CustomVoiceEngine:
                     str(self.model_dir),
                     device=self._device,
                     dtype=dtype,
-                    max_seq_len=1024,
+                    max_seq_len=512,
                 )
                 self._use_faster = True
                 print(f"Qwen3-TTS-1.7B-CustomVoice loaded on {self._device}", flush=True)
@@ -308,7 +338,32 @@ class Qwen3CustomVoiceEngine:
         if not self.weights_available():
             return
         try:
-            self.synthesize("你好。", "zh", "qwen17b:Serena")
+            with self.manager.lock:
+                model = self._ensure_loaded_locked()
+                if self._warmed:
+                    return
+                if self._use_faster:
+                    model.generate_custom_voice(
+                        text="好。",
+                        speaker="Serena",
+                        language="Chinese",
+                        instruct=QWEN17B_INSTRUCT_CALM.get(("Serena", "Chinese")),
+                        max_new_tokens=16,
+                        temperature=0.55,
+                        top_p=0.80,
+                        top_k=30,
+                    )
+                else:
+                    import torch
+                    with torch.inference_mode():
+                        model.generate_custom_voice(
+                            text="好。",
+                            speaker="Serena",
+                            language="Chinese",
+                            instruct=QWEN17B_INSTRUCT_CALM.get(("Serena", "Chinese")),
+                            max_new_tokens=16,
+                        )
+                self._warmed = True
             print("Qwen3-TTS-1.7B-CustomVoice CUDA graphs captured & warmed (Serena/Vivian/Ono_Anna/Uncle_Fu)", flush=True)
         except Exception as exc:
             print(f"Qwen3-TTS-1.7B warmup note: {exc}", file=sys.stderr, flush=True)
@@ -478,6 +533,22 @@ class CosyVoice3Engine:
         wav = np.concatenate(chunks)
         return self._pcm16_wav(wav, sr)
 
+    def warm(self, voice_id: str = "cosy3:zh_female"):
+        if not self.weights_available():
+            return
+        try:
+            if self._warmed and self._cv is not None:
+                return
+            # Pre-initialize Japanese katakana tagger so first JA utterance has zero dictionary cold-start.
+            try:
+                _ja_to_katakana("こんにちは", self._ja_tagger)
+            except Exception:
+                pass
+            self.synthesize("好。", "zh", voice_id, speed=1.0)
+            print(f"CosyVoice 3 loaded & warmed ({voice_id})", flush=True)
+        except Exception as exc:
+            print(f"CosyVoice 3 warmup note: {exc}", file=sys.stderr, flush=True)
+
 
 class FishS1MiniEngine:
     """Fish Audio OpenAudio S1-mini (44.1 kHz expressive ZH/JA neural TTS + zero-shot cloning)."""
@@ -646,3 +717,42 @@ class FishS1MiniEngine:
             raise RuntimeError("Fish S1-mini decoded empty audio")
         wav = wsola_time_stretch(wav, sr, speed)
         return self._pcm16_wav(wav, sr)
+
+    def warm(self, voice_id: str = "fish:zh_female"):
+        if not self.weights_available():
+            return
+        profiles = self._discover_refs()
+        if not profiles:
+            return
+        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
+        profile = profiles.get(f"f5:{short}") or profiles.get("f5:zh_female") or next(iter(profiles.values()))
+        try:
+            import torch
+            with self.manager.lock:
+                llama, decode_one_token, dac = self._ensure_loaded_locked()
+                if self._warmed:
+                    return
+                from fish_speech.models.text2semantic.inference import generate_long
+                prompt_tokens, ref_text = self._get_ref_tokens_locked(profile, dac)
+                for resp in generate_long(
+                    model=llama,
+                    device=self._device,
+                    decode_one_token=decode_one_token,
+                    text="好。",
+                    prompt_text=ref_text,
+                    prompt_tokens=prompt_tokens,
+                    max_new_tokens=16,
+                    top_p=0.65,
+                    repetition_penalty=1.1,
+                    temperature=0.45,
+                    compile=False,
+                ):
+                    if resp.action == "sample" and resp.codes is not None:
+                        with torch.inference_mode():
+                            feat_lens = torch.tensor([resp.codes.shape[1]], device=self._device, dtype=torch.long)
+                            dac.decode(resp.codes.to(self._device).long(), feat_lens)
+                        break
+                self._warmed = True
+            print(f"Fish S1-mini loaded & warmed ({voice_id})", flush=True)
+        except Exception as exc:
+            print(f"Fish S1-mini warmup note: {exc}", file=sys.stderr, flush=True)

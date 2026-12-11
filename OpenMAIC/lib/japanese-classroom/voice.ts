@@ -53,12 +53,18 @@ export interface LocalVoicesCatalog {
   kokoroReady: boolean;
   kokoroZhReady: boolean;
   qwen17bReady: boolean;
+  qwen17bWarmed?: boolean;
   cosy3Ready: boolean;
+  cosy3Warmed?: boolean;
   fishReady: boolean;
+  fishWarmed?: boolean;
   f5Ready: boolean;
+  f5Warmed?: boolean;
   cloneReady: boolean;
+  cloneWarmed?: boolean;
   cloneGpu: string;
   activeHeavyEngine: string;
+  warmingEngine?: string;
   clonedVoices: LocalVoiceOption[];
   defaultZhVoice: string;
   defaultJaVoice: string;
@@ -152,12 +158,18 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
   kokoroReady: true,
   kokoroZhReady: true,
   qwen17bReady: false,
+  qwen17bWarmed: false,
   cosy3Ready: false,
+  cosy3Warmed: false,
   fishReady: false,
+  fishWarmed: false,
   f5Ready: false,
+  f5Warmed: false,
   cloneReady: false,
+  cloneWarmed: false,
   cloneGpu: '',
   activeHeavyEngine: '',
+  warmingEngine: '',
   clonedVoices: [],
   defaultZhVoice: 'qwen17b:Serena',
   defaultJaVoice: 'qwen17b:Ono_Anna',
@@ -239,6 +251,124 @@ function isLocalOnlyVoiceId(voiceId: string): boolean {
 function isHeavyLocalGpuVoice(voiceId: string): boolean {
   const v = voiceId.trim().toLowerCase();
   return v.startsWith('qwen17b:') || v.startsWith('cosy3:') || v.startsWith('fish:') || v.startsWith('clone:');
+}
+
+export type LocalHeavySlot = 'qwen17b' | 'cosy3' | 'fish' | 'clone';
+
+export interface LocalHeavyConflict {
+  zhSlot: LocalHeavySlot;
+  jaSlot: LocalHeavySlot;
+  zhLabel: string;
+  jaLabel: string;
+}
+
+/**
+ * Returns the exclusive 8 GB VRAM heavy-engine slot for a local voice ID,
+ * or null for lightweight engines (Kokoro ~415 MB, F5-TTS ~750 MB, Melo/OpenJTalk CPU)
+ * that coexist in memory without evicting the active heavy model.
+ */
+export function getLocalHeavySlot(voiceId: string): LocalHeavySlot | null {
+  const v = voiceId.trim().toLowerCase();
+  if (v.startsWith('qwen17b:')) return 'qwen17b';
+  if (v.startsWith('cosy3:')) return 'cosy3';
+  if (v.startsWith('fish:')) return 'fish';
+  if (v.startsWith('clone:')) return 'clone';
+  return null;
+}
+
+export function describeLocalHeavySlot(slot: string): string {
+  switch (slot.trim().toLowerCase()) {
+    case 'qwen17b':
+      return 'Qwen3-1.7B';
+    case 'cosy3':
+      return 'CosyVoice 3';
+    case 'fish':
+      return 'Fish S1-mini';
+    case 'clone':
+      return 'Qwen3-0.6B 克隆';
+    case 'f5':
+      return 'F5-TTS';
+    case 'kokoro':
+      return 'Kokoro FP16';
+    default:
+      return slot || '本地 GPU';
+  }
+}
+
+/**
+ * Detects when ZH and JA are assigned two DIFFERENT exclusive heavy GPU models
+ * (e.g. CosyVoice 3 + Qwen3-1.7B), which would force a 10–15s model reload on every ZH↔JA switch.
+ */
+export function getLocalHeavyConflict(zhVoice: string, jaVoice: string): LocalHeavyConflict | null {
+  const zhSlot = getLocalHeavySlot(zhVoice);
+  const jaSlot = getLocalHeavySlot(jaVoice);
+  if (!zhSlot || !jaSlot || zhSlot === jaSlot) return null;
+  return {
+    zhSlot,
+    jaSlot,
+    zhLabel: describeLocalHeavySlot(zhSlot),
+    jaLabel: describeLocalHeavySlot(jaSlot),
+  };
+}
+
+/**
+ * Given a heavy-engine voice chosen for one language, pick the best same-engine voice
+ * for the partner language so ZH↔JA switches with zero GPU model swapping.
+ */
+export function matchingPartnerVoice(voiceId: string, partnerLang: 'zh' | 'ja'): string | null {
+  const trimmed = voiceId.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('qwen17b:')) {
+    if (partnerLang === 'ja' && lower === 'qwen17b:serena') return 'qwen17b:Ono_Anna';
+    if (partnerLang === 'zh' && lower === 'qwen17b:ono_anna') return 'qwen17b:Serena';
+    return trimmed;
+  }
+  if (lower.startsWith('cosy3:') || lower.startsWith('fish:') || lower.startsWith('clone:')) {
+    return trimmed;
+  }
+  return null;
+}
+
+export function isLocalVoiceWarmed(voiceId: string, catalog: LocalVoicesCatalog): boolean {
+  const v = voiceId.trim().toLowerCase();
+  if (v.startsWith('qwen17b:')) return Boolean(catalog.qwen17bWarmed);
+  if (v.startsWith('cosy3:')) return Boolean(catalog.cosy3Warmed);
+  if (v.startsWith('fish:')) return Boolean(catalog.fishWarmed);
+  if (v.startsWith('clone:')) return Boolean(catalog.cloneWarmed);
+  if (v.startsWith('f5:')) return Boolean(catalog.f5Warmed);
+  if (v === 'melo_zh' || v === 'openjtalk') return true;
+  return Boolean(catalog.kokoroReady);
+}
+
+export interface WarmLocalResponse {
+  ok: boolean;
+  status: 'already_warm' | 'warming' | 'unavailable' | string;
+  targets?: string[];
+  activeHeavyEngine?: string;
+  warmingEngine?: string;
+}
+
+export async function warmLocalVoices(
+  prefs: Pick<ClassroomVoicePrefs, 'engine' | 'zhVoice' | 'jaVoice'>,
+  signal?: AbortSignal,
+): Promise<WarmLocalResponse | null> {
+  if (prefs.engine !== 'local') return null;
+  try {
+    const res = await fetch('/api/japanese-classroom/voices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        zhVoice: prefs.zhVoice,
+        jaVoice: prefs.jaVoice,
+      }),
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as WarmLocalResponse | null;
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 function clampSpeed(value: unknown, fallback: number): number {
@@ -363,12 +493,18 @@ export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoice
       kokoroReady: Boolean(data.kokoroReady),
       kokoroZhReady: Boolean(data.kokoroZhReady),
       qwen17bReady: Boolean(data.qwen17bReady),
+      qwen17bWarmed: Boolean(data.qwen17bWarmed),
       cosy3Ready: Boolean(data.cosy3Ready),
+      cosy3Warmed: Boolean(data.cosy3Warmed),
       fishReady: Boolean(data.fishReady),
+      fishWarmed: Boolean(data.fishWarmed),
       f5Ready: Boolean(data.f5Ready),
+      f5Warmed: Boolean(data.f5Warmed),
       cloneReady: Boolean(data.cloneReady),
+      cloneWarmed: Boolean(data.cloneWarmed),
       cloneGpu: typeof data.cloneGpu === 'string' ? data.cloneGpu : '',
       activeHeavyEngine: typeof data.activeHeavyEngine === 'string' ? data.activeHeavyEngine : '',
+      warmingEngine: typeof data.warmingEngine === 'string' ? data.warmingEngine : '',
       clonedVoices: Array.isArray(data.clonedVoices) ? data.clonedVoices : [],
       defaultZhVoice: data.defaultZhVoice || DEFAULT_VOICE_PREFS.zhVoice,
       defaultJaVoice: data.defaultJaVoice || DEFAULT_VOICE_PREFS.jaVoice,
@@ -1177,13 +1313,17 @@ export async function runParallelSpeechQueue(
   }
 }
 
-function localVoiceBackendGroup(voiceId: string): string {
+export function localVoiceBackendGroup(voiceId: string): string {
   const v = voiceId.trim().toLowerCase();
-  if (v.startsWith('qwen17b:')) return 'gpu-heavy';
-  if (v.startsWith('cosy3:')) return 'gpu-heavy';
-  if (v.startsWith('fish:')) return 'gpu-heavy';
-  if (v.startsWith('clone:')) return 'gpu-heavy';
-  if (v.startsWith('f5:')) return 'gpu-f5';
+  if (
+    v.startsWith('qwen17b:') ||
+    v.startsWith('cosy3:') ||
+    v.startsWith('fish:') ||
+    v.startsWith('clone:') ||
+    v.startsWith('f5:')
+  ) {
+    return 'gpu-torch';
+  }
   if (v === 'melo_zh') return 'cpu-melo';
   if (v === 'openjtalk') return 'cpu-jtalk';
   return 'kokoro';
