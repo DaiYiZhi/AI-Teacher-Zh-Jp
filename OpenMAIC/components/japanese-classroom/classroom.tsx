@@ -13,34 +13,33 @@ import {
 } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
-  CircleHelp,
   Clock,
   FileText,
   Headphones,
+  Keyboard,
   Lightbulb,
   Loader2,
-  Lock,
-  MessagesSquare,
   Mic,
+  NotebookText,
+  PhoneCall,
+  PhoneOff,
   Play,
   RefreshCw,
+  RotateCcw,
   Save,
   Send,
   Settings,
-  ShieldCheck,
   Sliders,
   Square,
-  Unlock,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { assessLocally } from '@/lib/pronunciation/local-client';
-import { requestPronunciationFeedback } from '@/lib/pronunciation/feedback';
 import {
   archiveLessonToSrs,
   askTeacher,
@@ -52,8 +51,10 @@ import {
 import {
   evaluateLessonGate,
   kinds,
+  type FocusCard,
   type Pair,
   type Reply,
+  type Section,
   type SrsSignal,
 } from '@/lib/japanese-classroom/lesson';
 import {
@@ -67,7 +68,6 @@ import {
 import {
   DEFAULT_VOICE_PREFS,
   aloud,
-  lectureSpeech,
   loadVoicePrefs,
   saveVoicePrefs,
   speak,
@@ -80,6 +80,7 @@ import { VoiceMatcher } from './voice-matcher';
 const ModelSettings = dynamic(() => import('@/components/settings').then((m) => m.SettingsDialog), {
   ssr: false,
 });
+
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 function formatPhoneSymbol(sym: string): string {
@@ -93,6 +94,88 @@ function formatTimer(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusCard {
+  const ex = sec.examples[exampleIdx] ?? sec.examples[0];
+  if (sec.kind === 'practice') {
+    if (ex) {
+      return {
+        kind: 'shadow',
+        title: `点名跟读 · 第 ${Math.min(exampleIdx, sec.examples.length - 1) + 1}/${sec.examples.length} 句`,
+        ja: ex.ja,
+        kana: ex.kana,
+        zh: ex.zh,
+        tip: '先听示范，再按住空格或点麦克风跟读，老师会当场点评。',
+        exampleIndex: Math.min(exampleIdx, sec.examples.length - 1),
+      };
+    }
+    if (sec.check) {
+      return {
+        kind: 'quiz',
+        title: '随堂小测',
+        ja: sec.question.ja,
+        zh: sec.question.zh,
+      };
+    }
+  }
+  if (sec.kind === 'review') {
+    return {
+      kind: 'roleplay',
+      title: sec.title,
+      ja: sec.question.ja,
+      zh: sec.question.zh,
+      tip: '直接按住空格键或点麦克风用日语对话，卡壳随时用中文问老师。',
+    };
+  }
+  if (ex) {
+    return {
+      kind: sec.kind === 'model' ? 'shadow' : 'board',
+      title: sec.title,
+      ja: ex.ja,
+      kana: ex.kana,
+      zh: ex.zh,
+      tip:
+        sec.kind === 'model'
+          ? '听完示范可直接跟读，或直接开口仿说。'
+          : sec.goal || '听老师讲完后直接开口回应。',
+      exampleIndex: Math.min(exampleIdx, sec.examples.length - 1),
+    };
+  }
+  return {
+    kind: 'board',
+    title: sec.title,
+    ja: sec.question.ja,
+    zh: sec.question.zh,
+    tip: sec.goal,
+  };
+}
+
+function enrichFocusCard(card: FocusCard | null | undefined, sec: Section): FocusCard {
+  if (!card) return defaultFocusCardForSection(sec);
+  if (card.kind === 'quiz' && !sec.check) {
+    return defaultFocusCardForSection(sec);
+  }
+  const ex =
+    typeof card.exampleIndex === 'number' ? sec.examples[card.exampleIndex] : sec.examples[0];
+  return {
+    ...card,
+    title: card.title || sec.title,
+    ja: card.ja || ex?.ja || (card.kind === 'quiz' ? sec.question.ja : undefined),
+    kana: card.kana || ex?.kana,
+    zh: card.zh || ex?.zh || (card.kind === 'quiz' ? sec.question.zh : undefined),
+  };
+}
+
+interface LiveUtterance {
+  ja: string;
+  zh: string;
+  correction?: string;
+  hint?: string;
+  readyForNext?: boolean;
+  readyReason?: string;
+  speakOrder?: 'zh_first' | 'ja_first';
+  studentEcho?: string;
 }
 
 export function JapaneseClassroom({ sample }: { sample: string }) {
@@ -121,8 +204,6 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     };
     const ctl = new AbortController();
 
-    // Initialize Dexie classroom; if first visit & workspace JLPT N4-01 is available,
-    // offer it seamlessly alongside the offline sample.
     void seedClassroom(sample)
       .then(() => {
         if (live) sub = observeClassroom(setCurrent, fail);
@@ -172,14 +253,14 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   }, [workspace]);
 
   return (
-    <div className="jp-room">
+    <div className="jp-room jp-call-room">
       <header className="jp-top">
         <div className="jp-top-inner">
           <div className="jp-brand">
             <span className="jp-brand-icon">
-              <BookOpen size={21} />
+              <BookOpen size={20} />
             </span>
-            <span>中日双语 AI 互动课堂</span>
+            <span>一对一日语私教</span>
           </div>
           <nav aria-label="课堂设置">
             {workspace?.available && !current?.record.material.unitId && (
@@ -192,15 +273,15 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
               </button>
             )}
             <button type="button" onClick={() => setPanel('outline')} disabled={!current}>
-              <FileText size={16} />
-              课程与 SRS 库
+              <FileText size={15} />
+              选课 / SRS
             </button>
             <button type="button" onClick={() => setPanel('voices')}>
-              <Sliders size={16} />
-              音色配对
+              <Sliders size={15} />
+              音色语速
             </button>
             <button type="button" onClick={() => setPanel('settings')}>
-              <Settings size={16} />
+              <Settings size={15} />
               模型设置
             </button>
           </nav>
@@ -212,7 +293,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
         </p>
       )}
       {current ? (
-        <Room
+        <LiveCallRoom
           key={current.record.id}
           current={current}
           workspace={workspace}
@@ -230,7 +311,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
       ) : (
         !error && (
           <p role="status" className="jp-loading">
-            正在打开课堂…
+            正在准备私教教室…
           </p>
         )
       )}
@@ -266,7 +347,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   );
 }
 
-function Room({
+function LiveCallRoom({
   current: { course, record },
   workspace,
   local,
@@ -289,53 +370,89 @@ function Room({
   const block = material.sections[step];
   const passThreshold = material.passThreshold ?? (material.level === 'N5' ? 75 : 80);
 
+  const [inCall, setInCall] = useState(false);
   const [voice, setVoice] = useState(true);
   const [playing, setPlaying] = useState(false);
-  const [busy, setBusy] = useState<'' | 'typing' | 'dictating' | 'assessing' | 'archiving'>('');
-  const [assessingIndex, setAssessingIndex] = useState<number | null>(null);
+  const [busy, setBusy] = useState<'' | 'listening' | 'transcribing' | 'thinking' | 'scoring' | 'archiving'>('');
   const [canStop, setCanStop] = useState(false);
+  const [micMode, setMicMode] = useState<'chat' | 'shadow'>('chat');
+  const [showTextInput, setShowTextInput] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
   const [draft, setDraft] = useState('');
-  const [dictationReady, setDictationReady] = useState(false);
+  const [liveUtterance, setLiveUtterance] = useState<LiveUtterance | null>(null);
+  const [liveCard, setLiveCard] = useState<FocusCard>(() => defaultFocusCardForSection(block));
+  const [adHocScore, setAdHocScore] = useState<{ ja: string; value: number; hint: string } | null>(null);
   const [error, setError] = useState('');
+  const [softNotice, setSoftNotice] = useState('');
   const [voiceError, setVoiceError] = useState('');
   const [archiveNotice, setArchiveNotice] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
 
-  const audio = useRef<AbortController | null>(null);
-  const task = useRef<AbortController | null>(null);
-  const feedbackTasks = useRef<Map<string, AbortController>>(new Map());
-  const finish = useRef<(() => void) | null>(null);
-  const readNext = useRef(false);
-  const threadScroller = useRef<HTMLDivElement>(null);
-  const previousTurns = useRef(record.turns.length);
+  const audioRef = useRef<AbortController | null>(null);
+  const taskRef = useRef<AbortController | null>(null);
+  const finishRef = useRef<(() => void) | null>(null);
+  const spaceActiveRef = useRef(false);
+  const spaceDownAtRef = useRef(0);
+  const pendingSpaceStopRef = useRef(false);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Live lesson pacing timer (pauses when finished or modal open)
+  const stateRef = useRef({
+    inCall,
+    voice,
+    busy,
+    canStop,
+    micMode,
+    step,
+    block,
+    liveCard,
+    record,
+    suspended,
+    showDrawer,
+    local,
+  });
+  stateRef.current = {
+    inCall,
+    voice,
+    busy,
+    canStop,
+    micMode,
+    step,
+    block,
+    liveCard,
+    record,
+    suspended,
+    showDrawer,
+    local,
+  };
+
   useEffect(() => {
-    if (record.finished || suspended) return;
+    if (!inCall || record.finished || suspended) return;
     const timer = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [record.finished, suspended]);
+  }, [inCall, record.finished, suspended]);
 
   const stopVoice = useCallback(() => {
-    audio.current?.abort();
-    audio.current = null;
+    audioRef.current?.abort();
+    audioRef.current = null;
     setPlaying(false);
   }, []);
 
-  const cancel = useCallback(() => {
-    task.current?.abort();
-    task.current = null;
-    finish.current = null;
+  const cancelTask = useCallback(() => {
+    taskRef.current?.abort();
+    taskRef.current = null;
+    finishRef.current = null;
+    pendingSpaceStopRef.current = false;
+    spaceActiveRef.current = false;
     setCanStop(false);
-    setAssessingIndex(null);
     setBusy('');
   }, []);
 
   const play = useCallback(
     (lines: SpeechLine[]) => {
       stopVoice();
+      if (!lines.length) return;
       const ctl = new AbortController();
-      audio.current = ctl;
+      audioRef.current = ctl;
       setPlaying(true);
       setVoiceError('');
       void speak(lines, local, ctl.signal, voicePrefs)
@@ -343,8 +460,8 @@ function Room({
           if (!ctl.signal.aborted) setVoiceError(message(e));
         })
         .finally(() => {
-          if (audio.current === ctl) {
-            audio.current = null;
+          if (audioRef.current === ctl) {
+            audioRef.current = null;
             setPlaying(false);
           }
         });
@@ -354,93 +471,23 @@ function Room({
 
   useEffect(
     () => () => {
-      audio.current?.abort();
-      task.current?.abort();
-      feedbackTasks.current.forEach((c) => c.abort());
-      feedbackTasks.current.clear();
+      audioRef.current?.abort();
+      taskRef.current?.abort();
     },
     [],
   );
 
   useEffect(() => {
     if (suspended) {
-      cancel();
+      cancelTask();
       stopVoice();
     }
-  }, [suspended, cancel, stopVoice]);
+  }, [suspended, cancelTask, stopVoice]);
 
-  const boardRef = useRef(block);
-  boardRef.current = block;
-  useEffect(() => {
-    cancel();
-    stopVoice();
-    setError('');
-    setVoiceError('');
-    setDraft('');
-    setDictationReady(false);
-    if (readNext.current && !record.finished) {
-      readNext.current = false;
-      play(lectureSpeech(boardRef.current));
-    }
-  }, [step, record.finished, cancel, stopVoice, play]);
-
-  useEffect(() => {
-    if (record.turns.length > previousTurns.current && threadScroller.current) {
-      threadScroller.current.scrollTop = threadScroller.current.scrollHeight;
-    }
-    previousTurns.current = record.turns.length;
-  }, [record.turns.length]);
-
-  async function save(fn: (v: ClassRecord) => void) {
-    try {
-      await updateLesson(record.id, fn);
-    } catch (e) {
-      setError(message(e));
-    }
-  }
-
-  function go(next: number) {
-    if (next === step && !record.finished) return;
-    stopVoice();
-    cancel();
-    readNext.current = voice;
-    void save((v) => {
-      v.step = next;
-      v.finished = false;
-    });
-  }
-
-  async function work(kind: Exclude<typeof busy, ''>, fn: (signal: AbortSignal) => Promise<void>) {
-    if (task.current) return;
-    stopVoice();
-    setError('');
-    const ctl = new AbortController();
-    task.current = ctl;
-    setBusy(kind);
-    try {
-      await fn(ctl.signal);
-    } catch (e) {
-      if (!ctl.signal.aborted) setError(message(e));
-    } finally {
-      if (task.current === ctl) {
-        task.current = null;
-        finish.current = null;
-        setCanStop(false);
-        setAssessingIndex(null);
-        setBusy('');
-      }
-    }
-  }
-
-  function recording(signal: AbortSignal, stop: (() => void) | null) {
-    if (task.current?.signal === signal && !signal.aborted) {
-      finish.current = stop;
-      setCanStop(Boolean(stop));
-    }
-  }
-
-  const stepTurns = record.turns.filter((t) => t.step === step);
-  const latestTeacherTurn = stepTurns[stepTurns.length - 1]?.teacher;
+  const activeDueReviews = useMemo(
+    () => (material.dueReviews?.length ? material.dueReviews : (workspace?.due ?? [])),
+    [material.dueReviews, workspace?.due],
+  );
 
   const stepScoresSummary = useMemo(() => {
     const items: string[] = [];
@@ -451,163 +498,570 @@ function Room({
     return items.join('；');
   }, [block.examples, record.scores, step]);
 
-  const activeDueReviews = material.dueReviews?.length
-    ? material.dueReviews
-    : (workspace?.due ?? []);
-
-  async function answer(student: string, signal: AbortSignal) {
-    const trimmed = student.trim();
-    if (!trimmed || trimmed.length > 1000) {
-      throw new Error('请把本次发言控制在 1,000 字以内。');
-    }
-    const response = await askTeacher<Reply>(
-      'turn',
-      {
-        outline: course.source,
-        lesson: material,
-        step,
-        history: record.turns.slice(-10).map(({ sectionTitle, student: st, teacher }) => ({
-          sectionTitle,
-          student: st,
-          teacher,
-        })),
-        student: trimmed,
-        choice: block.check?.choices[record.answers[String(step)]],
-        pronunciationSummary: stepScoresSummary || undefined,
-        dueReviews: activeDueReviews.slice(0, 8),
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    await updateLesson(record.id, (v) => {
-      v.turns.push({ step, sectionTitle: block.title, student: trimmed, teacher: response });
-      const turnsOnThisStep = v.turns.filter((t) => t.step === step).length;
-      // Unlock gate when teacher signals mastery/readyForNext OR after 2 guided attempts (anti-lockout)
-      if (
-        response.readyForNext ||
-        response.masterySignal === 'passed' ||
-        turnsOnThisStep >= 2
-      ) {
-        v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
+  const saveRecord = useCallback(
+    async (fn: (v: ClassRecord) => void) => {
+      try {
+        await updateLesson(record.id, fn);
+      } catch (e) {
+        setError(message(e));
       }
-    });
-    signal.throwIfAborted();
-    setDraft('');
-    setDictationReady(false);
-    if (voice) {
-      play([
-        ...aloud(response),
-        ...(response.correction ? [{ lang: 'zh' as const, text: response.correction }] : []),
-      ]);
-    }
-  }
+    },
+    [record.id],
+  );
 
-  function send(e?: FormEvent) {
-    e?.preventDefault();
-    if (draft.trim()) void work('typing', (s) => answer(draft, s));
-  }
+  const speakUtterance = useCallback(
+    (u: LiveUtterance) => {
+      if (!stateRef.current.voice) return;
+      const lines: SpeechLine[] = [
+        ...aloud({ ja: u.ja, zh: u.zh }, u.speakOrder || 'zh_first'),
+        ...(u.correction ? [{ lang: 'zh' as const, text: u.correction }] : []),
+      ];
+      play(lines);
+    },
+    [play],
+  );
 
-  function onTextareaKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && draft.trim() && !busy) {
-      e.preventDefault();
-      send();
-    }
-  }
+  const applyTeacherReply = useCallback(
+    async (
+      response: Reply,
+      targetStep: number,
+      studentTextForHistory: string | null,
+      studentEcho?: string,
+    ) => {
+      const nextStep =
+        response.advanceStep && targetStep + 1 < material.sections.length
+          ? targetStep + 1
+          : targetStep;
+      const targetSec = material.sections[nextStep];
+      const nextCard = enrichFocusCard(response.focusCard, targetSec);
 
-  // Speech dictation fills the draft box for verification instead of auto-firing raw ASR.
-  function dictate() {
-    void work('dictating', async (signal) => {
-      const text = await takeDictation(signal, (stop) => recording(signal, stop));
-      signal.throwIfAborted();
-      setDraft((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-      setDictationReady(true);
-    });
-  }
-
-  function assess(index: number) {
-    const line = block.examples[index];
-    if (!line) return;
-    setAssessingIndex(index);
-    void work('assessing', async (signal) => {
-      const result = await assessLocally(line.ja, signal, (stop) => recording(signal, stop));
-      signal.throwIfAborted();
-      const edits = result.phoneComparison?.edits ?? [];
-      const firstEdit = edits[0];
-      let hint = firstEdit
-        ? `请对照示范重听第 ${firstEdit.at + 1} 个音素（目标 ${formatPhoneSymbol(firstEdit.expected)} → 识别 ${formatPhoneSymbol(firstEdit.heard)}）。`
-        : '本次检测到的音素与示范一致，清晰度很棒！';
-      if (firstEdit?.expected === 'cl')
-        hint = '请听示范中的促音「っ」，在下一个辅音前留足一拍停顿再读。';
-      if (firstEdit?.expected === 'N')
-        hint = '请保留拨音「ん」的鼻音一拍，再顺滑接下一个音。';
-
-      const key = `${step}/${index}`;
-      const passedLine = result.scores.pronScore >= passThreshold;
-      let attemptNumber = 1;
       await updateLesson(record.id, (v) => {
-        const prevAttempts = v.scores[key]?.attempts ?? 0;
-        attemptNumber = prevAttempts + 1;
-        v.scores[key] = {
-          value: result.scores.pronScore,
-          completeness: result.scores.completenessScore,
-          recognizedText: result.recognizedText,
-          hint,
-          edits: edits.slice(0, 6),
-          attempts: attemptNumber,
-        };
-        if (passedLine) {
-          v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
+        if (studentTextForHistory) {
+          v.turns.push({
+            step: targetStep,
+            sectionTitle: material.sections[targetStep].title,
+            student: studentTextForHistory,
+            teacher: response,
+          });
+        }
+        const turnsOnStep = v.turns.filter((t) => t.step === targetStep).length;
+        if (
+          response.readyForNext ||
+          response.advanceStep ||
+          response.masterySignal === 'passed' ||
+          turnsOnStep >= 2
+        ) {
+          v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(targetStep)]: true };
+        }
+        if (nextStep !== v.step) {
+          v.step = nextStep;
         }
       });
 
-      // Release the busy lock immediately once local acoustic scoring is saved;
-      // refine the coaching tip asynchronously in the background without blocking UI actions.
-      feedbackTasks.current.get(key)?.abort();
-      const fbCtl = new AbortController();
-      feedbackTasks.current.set(key, fbCtl);
-      const recordId = record.id;
-      const expectedAttempt = attemptNumber;
-      void requestPronunciationFeedback({
-        referenceText: line.ja,
-        language: 'ja-JP',
-        passThreshold,
-        adviceLanguage: 'zh-CN',
-        result,
-        signal: fbCtl.signal,
-      })
-        .then(async (teacher) => {
-          if (fbCtl.signal.aborted || !teacher.advice) return;
-          await updateLesson(recordId, (v) => {
-            const cur = v.scores[key];
-            if (cur && (cur.attempts ?? 1) === expectedAttempt) {
-              v.scores[key] = { ...cur, hint: teacher.advice };
-            }
-          });
-        })
-        .catch(() => {
-          /* Local acoustic phoneme feedback stays visible offline or on timeout. */
-        })
-        .finally(() => {
-          if (feedbackTasks.current.get(key) === fbCtl) {
-            feedbackTasks.current.delete(key);
+      const utterance: LiveUtterance = {
+        ja: response.ja,
+        zh: response.zh,
+        correction: response.correction,
+        hint: response.hint,
+        readyForNext: response.readyForNext,
+        readyReason: response.readyReason,
+        speakOrder: response.speakOrder || 'zh_first',
+        studentEcho,
+      };
+      setLiveUtterance(utterance);
+      setLiveCard(nextCard);
+      setMicMode(nextCard.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
+      speakUtterance(utterance);
+    },
+    [material.sections, record.id, speakUtterance],
+  );
+
+  const callTeacherEvent = useCallback(
+    async (params: {
+      eventType:
+        | 'start_lesson'
+        | 'student_speech'
+        | 'pronunciation_result'
+        | 'quiz_answer'
+        | 'next_step'
+        | 'hint_request';
+      studentPrompt: string;
+      historyStudentLabel: string | null;
+      studentEcho?: string;
+      targetStep?: number;
+      choiceText?: string;
+      fallback?: () => { utterance: LiveUtterance; card: FocusCard };
+    }) => {
+      const targetStep = params.targetStep ?? stateRef.current.step;
+      const sec = material.sections[targetStep];
+      stopVoice();
+      setError('');
+      setSoftNotice('');
+      const ctl = new AbortController();
+      taskRef.current = ctl;
+      setBusy('thinking');
+      try {
+        const response = await askTeacher<Reply>(
+          'turn',
+          {
+            outline: course.source,
+            lesson: material,
+            step: targetStep,
+            eventType: params.eventType,
+            history: stateRef.current.record.turns
+              .slice(-10)
+              .map(({ sectionTitle, student: st, teacher }) => ({
+                sectionTitle,
+                student: st,
+                teacher,
+              })),
+            student: params.studentPrompt,
+            choice:
+              params.choiceText ??
+              sec.check?.choices[stateRef.current.record.answers[String(targetStep)]],
+            pronunciationSummary: stepScoresSummary || undefined,
+            dueReviews: activeDueReviews.slice(0, 8),
+          },
+          ctl.signal,
+        );
+        ctl.signal.throwIfAborted();
+        await applyTeacherReply(
+          response,
+          targetStep,
+          params.historyStudentLabel,
+          params.studentEcho,
+        );
+      } catch (e) {
+        if (ctl.signal.aborted) return;
+        if (params.fallback) {
+          const fb = params.fallback();
+          setLiveUtterance(fb.utterance);
+          setLiveCard(fb.card);
+          setMicMode(fb.card.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
+          setSoftNotice('当前未连上对话大模型，已切至本地陪练脚本；右上角「模型设置」配好 API Key 后可开启自由对话。');
+          speakUtterance(fb.utterance);
+        } else {
+          setError(message(e));
+        }
+      } finally {
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          setBusy('');
+        }
+      }
+    },
+    [
+      activeDueReviews,
+      applyTeacherReply,
+      course.source,
+      material,
+      speakUtterance,
+      stepScoresSummary,
+      stopVoice,
+    ],
+  );
+
+  // Start / resume the 1-on-1 live class call
+  const startLiveClass = useCallback(() => {
+    setInCall(true);
+    const sec = material.sections[step];
+    const hasHistory = record.turns.length > 0;
+    const lastTurn = record.turns[record.turns.length - 1];
+    if (hasHistory && lastTurn) {
+      const resumedCard = enrichFocusCard(lastTurn.teacher.focusCard, sec);
+      const resumedUtterance: LiveUtterance = {
+        ja: lastTurn.teacher.ja,
+        zh: lastTurn.teacher.zh,
+        correction: lastTurn.teacher.correction,
+        hint: lastTurn.teacher.hint,
+        readyForNext: lastTurn.teacher.readyForNext,
+        readyReason: lastTurn.teacher.readyReason,
+        speakOrder: lastTurn.teacher.speakOrder || 'zh_first',
+      };
+      setLiveCard(resumedCard);
+      setLiveUtterance(resumedUtterance);
+      setMicMode(resumedCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+      if (voice) {
+        play([
+          { lang: 'zh', text: `欢迎回来，我们接着刚才的「${sec.title}」继续练。` },
+          ...aloud(resumedUtterance, resumedUtterance.speakOrder || 'zh_first'),
+        ]);
+      }
+      return;
+    }
+
+    const initialCard = defaultFocusCardForSection(sec);
+    setLiveCard(initialCard);
+    setLiveUtterance({
+      ja: sec.teacher.ja,
+      zh: '老师正在连线开场，马上开始上课。',
+      speakOrder: 'zh_first',
+    });
+
+    void callTeacherEvent({
+      eventType: 'start_lesson',
+      targetStep: step,
+      studentPrompt: `学生刚刚点击了「开始一对一上课」，进入本课第 ${step + 1} 阶段「${sec.title}」。请你以真人私教口吻简短平淡地打招呼并开讲第一个核心点，贴出第一张 focusCard，然后把话头交给学生。`,
+      historyStudentLabel: null,
+      fallback: () => ({
+        utterance: {
+          ja: sec.question.ja,
+          zh: `${sec.teacher.zh} ${sec.question.zh}`.slice(0, 320),
+          speakOrder: 'zh_first',
+        },
+        card: initialCard,
+      }),
+    });
+  }, [callTeacherEvent, local, material.sections, play, record.turns, step, voice]);
+
+  // Move to another lesson phase (and let the teacher immediately lead it!)
+  const goToStep = useCallback(
+    (nextStep: number) => {
+      if (nextStep < 0 || nextStep >= material.sections.length) return;
+      stopVoice();
+      cancelTask();
+      setShowDrawer(false);
+      setError('');
+      void saveRecord((v) => {
+        v.step = nextStep;
+        v.finished = false;
+      });
+      const nextSec = material.sections[nextStep];
+      const nextCard = defaultFocusCardForSection(nextSec);
+      setLiveCard(nextCard);
+      setMicMode(nextCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+      if (!stateRef.current.inCall) return;
+
+      void callTeacherEvent({
+        eventType: 'next_step',
+        targetStep: nextStep,
+        studentPrompt: `我们现在进入本课第 ${nextStep + 1} 阶段「${nextSec.title}」（目标：${nextSec.goal || nextSec.title}）。请用简短平实的口语自然引入这一步，贴出 1 张最合适的 focusCard 并提出第 1 个小互动。`,
+        historyStudentLabel: null,
+        fallback: () => ({
+          utterance: {
+            ja: nextSec.question.ja,
+            zh: `${nextSec.teacher.zh} ${nextSec.question.zh}`.slice(0, 320),
+            speakOrder: 'zh_first',
+          },
+          card: nextCard,
+        }),
+      });
+    },
+    [callTeacherEvent, cancelTask, local, material.sections, saveRecord, stopVoice],
+  );
+
+  // Send spoken or typed student text straight to teacher
+  const submitStudentText = useCallback(
+    (rawText: string, eventType: 'student_speech' | 'hint_request' = 'student_speech') => {
+      const trimmed = rawText.trim();
+      if (!trimmed || stateRef.current.busy) return;
+      setDraft('');
+      void callTeacherEvent({
+        eventType,
+        studentPrompt: trimmed,
+        historyStudentLabel: trimmed,
+        studentEcho: trimmed,
+      });
+    },
+    [callTeacherEvent],
+  );
+
+  const registerStop = useCallback((signal: AbortSignal, stop: (() => void) | null) => {
+    if (taskRef.current?.signal === signal && !signal.aborted) {
+      finishRef.current = stop;
+      setCanStop(Boolean(stop));
+      if (stop && pendingSpaceStopRef.current) {
+        pendingSpaceStopRef.current = false;
+        const heldMs = performance.now() - spaceDownAtRef.current;
+        if (heldMs < 240) {
+          cancelTask();
+        } else {
+          stop();
+        }
+      }
+    }
+  }, [cancelTask]);
+
+  // One-tap speak & auto-send (Voice Chat mode)
+  const startVoiceChatTurn = useCallback(() => {
+    if (taskRef.current) return;
+    stopVoice();
+    setError('');
+    const ctl = new AbortController();
+    taskRef.current = ctl;
+    setBusy('listening');
+
+    void (async () => {
+      try {
+        const text = await takeDictation(ctl.signal, (stop) => {
+          registerStop(ctl.signal, stop);
+          if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
+            setBusy('transcribing');
           }
         });
-    });
-  }
+        ctl.signal.throwIfAborted();
+        // Release recording lock and hand straight to teacher
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          finishRef.current = null;
+          setCanStop(false);
+          setBusy('');
+        }
+        await callTeacherEvent({
+          eventType: 'student_speech',
+          studentPrompt: text,
+          historyStudentLabel: text,
+          studentEcho: text,
+        });
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(message(e));
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          finishRef.current = null;
+          setCanStop(false);
+          setBusy('');
+        }
+      }
+    })();
+  }, [callTeacherEvent, registerStop, stopVoice]);
 
-  function choose(index: number) {
-    if (!block.check) return;
-    void save((v) => {
-      v.answers[String(step)] = index;
-      v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
-    });
-  }
+  // Shadowing mode: record -> local HuBERT+SenseVoice score -> teacher reacts aloud immediately!
+  const startShadowTurn = useCallback(() => {
+    if (taskRef.current) return;
+    const card = stateRef.current.liveCard;
+    const curStep = stateRef.current.step;
+    const sec = material.sections[curStep];
+    const matchedExIdx =
+      typeof card.exampleIndex === 'number' && sec.examples[card.exampleIndex]
+        ? card.exampleIndex
+        : sec.examples.findIndex((e) => e.ja === card.ja);
+    const exIdx = matchedExIdx >= 0 ? matchedExIdx : -1;
+    const targetJa = card.ja || (exIdx >= 0 ? sec.examples[exIdx]?.ja : sec.examples[0]?.ja) || sec.question.ja;
+    if (!targetJa) {
+      startVoiceChatTurn();
+      return;
+    }
 
-  function unlockCurrentStep() {
-    void save((v) => {
-      v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
-    });
-  }
+    stopVoice();
+    setError('');
+    const ctl = new AbortController();
+    taskRef.current = ctl;
+    setBusy('listening');
+
+    void (async () => {
+      try {
+        const result = await assessLocally(targetJa, ctl.signal, (stop) => {
+          registerStop(ctl.signal, stop);
+          if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
+            setBusy('scoring');
+          }
+        });
+        ctl.signal.throwIfAborted();
+
+        const edits = result.phoneComparison?.edits ?? [];
+        const firstEdit = edits[0];
+        let localHint = firstEdit
+          ? `第 ${firstEdit.at + 1} 个音素（目标 ${formatPhoneSymbol(firstEdit.expected)}，实际听到 ${formatPhoneSymbol(firstEdit.heard)}）`
+          : '音素整体清晰准确';
+        if (firstEdit?.expected === 'cl') {
+          localHint = '促音「っ」停顿稍微短了一点，在下一个辅音前留足一拍停顿';
+        }
+        if (firstEdit?.expected === 'N') {
+          localHint = '拨音「ん」的鼻音再留稳一拍';
+        }
+
+        const passed = result.scores.pronScore >= passThreshold;
+        let attemptNumber = 1;
+        setAdHocScore({ ja: targetJa, value: result.scores.pronScore, hint: localHint });
+        if (exIdx >= 0) {
+          const key = `${curStep}/${exIdx}`;
+          await updateLesson(record.id, (v) => {
+            const prevAttempts = v.scores[key]?.attempts ?? 0;
+            attemptNumber = prevAttempts + 1;
+            v.scores[key] = {
+              value: result.scores.pronScore,
+              completeness: result.scores.completenessScore,
+              recognizedText: result.recognizedText,
+              hint: localHint,
+              edits: edits.slice(0, 6),
+              attempts: attemptNumber,
+            };
+            if (passed) {
+              v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(curStep)]: true };
+            }
+          });
+        } else if (passed) {
+          await updateLesson(record.id, (v) => {
+            v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(curStep)]: true };
+          });
+        }
+
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          finishRef.current = null;
+          setCanStop(false);
+          setBusy('');
+        }
+
+        const editSummary = edits.length
+          ? edits
+              .slice(0, 3)
+              .map((ed) => `#${ed.at + 1} ${formatPhoneSymbol(ed.expected)}→${formatPhoneSymbol(ed.heard)}`)
+              .join('，')
+          : '无明显音素偏差';
+        const nextExampleIdx = exIdx + 1 < sec.examples.length ? exIdx + 1 : -1;
+
+        await callTeacherEvent({
+          eventType: 'pronunciation_result',
+          targetStep: curStep,
+          studentPrompt: `【跟读评测回报】学生第 ${attemptNumber} 次跟读「${targetJa}」，本机音素匹配度 ${result.scores.pronScore}%（过关线 ${passThreshold}%，${passed ? '已达标' : '未达标'}），识别结果「${result.recognizedText || '未识别'}」，音素差异：${editSummary}。请立刻用平淡自然的私教口语点评，并决定是否再练一次或切到下一句（${nextExampleIdx >= 0 ? `下一句 exampleIndex=${nextExampleIdx}：「${sec.examples[nextExampleIdx].ja}」` : '本环节例句已练完，可切入随堂题或下一环节'}）。`,
+          historyStudentLabel: `跟读「${targetJa}」（音素匹配 ${result.scores.pronScore}%）`,
+          studentEcho: `跟读「${result.recognizedText || targetJa}」 · ${result.scores.pronScore}%`,
+          fallback: () => {
+            const shouldMoveNext = passed || attemptNumber >= 2;
+            const nextCard =
+              shouldMoveNext && nextExampleIdx >= 0
+                ? defaultFocusCardForSection(sec, nextExampleIdx)
+                : shouldMoveNext && sec.check
+                  ? { kind: 'quiz' as const, title: '随堂小测', ja: sec.question.ja, zh: sec.question.zh }
+                  : card;
+            return {
+              utterance: {
+                ja: shouldMoveNext && nextCard.ja ? nextCard.ja : targetJa,
+                zh: passed
+                  ? `这句音素匹配 ${result.scores.pronScore}%，读得很稳。${nextExampleIdx >= 0 ? '我们接着练下一句。' : '这部分跟读过关了。'}`
+                  : `这次匹配 ${result.scores.pronScore}%，主要注意${localHint}。${attemptNumber >= 2 ? '先记下来，我们继续下一句。' : '听我示范一遍，再试一次。'}`,
+                speakOrder: 'zh_first',
+                studentEcho: `跟读「${result.recognizedText || targetJa}」 · ${result.scores.pronScore}%`,
+              },
+              card: nextCard,
+            };
+          },
+        });
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(message(e));
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          finishRef.current = null;
+          setCanStop(false);
+          setBusy('');
+        }
+      }
+    })();
+  }, [
+    callTeacherEvent,
+    material.sections,
+    passThreshold,
+    record.id,
+    registerStop,
+    startVoiceChatTurn,
+    stopVoice,
+  ]);
+
+  const handlePrimaryMicClick = useCallback(() => {
+    if (busy === 'listening' && canStop) {
+      finishRef.current?.();
+      return;
+    }
+    if (busy) return;
+    if (micMode === 'shadow' && liveCard.kind === 'shadow' && local) {
+      startShadowTurn();
+    } else {
+      startVoiceChatTurn();
+    }
+  }, [busy, canStop, liveCard.kind, local, micMode, startShadowTurn, startVoiceChatTurn]);
+
+  // Hold Spacebar anywhere outside text inputs for instant Push-to-Talk (with Barge-in!)
+  useEffect(() => {
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const st = stateRef.current;
+      if (!st.inCall || st.record.finished || st.suspended || st.showDrawer || !st.local) return;
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      if (st.busy || spaceActiveRef.current) return;
+      spaceActiveRef.current = true;
+      pendingSpaceStopRef.current = false;
+      spaceDownAtRef.current = performance.now();
+      if (st.micMode === 'shadow' && st.liveCard.kind === 'shadow') {
+        startShadowTurn();
+      } else {
+        startVoiceChatTurn();
+      }
+    };
+
+    const onKeyUp = (e: globalThis.KeyboardEvent) => {
+      if (e.code !== 'Space' || !spaceActiveRef.current) return;
+      e.preventDefault();
+      spaceActiveRef.current = false;
+      const heldMs = performance.now() - spaceDownAtRef.current;
+      if (finishRef.current) {
+        if (heldMs < 240) {
+          cancelTask();
+        } else {
+          finishRef.current();
+        }
+      } else {
+        pendingSpaceStopRef.current = true;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [cancelTask, startShadowTurn, startVoiceChatTurn]);
+
+  const chooseQuizOption = useCallback(
+    (index: number) => {
+      if (!block.check || busy) return;
+      const choiceText = block.check.choices[index];
+      const isRight = index === block.check.correct;
+      void saveRecord((v) => {
+        v.answers[String(step)] = index;
+        v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
+      });
+      void callTeacherEvent({
+        eventType: 'quiz_answer',
+        targetStep: step,
+        choiceText,
+        studentPrompt: `【随堂题作答】学生选择了「${choiceText}」（${isRight ? '回答正确' : `回答有误，正确答案是「${block.check.choices[block.check.correct]}」`}）。请用 2 句平淡自然的口语讲清原因，${isRight ? '并顺势推进到下一个环节（advanceStep=true）' : '帮助学生理清区别后再确认一次'}。`,
+        historyStudentLabel: `随堂选择题：${choiceText}（${isRight ? '正确' : '错误'}）`,
+        studentEcho: `选择了：${choiceText}`,
+        fallback: () => ({
+          utterance: {
+            ja: block.check!.feedback.ja,
+            zh: `${isRight ? '答对了。' : '这题选偏了一点。'}${block.check!.feedback.zh}`,
+            readyForNext: isRight,
+            speakOrder: 'zh_first',
+            studentEcho: `选择了：${choiceText}`,
+          },
+          card: liveCard,
+        }),
+      });
+    },
+    [block.check, busy, callTeacherEvent, liveCard, saveRecord, step],
+  );
+
+  const handleTextSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft.trim() || busy) return;
+    submitStudentText(draft, 'student_speech');
+  };
+
+  const handleTextKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setShowTextInput(false);
+    }
+  };
 
   const gateEval = useMemo(
     () =>
@@ -621,7 +1075,6 @@ function Room({
     [material, record.answers, record.scores, record.turns, record.remediationRounds],
   );
 
-  // Collect SRS signals from live teacher turns + pronunciation attempts + unit targets
   const collectArchiveSignals = useCallback((): SrsSignal[] => {
     const map = new Map<string, SrsSignal>();
     for (const turn of record.turns) {
@@ -629,7 +1082,6 @@ function Room({
         map.set(sig.id || sig.term, sig);
       }
     }
-    // Also include example items that were practiced with HuBERT
     material.sections.forEach((sec, sIdx) => {
       sec.examples.forEach((ex, eIdx) => {
         const sc = record.scores[`${sIdx}/${eIdx}`];
@@ -656,7 +1108,6 @@ function Room({
         }
       });
     });
-    // Ensure unit core grammar gets at least 1 signal if lesson was completed
     if (map.size === 0 && material.unitId) {
       map.set(material.title, {
         term: material.title.slice(0, 80),
@@ -668,180 +1119,157 @@ function Room({
     return Array.from(map.values()).slice(0, 30);
   }, [record.turns, record.scores, material, passThreshold, gateEval]);
 
-  function archiveToSrs(advanceNextUnit: boolean) {
-    void work('archiving', async (signal) => {
-      let advanceUnit: string | undefined;
-      if (advanceNextUnit && material.unitId && /^N[1-5]-\d{2}$/.test(material.unitId)) {
-        const [lvl, numStr] = material.unitId.split('-');
-        advanceUnit = `${lvl}-${String(Number(numStr) + 1).padStart(2, '0')}`;
+  const archiveToSrs = (advanceNextUnit: boolean) => {
+    if (taskRef.current) return;
+    stopVoice();
+    setError('');
+    const ctl = new AbortController();
+    taskRef.current = ctl;
+    setBusy('archiving');
+    void (async () => {
+      try {
+        let advanceUnit: string | undefined;
+        if (advanceNextUnit && material.unitId && /^N[1-5]-\d{2}$/.test(material.unitId)) {
+          const [lvl, numStr] = material.unitId.split('-');
+          advanceUnit = `${lvl}-${String(Number(numStr) + 1).padStart(2, '0')}`;
+        }
+        const res = await archiveLessonToSrs(
+          {
+            unitId: material.unitId,
+            lessonTitle: material.title,
+            decision: gateEval.decision,
+            weakPoints: gateEval.weakPoints,
+            signals: collectArchiveSignals(),
+            advanceUnit,
+            summaryLine: `随堂题 ${gateEval.metrics.quizRight}/${gateEval.metrics.quizTotal} · 跟读达标 ${gateEval.metrics.pronPassed}/${gateEval.metrics.pronAttempted} · 师生互动 ${gateEval.metrics.turnsCount} 轮`,
+          },
+          ctl.signal,
+        );
+        ctl.signal.throwIfAborted();
+        await updateLesson(record.id, (v) => {
+          v.archivedAt = res.today;
+        });
+        setArchiveNotice(`已同步艾宾浩斯账本（入账 ${res.recorded} 项），并写入课后复盘 ${res.logPath}。`);
+        refreshWorkspace();
+      } catch (e) {
+        if (!ctl.signal.aborted) setError(message(e));
+      } finally {
+        if (taskRef.current === ctl) {
+          taskRef.current = null;
+          setBusy('');
+        }
       }
-      const res = await archiveLessonToSrs(
-        {
-          unitId: material.unitId,
-          lessonTitle: material.title,
-          decision: gateEval.decision,
-          weakPoints: gateEval.weakPoints,
-          signals: collectArchiveSignals(),
-          advanceUnit,
-          summaryLine: `随堂题 ${gateEval.metrics.quizRight}/${gateEval.metrics.quizTotal} · 跟读达标 ${gateEval.metrics.pronPassed}/${gateEval.metrics.pronAttempted} · 师生互动 ${gateEval.metrics.turnsCount} 轮`,
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      await updateLesson(record.id, (v) => {
-        v.archivedAt = res.today;
-      });
-      setArchiveNotice(
-        `已同步艾宾浩斯账本（入账 ${res.recorded} 项），并生成课后日志 ${res.logPath}！`,
-      );
-      refreshWorkspace();
-    });
-  }
+    })();
+  };
 
-  function startRemediation() {
+  const endClassForReport = () => {
+    stopVoice();
+    cancelTask();
+    void saveRecord((v) => {
+      v.finished = true;
+    });
+  };
+
+  const startRemediation = () => {
     const practiceIdx = material.sections.findIndex((s) => s.kind === 'practice');
     const targetStep = practiceIdx >= 0 ? practiceIdx : Math.max(0, material.sections.length - 1);
-    void save((v) => {
+    void saveRecord((v) => {
       v.remediationRounds = (v.remediationRounds ?? 0) + 1;
       v.finished = false;
       v.step = targetStep;
     });
-  }
+    setInCall(true);
+    goToStep(targetStep);
+  };
 
-  const picked = record.answers[String(step)];
-  const stepUnlocked =
-    Boolean(record.unlockedSteps?.[String(step)]) ||
-    picked !== undefined ||
-    block.gateMode !== 'quiz';
+  const matchedCardIdx =
+    typeof liveCard.exampleIndex === 'number' && block.examples[liveCard.exampleIndex]
+      ? liveCard.exampleIndex
+      : block.examples.findIndex((e) => e.ja === liveCard.ja);
+  const currentExampleIdx = matchedCardIdx >= 0 ? matchedCardIdx : 0;
+  const currentCardScore =
+    matchedCardIdx >= 0
+      ? record.scores[`${step}/${matchedCardIdx}`]
+      : adHocScore && adHocScore.ja === liveCard.ja
+        ? adHocScore
+        : undefined;
+  const pickedQuiz = record.answers[String(step)];
 
-  const stepPronPassedCount = block.examples.filter(
-    (_, idx) => (record.scores[`${step}/${idx}`]?.value ?? 0) >= passThreshold,
-  ).length;
+  const orbState =
+    busy === 'listening'
+      ? 'listening'
+      : busy === 'transcribing' || busy === 'thinking' || busy === 'scoring'
+        ? 'thinking'
+        : playing
+          ? 'speaking'
+          : 'idle';
 
-  function audioButton(p: Pair) {
-    return (
-      <button
-        className="jp-icon"
-        type="button"
-        aria-label="朗读老师的双语回复"
-        disabled={!!busy}
-        onClick={() => play(aloud(p))}
-      >
-        <Volume2 size={15} />
-      </button>
-    );
-  }
+  const orbStatusText =
+    busy === 'listening'
+      ? micMode === 'shadow'
+        ? '正在听你跟读… 松开空格或再点结束'
+        : '正在听你说… 松开空格或再点发送'
+      : busy === 'transcribing'
+        ? '正在转写你的语音…'
+        : busy === 'scoring'
+          ? '正在比对日语音素…'
+          : busy === 'thinking'
+            ? '老师正在组织回应…'
+            : playing
+              ? '老师正在讲课 · 按空格或点麦克风可随时插话'
+              : micMode === 'shadow' && liveCard.kind === 'shadow'
+                ? '轮到你跟读 · 按住空格或点下方麦克风'
+                : '轮到你开口 · 按住空格或点麦克风直接说';
 
   return (
-    <div className="jp-shell">
-      <aside className="jp-course">
-        <p className="jp-kicker">
-          {material.unitId ? `JLPT ${material.unitId}` : '课程目录'}
-        </p>
-        <h2>{course.plan.title}</h2>
-        <button type="button" className="jp-course-picker" onClick={outline}>
-          {material.unitId
-            ? `切换单元 / 大纲`
-            : `第 ${record.index + 1} 课 / 共 ${course.plan.lessons.length} 课`}{' '}
-          <ArrowRight size={14} />
-        </button>
-
-        {/* Pacing Timer */}
-        <div className="jp-timer-card">
-          <Clock size={14} />
-          <span>
-            {formatTimer(elapsedSec)}
-            {material.durationMinutes ? ` / 约 ${material.durationMinutes} 分钟` : ''}
-          </span>
-        </div>
-
-        <nav aria-label="本课环节">
-          {material.sections.map((s, i) => {
-            const doneStep =
-              Boolean(record.unlockedSteps?.[String(i)]) ||
-              (s.check ? record.answers[String(i)] === s.check.correct : false);
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-current={i === step && !record.finished ? 'step' : undefined}
-                onClick={() => go(i)}
-              >
-                <span className="jp-stage-index">
-                  {doneStep ? <Check size={13} /> : String(i + 1).padStart(2, '0')}
-                </span>
-                <span>
-                  <small>
-                    {kinds[s.kind]}
-                    {s.durationMinutes ? ` · ${s.durationMinutes}m` : ''}
-                  </small>
-                  {s.title}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="jp-goals">
-          <h3>本课目标</h3>
-          <ul>
-            {material.goals.map((g) => (
-              <li key={g}>{g}</li>
-            ))}
-          </ul>
-        </div>
-
-        {activeDueReviews.length > 0 && (
-          <div className="jp-srs-box">
-            <h3>今日夹带复习（{activeDueReviews.length}）</h3>
-            <div className="jp-srs-chips">
-              {activeDueReviews.slice(0, 8).map((item) => (
-                <span
-                  key={item.id}
-                  className={item.weak ? 'jp-chip-weak' : 'jp-chip-due'}
-                  title={`${item.reading} · ${item.meaningZh}${item.note ? `｜${item.note}` : ''}`}
+    <div className="jp-call-shell">
+      {/* Slim Live Call Sub-Header */}
+      <div className="jp-call-bar">
+        <div className="jp-call-bar-left">
+          <button type="button" className="jp-unit-pill" onClick={outline}>
+            <span>{material.unitId || `第 ${record.index + 1} 课`}</span>
+            <strong>{material.title}</strong>
+          </button>
+          <div className="jp-phase-dots" role="navigation" aria-label="本课进度">
+            {material.sections.map((s, i) => {
+              const active = i === step && !record.finished;
+              const done = Boolean(record.unlockedSteps?.[String(i)]);
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  className={`jp-phase-dot ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}`}
+                  title={`${i + 1}. ${kinds[s.kind]} · ${s.title}`}
+                  onClick={() => goToStep(i)}
                 >
-                  {item.weak ? '薄弱·' : ''}
-                  {item.label}
-                </span>
-              ))}
-            </div>
+                  {kinds[s.kind]}
+                </button>
+              );
+            })}
           </div>
-        )}
-
-        <Link className="jp-other" href="/pronunciation/new">
-          <Headphones size={15} />
-          单独练发音
-        </Link>
-      </aside>
-
-      <main className="jp-board">
-        <div className="jp-board-head">
-          <p className="jp-kicker">
-            {material.unitId ? `${material.unitId} · 过关线 ${passThreshold}%` : `第 ${record.index + 1} 课`}
-          </p>
-          {!record.finished && (
-            <span
-              className={`jp-gate-pill ${
-                record.unlockedSteps?.[String(step)] ? 'is-pass' : 'is-pending'
-              }`}
-            >
-              {record.unlockedSteps?.[String(step)] ? (
-                <>
-                  <CheckCircle2 size={13} /> 本环节互动已过关
-                </>
-              ) : (
-                <>
-                  <ShieldCheck size={13} /> 互动检验进行中
-                </>
-              )}
-            </span>
+        </div>
+        <div className="jp-call-bar-right">
+          <span className="jp-call-timer">
+            <Clock size={13} />
+            {formatTimer(elapsedSec)}
+          </span>
+          <button type="button" className="jp-plain" onClick={() => setShowDrawer(true)}>
+            <NotebookText size={14} />
+            课堂笔记 ({record.turns.length})
+          </button>
+          {inCall && !record.finished && (
+            <button type="button" className="jp-plain jp-end-btn" onClick={endClassForReport}>
+              <PhoneOff size={14} />
+              下课复盘
+            </button>
           )}
         </div>
-        <h1>{material.title}</h1>
+      </div>
 
+      {/* Main Centered Stage */}
+      <main className="jp-call-main">
         {record.finished ? (
-          <section className="jp-summary">
+          <section className="jp-summary jp-call-summary">
             <div className="jp-gate-header">
               <span className={`jp-summary-check is-${gateEval.decision.toLowerCase()}`}>
                 {gateEval.decision === 'HOLD' ? <AlertTriangle size={20} /> : <Check size={20} />}
@@ -860,7 +1288,6 @@ function Room({
 
             <p className="jp-gate-summary">{gateEval.summary}</p>
 
-            {/* 3-Dimension Gate Breakdown */}
             <div className="jp-dim-grid">
               <div className={`jp-dim-card is-${gateEval.dimensions.comprehension}`}>
                 <small>核心理解与随堂测（40%）</small>
@@ -874,11 +1301,13 @@ function Room({
                 <strong>
                   {gateEval.metrics.pronPassed} / {gateEval.metrics.pronAttempted} 句达标
                 </strong>
-                <span>过关线 {gateEval.passThreshold}% · {gateEval.dimensions.pronunciation}</span>
+                <span>
+                  过关线 {gateEval.passThreshold}% · {gateEval.dimensions.pronunciation}
+                </span>
               </div>
               <div className={`jp-dim-card is-${gateEval.dimensions.communication}`}>
                 <small>情景交际输出（30%）</small>
-                <strong>{gateEval.metrics.turnsCount} 轮有效对话</strong>
+                <strong>{gateEval.metrics.turnsCount} 轮语音互动</strong>
                 <span>老师确认 {gateEval.metrics.teacherPassedSteps} 个环节</span>
               </div>
             </div>
@@ -904,416 +1333,585 @@ function Room({
               {gateEval.decision === 'HOLD' && (
                 <button type="button" className="jp-primary" onClick={startRemediation}>
                   <RefreshCw size={15} />
-                  进入 2 分钟定向微补救（第 {(record.remediationRounds ?? 0) + 1}/2 轮）
+                  进入 2 分钟微补救（第 {(record.remediationRounds ?? 0) + 1}/2 轮）
                 </button>
               )}
               {workspace?.available && (
-                <>
-                  <button
-                    type="button"
-                    className={gateEval.decision === 'HOLD' ? '' : 'jp-primary'}
-                    disabled={!!busy}
-                    onClick={() => archiveToSrs(gateEval.decision === 'PASS')}
-                  >
-                    {busy === 'archiving' ? (
-                      <Loader2 size={15} className="animate-spin" />
-                    ) : (
-                      <Save size={15} />
-                    )}
-                    {record.archivedAt
-                      ? '再次同步艾宾浩斯账本'
-                      : '归档到艾宾浩斯账本（同步 SRS & 薄弱点）'}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className={gateEval.decision === 'HOLD' ? '' : 'jp-primary'}
+                  disabled={!!busy}
+                  onClick={() => archiveToSrs(gateEval.decision === 'PASS')}
+                >
+                  {busy === 'archiving' ? (
+                    <Loader2 size={15} className="animate-spin" />
+                  ) : (
+                    <Save size={15} />
+                  )}
+                  {record.archivedAt
+                    ? '再次同步艾宾浩斯账本'
+                    : '归档到艾宾浩斯账本（同步 SRS & 薄弱点）'}
+                </button>
               )}
-              <button type="button" onClick={() => go(0)}>
-                回看本课
+              <button
+                type="button"
+                onClick={() => {
+                  setInCall(true);
+                  goToStep(0);
+                }}
+              >
+                回到课堂继续练
               </button>
               <button type="button" onClick={outline}>
-                切换单元 / 选下一课 <ArrowRight size={15} />
+                选下一单元 <ArrowRight size={15} />
               </button>
             </div>
           </section>
-        ) : (
-          <>
-            <section className="jp-chalk">
-              <div className="jp-chalk-meta">
-                <span>
-                  {kinds[block.kind]} · {step + 1} / {material.sections.length}
-                  {block.durationMinutes ? ` · 建议 ${block.durationMinutes} 分钟` : ''}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => (playing ? stopVoice() : play(lectureSpeech(block)))}
-                  disabled={!!busy}
-                >
-                  {playing ? <Square size={13} /> : <Play size={14} />}{' '}
-                  {playing ? '停止朗读' : '听老师讲'}
-                </button>
+        ) : !inCall ? (
+          /* Pre-call serene lobby */
+          <section className="jp-call-lobby">
+            <div className="jp-orb is-idle" aria-hidden="true">
+              <div className="jp-orb-ring" />
+              <div className="jp-orb-core">
+                <Headphones size={34} />
               </div>
-              <h2>{block.title}</h2>
-              {block.goal && <p className="jp-stage-goal">本环节目标：{block.goal}</p>}
-              <p className="jp-teacher-ja" lang="ja">
-                {block.teacher.ja}
-              </p>
-              <p className="jp-teacher-zh">{block.teacher.zh}</p>
-            </section>
-
-            {block.examples.length > 0 && (
-              <section className="jp-examples">
-                <div className="jp-section-head">
-                  <h3>
-                    {block.kind === 'model'
-                      ? '示范对话（支持逐句听读与音素跟读）'
-                      : block.kind === 'practice'
-                        ? `跟读闯关（达标线 ${passThreshold}% · 已达标 ${stepPronPassedCount}/${block.examples.length}）`
-                        : '课堂例句（可随时点击跟读）'}
-                  </h3>
-                </div>
-                {block.examples.map((e, i) => {
-                  const score = record.scores[`${step}/${i}`];
-                  const passed = score ? score.value >= passThreshold : false;
-                  const isRecordingThis = busy === 'assessing' && assessingIndex === i;
-                  return (
-                    <div className="jp-example" key={i}>
-                      <div>
-                        {e.speaker && <small>{e.speaker}</small>}
-                        <p lang="ja">{e.ja}</p>
-                        <span lang="ja">{e.kana}</span>
-                        <div>{e.zh}</div>
-                      </div>
-                      <div className="jp-example-actions">
-                        <button
-                          type="button"
-                          className="jp-icon"
-                          aria-label={`听例句 ${i + 1}`}
-                          disabled={!!busy}
-                          onClick={() => play([{ lang: 'ja', text: e.ja }])}
-                        >
-                          <Volume2 size={16} />
-                        </button>
-                        {local && (
-                          <button
-                            type="button"
-                            className="jp-plain"
-                            disabled={!!busy && !isRecordingThis}
-                            onClick={() =>
-                              isRecordingThis && canStop ? finish.current?.() : assess(i)
-                            }
-                          >
-                            {isRecordingThis && canStop ? (
-                              <>
-                                <Square size={13} /> 结束评测
-                              </>
-                            ) : isRecordingThis ? (
-                              <>
-                                <Loader2 size={13} className="animate-spin" /> 评测中…
-                              </>
-                            ) : (
-                              <>
-                                <Mic size={14} /> {score ? '再读' : '跟读'}
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-                      {score && (
-                        <div
-                          className={`jp-score ${passed ? 'is-pass' : 'is-retry'}`}
-                          role="status"
-                        >
-                          <div className="jp-score-top">
-                            <strong>
-                              音素匹配 {score.value}%（{passed ? '已达标' : `目标 ${passThreshold}%`}）
-                            </strong>
-                            {typeof score.completeness === 'number' && (
-                              <span>完整度 {score.completeness}%</span>
-                            )}
-                            {score.attempts && score.attempts >= 2 && !passed && (
-                              <span className="jp-score-cap">已重读 {score.attempts} 次，可先记入薄弱项继续</span>
-                            )}
-                          </div>
-                          <p>{score.hint}</p>
-                          {score.recognizedText && (
-                            <p className="jp-score-asr">转写识别：{score.recognizedText}</p>
-                          )}
-                          {score.edits && score.edits.length > 0 && (
-                            <div className="jp-phone-edits">
-                              {score.edits.slice(0, 5).map((ed, idx) => (
-                                <span key={idx}>
-                                  #{ed.at + 1} {formatPhoneSymbol(ed.expected)} →{' '}
-                                  {formatPhoneSymbol(ed.heard)}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {busy === 'assessing' && (
-                  <div className="jp-actions">
-                    {canStop ? (
-                      <button
-                        type="button"
-                        className="jp-primary"
-                        onClick={() => finish.current?.()}
-                      >
-                        <Square size={13} />
-                        结束录音并评测
-                      </button>
-                    ) : (
-                      <span role="status">正在比对日语音素…</span>
-                    )}
-                    <button type="button" onClick={cancel}>
-                      取消
-                    </button>
-                  </div>
-                )}
-              </section>
-            )}
-
-            {block.check && (
-              <section className="jp-check">
-                <div className="jp-section-head">
-                  <h3>随堂检验（放行题）</h3>
-                  {!stepUnlocked && (
-                    <span className="jp-lock-tag">
-                      <Lock size={13} /> 待老师放行
-                    </span>
-                  )}
-                </div>
-
-                {!stepUnlocked ? (
-                  <div className="jp-gate-locked">
-                    <p>
-                      先在右侧和老师互动 1 轮（或在上方跟读达标 1 句），老师确认你理解核心结构后会立即放行随堂练习题。
-                    </p>
-                    <button type="button" className="jp-plain" onClick={unlockCurrentStep}>
-                      <Unlock size={14} /> 我已掌握，直接解锁做题
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <p lang="ja">{block.question.ja}</p>
-                    <p>{block.question.zh}</p>
-                    <div className="jp-choices">
-                      {block.check.choices.map((c, i) => (
-                        <button
-                          type="button"
-                          aria-pressed={i === picked}
-                          key={i}
-                          onClick={() => choose(i)}
-                        >
-                          {c}
-                        </button>
-                      ))}
-                    </div>
-                    {picked !== undefined && (
-                      <div className="jp-check-feedback" role="status">
-                        <strong>
-                          {picked === block.check.correct ? '答对了 ✓' : '再想一想'}
-                        </strong>{' '}
-                        · {block.check.feedback.zh}
-                        <p lang="ja">{block.check.feedback.ja}</p>
-                      </div>
-                    )}
-                  </>
-                )}
-              </section>
-            )}
-
-            <div className="jp-progress">
-              <button type="button" disabled={step === 0} onClick={() => go(step - 1)}>
-                <ArrowLeft size={15} />
-                上一环节
-              </button>
+            </div>
+            <p className="jp-kicker">
+              {material.unitId ? `JLPT ${material.unitId}` : course.plan.title} · 约{' '}
+              {material.durationMinutes || 35} 分钟一对一语音课
+            </p>
+            <h1>{material.title}</h1>
+            <p className="jp-lobby-sub">
+              {material.goals[0]}
+              {activeDueReviews.length > 0
+                ? ` · 今日顺带夹带复习 ${activeDueReviews.length} 项到期词`
+                : ''}
+            </p>
+            <button type="button" className="jp-call-start-btn" onClick={startLiveClass}>
+              <PhoneCall size={18} />
+              {record.turns.length > 0 ? '继续一对一上课' : '开始一对一上课'}
+            </button>
+            <p className="jp-lobby-tip">
+              开课后老师会主动开口带你一步步练。课上可按住键盘 <kbd>Space</kbd> 说话、松开发送，或直接点麦克风。
+            </p>
+          </section>
+        ) : (
+          /* Active 1-on-1 Live Voice Call Stage */
+          <section className="jp-call-stage">
+            {/* Teacher Presence Orb */}
+            <div className="jp-orb-wrap">
               <button
                 type="button"
-                className="jp-primary"
-                onClick={() =>
-                  step + 1 < material.sections.length
-                    ? go(step + 1)
-                    : void save((v) => {
-                        v.finished = true;
-                      })
-                }
+                className={`jp-orb is-${orbState}`}
+                aria-label={playing ? '停止老师说话' : '重听老师这一句'}
+                onClick={() => {
+                  if (playing) stopVoice();
+                  else if (liveUtterance) speakUtterance(liveUtterance);
+                }}
               >
-                {step + 1 < material.sections.length ? '下一环节' : '完成本课并查看放行报告'}
-                <ArrowRight size={15} />
+                <span className="jp-orb-ring" />
+                <span className="jp-orb-ring is-outer" />
+                <span className="jp-orb-core">
+                  {busy === 'listening' ? (
+                    <Mic size={30} />
+                  ) : busy === 'thinking' || busy === 'transcribing' || busy === 'scoring' ? (
+                    <Loader2 size={28} className="animate-spin" />
+                  ) : playing ? (
+                    <Volume2 size={30} />
+                  ) : (
+                    <Headphones size={28} />
+                  )}
+                </span>
               </button>
+              <span className="jp-orb-status">{orbStatusText}</span>
             </div>
-          </>
-        )}
 
-        {voiceError && (
-          <p className="jp-error" role="alert">
-            {voiceError}
-          </p>
+            {/* Minimal Live Subtitle (Current Turn Only) */}
+            <div className="jp-subtitle-box" aria-live="polite">
+              {liveUtterance?.studentEcho && (
+                <p className="jp-student-echo">你刚才说：{liveUtterance.studentEcho}</p>
+              )}
+              {liveUtterance ? (
+                <>
+                  <p className="jp-sub-ja" lang="ja">
+                    {liveUtterance.ja}
+                  </p>
+                  <p className="jp-sub-zh">{liveUtterance.zh}</p>
+                  {liveUtterance.correction && (
+                    <p className="jp-sub-correction">
+                      <b>小纠偏</b> · {liveUtterance.correction}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="jp-sub-zh">老师已就位，正在准备这一步的讲解…</p>
+              )}
+            </div>
+
+            {/* Single Focused Dynamic Card */}
+            <div className={`jp-focus-card is-${liveCard.kind}`}>
+              <div className="jp-focus-head">
+                <span className="jp-focus-badge">
+                  {liveCard.kind === 'shadow'
+                    ? `点名跟读 · 达标线 ${passThreshold}%`
+                    : liveCard.kind === 'quiz'
+                      ? '随堂小测'
+                      : liveCard.kind === 'roleplay'
+                        ? '情景对练'
+                        : '当前板书'}
+                </span>
+                <div className="jp-focus-head-actions">
+                  {liveCard.ja && (
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => play([{ lang: 'ja', text: liveCard.ja! }])}
+                    >
+                      <Play size={12} /> 听示范
+                    </button>
+                  )}
+                  {liveCard.kind === 'board' && liveCard.ja && local && (
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => {
+                        setLiveCard({ ...liveCard, kind: 'shadow' });
+                        setMicMode('shadow');
+                      }}
+                    >
+                      <Mic size={12} /> 跟读这句
+                    </button>
+                  )}
+                  {liveCard.kind === 'shadow' && block.examples.length > 1 && (
+                    <button
+                      type="button"
+                      className="jp-chip-btn"
+                      disabled={!!busy}
+                      onClick={() => {
+                        const nextIdx = (currentExampleIdx + 1) % block.examples.length;
+                        setLiveCard(defaultFocusCardForSection(block, nextIdx));
+                      }}
+                    >
+                      换下一句
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {liveCard.title && <h3 className="jp-focus-title">{liveCard.title}</h3>}
+
+              {liveCard.kind === 'quiz' && block.check ? (
+                <div className="jp-focus-quiz">
+                  <p className="jp-focus-ja" lang="ja">
+                    {block.question.ja}
+                  </p>
+                  <p className="jp-focus-zh">{block.question.zh}</p>
+                  <div className="jp-choices">
+                    {block.check.choices.map((c, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={!!busy}
+                        aria-pressed={pickedQuiz === idx}
+                        className={
+                          pickedQuiz === idx
+                            ? idx === block.check!.correct
+                              ? 'is-right'
+                              : 'is-wrong'
+                            : ''
+                        }
+                        onClick={() => chooseQuizOption(idx)}
+                      >
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {liveCard.ja && (
+                    <p className="jp-focus-ja" lang="ja">
+                      {liveCard.ja}
+                    </p>
+                  )}
+                  {liveCard.kana && (
+                    <p className="jp-focus-kana" lang="ja">
+                      {liveCard.kana}
+                    </p>
+                  )}
+                  {liveCard.zh && <p className="jp-focus-zh">{liveCard.zh}</p>}
+                  {liveCard.tip && <p className="jp-focus-tip">{liveCard.tip}</p>}
+                </>
+              )}
+
+              {liveCard.kind === 'shadow' && currentCardScore && (
+                <div
+                  className={`jp-focus-score ${
+                    currentCardScore.value >= passThreshold ? 'is-pass' : 'is-retry'
+                  }`}
+                >
+                  <strong>
+                    音素匹配 {currentCardScore.value}%（
+                    {currentCardScore.value >= passThreshold ? '已达标' : `目标 ${passThreshold}%`}）
+                  </strong>
+                  <span>{currentCardScore.hint}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Contextual Hint / Next-Step Pill */}
+            {liveUtterance?.hint && (
+              <button
+                type="button"
+                className="jp-call-pill-tip"
+                onClick={() => {
+                  setDraft(liveUtterance.hint || '');
+                  setShowTextInput(true);
+                  window.setTimeout(() => textInputRef.current?.focus(), 30);
+                }}
+              >
+                <Lightbulb size={13} /> 参考开口：{liveUtterance.hint}（可直接照着说，或点我填入）
+              </button>
+            )}
+
+            {liveUtterance?.readyForNext && step + 1 < material.sections.length && (
+              <button
+                type="button"
+                className="jp-call-advance-pill"
+                disabled={!!busy}
+                onClick={() => goToStep(step + 1)}
+              >
+                <CheckCircle2 size={14} />
+                {liveUtterance.readyReason || '这一步已经练顺了'} · 进入下一环节{' '}
+                <ArrowRight size={14} />
+              </button>
+            )}
+
+            {softNotice && <p className="jp-soft-notice">{softNotice}</p>}
+            {voiceError && (
+              <p className="jp-error" role="alert">
+                语音播报提示：{voiceError}
+              </p>
+            )}
+            {error && (
+              <p className="jp-error" role="alert">
+                {error}{' '}
+                <button type="button" className="jp-plain" onClick={settings}>
+                  模型设置
+                </button>
+              </p>
+            )}
+          </section>
         )}
       </main>
 
-      <aside className="jp-conversation" aria-label="师生互动私教">
-        <header>
-          <span className="jp-talk-icon">
-            <MessagesSquare size={19} />
-          </span>
-          <h2>AI 互动私教</h2>
-          <button
-            type="button"
-            className="jp-voice-toggle"
-            aria-pressed={voice}
-            onClick={() => {
-              setVoice(!voice);
-              if (voice) stopVoice();
-            }}
-          >
-            <Volume2 size={14} />
-            {voice ? '语音开' : '语音关'}
-          </button>
-        </header>
+      {/* Bottom Voice-Call Control Dock */}
+      {inCall && !record.finished && (
+        <footer className="jp-call-dock">
+          {showTextInput && (
+            <form className="jp-dock-textform" onSubmit={handleTextSubmit}>
+              <input
+                ref={textInputRef}
+                type="text"
+                value={draft}
+                maxLength={1000}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleTextKeyDown}
+                placeholder="输入日语回答或用中文向老师提问，按回车直接发送…"
+                disabled={!!busy}
+              />
+              <button type="submit" className="jp-primary" disabled={!draft.trim() || !!busy}>
+                <Send size={14} /> 发送
+              </button>
+              <button
+                type="button"
+                className="jp-icon"
+                aria-label="收起输入框"
+                onClick={() => setShowTextInput(false)}
+              >
+                <X size={15} />
+              </button>
+            </form>
+          )}
 
-        <div className="jp-discuss-scroll" ref={threadScroller}>
-          <div className="jp-teacher-bubble">
-            <div className="jp-bubble-label">老师引导 {audioButton(block.question)}</div>
-            <p lang="ja">{block.question.ja}</p>
-            <p>{block.question.zh}</p>
+          {liveCard.kind === 'shadow' && local && (
+            <div className="jp-mode-switch" role="group" aria-label="麦克风模式">
+              <button
+                type="button"
+                className={micMode === 'shadow' ? 'is-active' : ''}
+                onClick={() => setMicMode('shadow')}
+              >
+                跟读评测模式
+              </button>
+              <button
+                type="button"
+                className={micMode === 'chat' ? 'is-active' : ''}
+                onClick={() => setMicMode('chat')}
+              >
+                自由提问 / 对话
+              </button>
+            </div>
+          )}
+
+          <div className="jp-dock-controls">
+            <div className="jp-dock-side">
+              <button
+                type="button"
+                className="jp-dock-mini"
+                disabled={!!busy || !liveUtterance}
+                onClick={() => liveUtterance && speakUtterance(liveUtterance)}
+                title="重听老师刚才的话"
+              >
+                <RotateCcw size={16} />
+                <span>重听</span>
+              </button>
+              <button
+                type="button"
+                className={`jp-dock-mini ${!voice ? 'is-muted' : ''}`}
+                onClick={() => {
+                  setVoice(!voice);
+                  if (voice) stopVoice();
+                }}
+                title="开关老师语音"
+              >
+                {voice ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                <span>{voice ? '语音开' : '已静音'}</span>
+              </button>
+              <button
+                type="button"
+                className="jp-dock-mini"
+                disabled={!!busy}
+                onClick={() => submitStudentText('老师我有点卡壳，能用中文提示一下并给半句开口示范吗？', 'hint_request')}
+                title="卡壳求提示"
+              >
+                <Lightbulb size={16} />
+                <span>求提示</span>
+              </button>
+            </div>
+
+            {/* Central Hero Mic / PTT Button */}
+            <div className="jp-dock-center">
+              {local ? (
+                <button
+                  type="button"
+                  className={`jp-mic-hero ${busy === 'listening' ? 'is-recording' : ''} ${
+                    micMode === 'shadow' && liveCard.kind === 'shadow' ? 'is-shadow' : ''
+                  }`}
+                  disabled={!!busy && !(busy === 'listening' && canStop)}
+                  onClick={handlePrimaryMicClick}
+                >
+                  {busy === 'listening' && canStop ? (
+                    <Square size={22} />
+                  ) : busy === 'thinking' || busy === 'transcribing' || busy === 'scoring' ? (
+                    <Loader2 size={24} className="animate-spin" />
+                  ) : (
+                    <Mic size={26} />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="jp-mic-hero"
+                  onClick={() => {
+                    setShowTextInput(true);
+                    window.setTimeout(() => textInputRef.current?.focus(), 30);
+                  }}
+                >
+                  <Keyboard size={24} />
+                </button>
+              )}
+              <small className="jp-mic-caption">
+                {busy === 'listening'
+                  ? '再点发送（或松开空格）'
+                  : local
+                    ? micMode === 'shadow' && liveCard.kind === 'shadow'
+                      ? '按住空格 / 点击跟读'
+                      : '按住空格 / 点击直说'
+                    : '点击打字与老师对话'}
+              </small>
+            </div>
+
+            <div className="jp-dock-side">
+              <button
+                type="button"
+                className={`jp-dock-mini ${showTextInput ? 'is-active' : ''}`}
+                onClick={() => {
+                  const next = !showTextInput;
+                  setShowTextInput(next);
+                  if (next) window.setTimeout(() => textInputRef.current?.focus(), 30);
+                }}
+                title="切换打字输入"
+              >
+                <Keyboard size={16} />
+                <span>打字</span>
+              </button>
+              {busy ? (
+                <button type="button" className="jp-dock-mini" onClick={cancelTask}>
+                  <X size={16} />
+                  <span>取消</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="jp-dock-mini"
+                  onClick={() =>
+                    step + 1 < material.sections.length ? goToStep(step + 1) : endClassForReport()
+                  }
+                  title="切到下一环节"
+                >
+                  <ArrowRight size={16} />
+                  <span>{step + 1 < material.sections.length ? '下一步' : '放行'}</span>
+                </button>
+              )}
+            </div>
           </div>
-          {stepTurns.map((t, i) => (
-            <div key={i}>
-              <div className="jp-student-bubble">
-                <small>你</small>
-                <p>{t.student}</p>
+        </footer>
+      )}
+
+      {/* Slide-Over Classroom Notes, Full Transcript & Reference Drawer */}
+      {showDrawer && (
+        <div
+          className="jp-drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="课堂笔记与完整记录"
+          onClick={(e) => e.target === e.currentTarget && setShowDrawer(false)}
+        >
+          <aside className="jp-drawer">
+            <header>
+              <div>
+                <h3>课堂笔记与大纲</h3>
+                <p>{material.title}</p>
               </div>
-              <div className="jp-teacher-bubble">
-                <div className="jp-bubble-label">
-                  <span>
-                    老师
-                    {t.teacher.masterySignal === 'passed' && (
-                      <em className="jp-mastery-tag"> · 已掌握 ✓</em>
-                    )}
-                  </span>
-                  {audioButton(t.teacher)}
+              <button
+                type="button"
+                className="jp-icon"
+                aria-label="关闭笔记抽屉"
+                onClick={() => setShowDrawer(false)}
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="jp-drawer-body">
+              <section className="jp-drawer-sec">
+                <h4>本课环节（点击可让老师直接带你跳到该步）</h4>
+                <div className="jp-drawer-steps">
+                  {material.sections.map((s, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className={i === step && !record.finished ? 'is-active' : ''}
+                      onClick={() => goToStep(i)}
+                    >
+                      <span>
+                        {i + 1}. {kinds[s.kind]} · {s.title}
+                      </span>
+                      {record.unlockedSteps?.[String(i)] && <Check size={13} />}
+                    </button>
+                  ))}
                 </div>
-                <p lang="ja">{t.teacher.ja}</p>
-                <p>{t.teacher.zh}</p>
-                {t.teacher.correction && (
-                  <p className="jp-correction">
-                    <b>核心纠偏</b> · {t.teacher.correction}
-                  </p>
-                )}
-                {t.teacher.readyForNext && t.teacher.readyReason && (
-                  <p className="jp-ready-banner">
-                    <CheckCircle2 size={13} /> {t.teacher.readyReason}
-                  </p>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+              </section>
 
-        <form onSubmit={send}>
-          {latestTeacherTurn?.hint && (
-            <button
-              type="button"
-              className="jp-hint-chip"
-              onClick={() => setDraft(latestTeacherTurn.hint || '')}
-            >
-              <Lightbulb size={13} /> 脚手架提示（点击填入）：{latestTeacherTurn.hint}
-            </button>
-          )}
+              {block.examples.length > 0 && (
+                <section className="jp-drawer-sec">
+                  <h4>当前环节例句（点击可上主舞台跟读）</h4>
+                  <div className="jp-drawer-examples">
+                    {block.examples.map((ex, idx) => {
+                      const sc = record.scores[`${step}/${idx}`];
+                      return (
+                        <div key={idx} className="jp-drawer-ex">
+                          <div>
+                            <p lang="ja">{ex.ja}</p>
+                            <small lang="ja">{ex.kana}</small>
+                            <span>{ex.zh}</span>
+                          </div>
+                          <div className="jp-drawer-ex-btns">
+                            <button
+                              type="button"
+                              className="jp-icon"
+                              aria-label="听例句"
+                              onClick={() => play([{ lang: 'ja', text: ex.ja }])}
+                            >
+                              <Volume2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="jp-plain"
+                              onClick={() => {
+                                setLiveCard(defaultFocusCardForSection(block, idx));
+                                setMicMode(local ? 'shadow' : 'chat');
+                                setShowDrawer(false);
+                              }}
+                            >
+                              {sc ? `${sc.value}% 再练` : '上屏练'}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
-          {stepTurns.length === 0 && !draft && (
-            <div className="jp-quick-prompts">
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() =>
-                  void work('typing', (s) => answer('老师，我有点卡壳，能给个半句提示吗？', s))
-                }
-              >
-                卡壳求提示
-              </button>
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() =>
-                  void work('typing', (s) => answer('能再举一个日常生活里的例子吗？', s))
-                }
-              >
-                再举个生活例句
-              </button>
-            </div>
-          )}
+              {activeDueReviews.length > 0 && (
+                <section className="jp-drawer-sec">
+                  <h4>今日夹带复习（{activeDueReviews.length}）</h4>
+                  <div className="jp-srs-chips">
+                    {activeDueReviews.slice(0, 10).map((item) => (
+                      <span
+                        key={item.id}
+                        className={item.weak ? 'jp-chip-weak' : 'jp-chip-due'}
+                        title={`${item.reading} · ${item.meaningZh}`}
+                      >
+                        {item.weak ? '薄弱·' : ''}
+                        {item.label}
+                      </span>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-          <label htmlFor="jp-class-answer">
-            <CircleHelp size={14} />
-            用日语回答、角色扮演，或用中文随时提问（Ctrl+Enter 发送）
-          </label>
-          <textarea
-            id="jp-class-answer"
-            rows={3}
-            value={draft}
-            maxLength={1000}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              if (dictationReady) setDictationReady(false);
-            }}
-            onKeyDown={onTextareaKeyDown}
-            placeholder="例如：すみません、道に迷ったんですが… 或中文问“这里为什么加な？”"
-            disabled={!!busy}
-          />
-          {dictationReady && (
-            <p className="jp-dictation-tip">
-              已转为文字，确认无错字后点「发给老师」或按 Ctrl+Enter。
-            </p>
-          )}
-          <div className="jp-actions">
-            {local && (
-              <button
-                type="button"
-                disabled={!!busy && !(busy === 'dictating' && canStop)}
-                onClick={() => (canStop ? finish.current?.() : dictate())}
-              >
-                {busy === 'dictating' && canStop ? (
-                  <>
-                    <Square size={13} />
-                    结束录音
-                  </>
+              <section className="jp-drawer-sec">
+                <h4>本课完整对话记录（{record.turns.length} 轮）</h4>
+                {record.turns.length === 0 ? (
+                  <p className="jp-drawer-empty">开课后，你和老师的每轮对话都会记在这里方便复盘。</p>
                 ) : (
-                  <>
-                    <Mic size={15} />
-                    说话转文字
-                  </>
+                  <div className="jp-drawer-turns">
+                    {record.turns.map((t, i) => (
+                      <div key={i} className="jp-drawer-turn">
+                        <p className="jp-drawer-st">你：{t.student}</p>
+                        <div className="jp-drawer-te">
+                          <p lang="ja">{t.teacher.ja}</p>
+                          <p>{t.teacher.zh}</p>
+                          {t.teacher.correction && (
+                            <small>纠偏：{t.teacher.correction}</small>
+                          )}
+                          <button
+                            type="button"
+                            className="jp-chip-btn"
+                            onClick={() =>
+                              play(aloud(t.teacher, t.teacher.speakOrder || 'zh_first'))
+                            }
+                          >
+                            <Volume2 size={12} /> 重听
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </button>
-            )}
-            <button className="jp-primary" type="submit" disabled={!draft.trim() || !!busy}>
-              <Send size={14} />
-              发给老师
-            </button>
-          </div>
-          {busy && busy !== 'assessing' && busy !== 'archiving' && (
-            <p className="jp-status" role="status">
-              <Loader2 size={14} className="animate-spin" />
-              {canStop ? '正在听你说…' : busy === 'dictating' ? '正在转写文字…' : '老师正在思考回应…'}{' '}
-              <button type="button" onClick={cancel}>
-                <X size={14} />
-                取消
-              </button>
-            </p>
-          )}
-        </form>
-        {error && (
-          <p className="jp-error" role="alert">
-            {error}{' '}
-            <button type="button" onClick={settings}>
-              模型设置
-            </button>
-          </p>
-        )}
-      </aside>
+              </section>
+
+              <Link className="jp-other" href="/pronunciation/new">
+                <Headphones size={14} /> 单独打开音素发音实验室
+              </Link>
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

@@ -370,10 +370,16 @@ export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoice
   }
 }
 
-export const aloud = (p: Pair): SpeechLine[] => [
-  { lang: 'zh', text: p.zh },
-  { lang: 'ja', text: p.ja },
-];
+export const aloud = (p: Pair, order: 'zh_first' | 'ja_first' = 'zh_first'): SpeechLine[] =>
+  order === 'ja_first'
+    ? [
+        { lang: 'ja', text: p.ja },
+        { lang: 'zh', text: p.zh },
+      ]
+    : [
+        { lang: 'zh', text: p.zh },
+        { lang: 'ja', text: p.ja },
+      ];
 
 export function lectureSpeech(section: Section): SpeechLine[] {
   return [

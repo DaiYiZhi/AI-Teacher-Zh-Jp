@@ -82,6 +82,16 @@ export const srsSignal = z.object({
   lastMistake: z.string().trim().max(240).optional(),
 });
 
+export const focusCard = z.object({
+  kind: z.enum(['board', 'shadow', 'quiz', 'roleplay']),
+  title: z.string().trim().max(120).optional(),
+  ja: z.string().trim().max(240).optional(),
+  kana: z.string().trim().max(320).optional(),
+  zh: z.string().trim().max(320).optional(),
+  tip: z.string().trim().max(240).optional(),
+  exampleIndex: z.number().int().min(0).max(12).optional(),
+});
+
 export const reply = pair.extend({
   correction: z.string().trim().max(420).default(''),
   studentIntent: z.enum(['answer', 'question', 'roleplay', 'stuck', 'off_topic']).optional(),
@@ -90,6 +100,9 @@ export const reply = pair.extend({
   readyReason: z.string().trim().max(260).optional(),
   hint: z.string().trim().max(260).optional(),
   srsSignals: z.array(srsSignal).max(6).optional(),
+  focusCard: focusCard.nullish(),
+  advanceStep: z.boolean().optional(),
+  speakOrder: z.enum(['zh_first', 'ja_first']).optional(),
 });
 
 export const outline = text(MAX_OUTLINE);
@@ -105,6 +118,7 @@ export type Section = z.infer<typeof section>;
 export type Pair = z.infer<typeof pair>;
 export type Plan = z.infer<typeof plan>;
 export type ClassTurn = z.infer<typeof classTurn>;
+export type FocusCard = z.infer<typeof focusCard>;
 export type Reply = z.infer<typeof reply>;
 export type SrsSignal = z.infer<typeof srsSignal>;
 export type DueReviewHint = z.infer<typeof dueReviewHint>;

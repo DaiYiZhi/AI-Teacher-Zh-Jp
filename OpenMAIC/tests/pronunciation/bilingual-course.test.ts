@@ -259,4 +259,40 @@ describe('bilingual outline-based classes', () => {
     expect(mixed.some((c) => c.lang === 'zh' && c.text.includes('名词和'))).toBe(true);
     expect(mixed.some((c) => c.lang === 'zh' && c.text.includes('促音'))).toBe(true);
   });
+
+  it('accepts live voice-call turn events with dynamic focusCard and advanceStep', async () => {
+    llm.mockResolvedValue({
+      text: JSON.stringify({
+        ja: 'トランプをよく切ってください。',
+        zh: '先听我读一遍洗牌这句，然后你直接按住空格键跟我读。',
+        correction: '',
+        studentIntent: 'answer',
+        masterySignal: 'progressing',
+        readyForNext: false,
+        advanceStep: false,
+        speakOrder: 'zh_first',
+        focusCard: {
+          kind: 'shadow',
+          title: '点名跟读',
+          ja: 'トランプをよく切ってください。',
+          kana: 'トランプをよくきってください。',
+          zh: '请好好洗牌。',
+          exampleIndex: 0,
+        },
+        srsSignals: [],
+      }),
+    });
+    const res = await post('turn', {
+      outline: source,
+      lesson: demoLessons[0],
+      step: 0,
+      eventType: 'start_lesson',
+      history: [],
+      student: '学生刚刚点击开始一对一上课',
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.result.focusCard.kind).toBe('shadow');
+    expect(body.result.speakOrder).toBe('zh_first');
+  });
 });
