@@ -112,15 +112,19 @@ def start(open_browser=True):
     try:
         speech = subprocess.Popen([str(PYTHON), "-X", "utf8", str(HERE / "server.py")], cwd=ROOT)
         children.append(speech)
-        # Auto-launch optional local RTX GPU speech server (Kokoro FP16 + F5-TTS ZH + Qwen3-TTS clone).
-        clone_py = ROOT.parent / "data" / "voice_clone" / "env" / ("python.exe" if os.name == "nt" else "bin/python")
-        clone_model = ROOT.parent / "data" / "voice_clone" / "models" / "Qwen3-TTS-12Hz-0.6B-Base"
-        f5_model = ROOT.parent / "data" / "voice_clone" / "models" / "F5-TTS" / "F5TTS_v1_Base" / "model_1250000.safetensors"
-        kokoro_dir = ROOT.parent / "data" / "kokoro"
+        # Auto-launch optional local RTX GPU speech server (Qwen3-1.7B / CosyVoice 3 / Fish S1-mini / F5-TTS / Kokoro / Clone).
+        vc_root = ROOT.parent / "data" / "voice_clone"
+        clone_py = vc_root / "env" / ("python.exe" if os.name == "nt" else "bin/python")
+        gpu_model_markers = (
+            vc_root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice" / "model.safetensors",
+            vc_root / "models" / "Fun-CosyVoice3-0.5B" / "llm.pt",
+            vc_root / "models" / "openaudio-s1-mini" / "model.pth",
+            vc_root / "models" / "F5-TTS" / "F5TTS_v1_Base" / "model_1250000.safetensors",
+            vc_root / "models" / "Qwen3-TTS-12Hz-0.6B-Base" / "config.json",
+            ROOT.parent / "data" / "kokoro" / "kokoro-v1.0.fp16.onnx",
+        )
         clone_script = HERE / "clone_server.py"
-        if clone_py.is_file() and clone_script.is_file() and (
-            clone_model.is_dir() or f5_model.is_file() or (kokoro_dir / "kokoro-v1.0.fp16.onnx").is_file()
-        ):
+        if clone_py.is_file() and clone_script.is_file() and any(p.is_file() for p in gpu_model_markers):
             clone_proc = subprocess.Popen([str(clone_py), "-X", "utf8", str(clone_script)], cwd=ROOT)
             children.append(clone_proc)
         # System proxies can handle model downloads. Both managed services use loopback.
@@ -146,6 +150,7 @@ def start(open_browser=True):
             "ASR_LEMONADE_BASE_URL": BASE + "/v1",
         }
         env.setdefault("ALLOW_LOCAL_NETWORKS", "true")
+        env.setdefault("ALLOW_PROXY_FAKE_IP", "true")
         if (ROOT / "curriculum" / "index.json").is_file():
             env.setdefault("JP_CURRICULUM_ROOT", str(ROOT))
         elif (ROOT.parent / "curriculum" / "index.json").is_file():

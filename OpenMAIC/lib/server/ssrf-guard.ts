@@ -48,6 +48,22 @@ export function allowLocalNetworksEnabled(): boolean {
 }
 
 /**
+ * Local desktop opt-in for transparent TUN proxy Fake-IP DNS ranges (RFC 2544
+ * 198.18.0.0/15, used by Clash/Mihomo/Surge TUN mode). Disabled by default so
+ * multi-tenant / cloud deployments keep strict RFC 2544 blocking, and never
+ * bypasses cloud metadata or private/loopback guards.
+ */
+export function allowProxyFakeIpEnabled(): boolean {
+  return process.env.ALLOW_PROXY_FAKE_IP === 'true' || process.env.ALLOW_PROXY_FAKE_IP === '1';
+}
+
+function isProxyFakeIp(canonical: string): boolean {
+  const ipv4 = parseIPv4(canonical);
+  if (!ipv4) return false;
+  return ipv4[0] === 198 && (ipv4[1] === 18 || ipv4[1] === 19);
+}
+
+/**
  * Walk an error, its `cause` chain and any `AggregateError` children looking
  * for a guard block error. Undici reports a connect-time lookup refusal as
  * `TypeError: fetch failed` with the real error as `cause`, so callers need to
@@ -163,6 +179,7 @@ function isCloudMetadataAddress(value: string): boolean {
 function isNeverAllowedRange(value: string): boolean {
   const canonical = canonicalizeIp(value);
   if (canonical === null) return false;
+  if (allowProxyFakeIpEnabled() && isProxyFakeIp(canonical)) return false;
   const range = ipaddr.parse(canonical).range();
   return range === 'reserved' || range === 'multicast' || range === 'broadcast';
 }
@@ -210,7 +227,8 @@ export function assertSafeIp(value: string): void {
   if (
     isCloudMetadataAddress(canonical) ||
     isPrivateIP(canonical) ||
-    ipaddr.parse(canonical).range() !== 'unicast'
+    (ipaddr.parse(canonical).range() !== 'unicast' &&
+      !(allowProxyFakeIpEnabled() && isProxyFakeIp(canonical)))
   ) {
     throw new UnsafeNetworkTargetError('Local/private/reserved network URLs are not allowed');
   }

@@ -26,12 +26,14 @@ export interface ClassroomVoicePrefs {
   sharedExternalVoice: boolean;
   externalZhVoice: string;
   externalJaVoice: string;
+  /** Keep classroom TTS calm and understated: softens dramatic punctuation and sends calm emotion/stability tags */
+  calmTone: boolean;
 }
 
 export interface LocalVoiceOption {
   id: string;
   name: string;
-  engine: 'f5-tts' | 'kokoro' | 'melo' | 'openjtalk' | 'qwen3-clone';
+  engine: 'qwen3-17b' | 'cosyvoice3' | 'fish-s1' | 'f5-tts' | 'kokoro' | 'melo' | 'openjtalk' | 'qwen3-clone';
   gender: 'female' | 'male';
   blendable: boolean;
   hasRefText?: boolean;
@@ -41,9 +43,13 @@ export interface LocalVoicesCatalog {
   backendStatus: 'ok' | 'stale' | 'offline';
   kokoroReady: boolean;
   kokoroZhReady: boolean;
+  qwen17bReady: boolean;
+  cosy3Ready: boolean;
+  fishReady: boolean;
   f5Ready: boolean;
   cloneReady: boolean;
   cloneGpu: string;
+  activeHeavyEngine: string;
   clonedVoices: LocalVoiceOption[];
   defaultZhVoice: string;
   defaultJaVoice: string;
@@ -61,66 +67,68 @@ export interface VoicePreset {
   crossBlend: number;
 }
 
-const LEGACY_VOICE_PREFS_KEY = 'jp-classroom-voice-prefs-v1';
-export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v2';
+const LEGACY_VOICE_PREFS_KEY_V1 = 'jp-classroom-voice-prefs-v1';
+const LEGACY_VOICE_PREFS_KEY_V2 = 'jp-classroom-voice-prefs-v2';
+export const VOICE_PREFS_STORAGE_KEY = 'jp-classroom-voice-prefs-v3';
 
 export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
   engine: 'local',
-  zhVoice: 'f5:zh_female',
-  jaVoice: 'jf_alpha',
+  zhVoice: 'qwen17b:Serena',
+  jaVoice: 'qwen17b:Ono_Anna',
   crossBlend: 0,
   speed: 1.0,
   sharedExternalVoice: true,
   externalZhVoice: '',
   externalJaVoice: '',
+  calmTone: true,
 };
 
 export const VOICE_PRESETS: VoicePreset[] = [
   {
+    id: 'qwen17b-female',
+    name: 'Qwen3-1.7B 温柔女师（旗舰推荐）',
+    tag: 'Serena 标准中文 + 小野杏 原生东京日语',
+    zhVoice: 'qwen17b:Serena',
+    jaVoice: 'qwen17b:Ono_Anna',
+    crossBlend: 0,
+  },
+  {
+    id: 'qwen17b-same-female',
+    name: 'Qwen3-1.7B 同人女师（零切换感）',
+    tag: 'Serena 同一个人讲中日双语',
+    zhVoice: 'qwen17b:Serena',
+    jaVoice: 'qwen17b:Serena',
+    crossBlend: 0,
+  },
+  {
+    id: 'qwen17b-male',
+    name: 'Qwen3-1.7B 沉稳男师（旗舰推荐）',
+    tag: 'Uncle_Fu 磁性沉稳男声 · 中日双语',
+    zhVoice: 'qwen17b:Uncle_Fu',
+    jaVoice: 'qwen17b:Uncle_Fu',
+    crossBlend: 0,
+  },
+  {
+    id: 'cosy3-female',
+    name: '阿里 CosyVoice 3 口语女师',
+    tag: 'CosyVoice 3 (0.5B-2512) · 自然中文+日语',
+    zhVoice: 'cosy3:zh_female',
+    jaVoice: 'cosy3:zh_female',
+    crossBlend: 0,
+  },
+  {
+    id: 'fish-female',
+    name: 'Fish S1-mini 44kHz 拟人女师',
+    tag: 'OpenAudio S1-mini · 高清强表现力中日',
+    zhVoice: 'fish:zh_female',
+    jaVoice: 'fish:zh_female',
+    crossBlend: 0,
+  },
+  {
     id: 'f5-female',
-    name: '标准普通话女师（推荐）',
-    tag: 'F5-TTS 播音女声 + Alpha 日语',
+    name: '极速轻量组合（F5 + Kokoro）',
+    tag: 'F5-TTS 播音中文 + Alpha 270ms 日语',
     zhVoice: 'f5:zh_female',
-    jaVoice: 'jf_alpha',
-    crossBlend: 0,
-  },
-  {
-    id: 'f5-male',
-    name: '沉稳普通话男师（推荐）',
-    tag: 'F5-TTS 播音男声 + Kumo 日语',
-    zhVoice: 'f5:zh_male',
-    jaVoice: 'jm_kumo',
-    crossBlend: 0,
-  },
-  {
-    id: 'bright-female',
-    name: '清亮女师（Kokoro 融合）',
-    tag: '晓晓 + Alpha · 35%融合',
-    zhVoice: 'zf_xiaoxiao',
-    jaVoice: 'jf_alpha',
-    crossBlend: 0.35,
-  },
-  {
-    id: 'warm-female',
-    name: '温柔女师（Kokoro 融合）',
-    tag: '晓伊 + Tebukuro · 35%融合',
-    zhVoice: 'zf_xiaoyi',
-    jaVoice: 'jf_tebukuro',
-    crossBlend: 0.35,
-  },
-  {
-    id: 'calm-male',
-    name: '温和男师（Kokoro 融合）',
-    tag: '云希 + Kumo · 35%融合',
-    zhVoice: 'zm_yunxi',
-    jaVoice: 'jm_kumo',
-    crossBlend: 0.35,
-  },
-  {
-    id: 'classic-split',
-    name: '无独显备用（MeloTTS）',
-    tag: 'MeloTTS + Alpha · 0%',
-    zhVoice: 'melo_zh',
     jaVoice: 'jf_alpha',
     crossBlend: 0,
   },
@@ -130,13 +138,26 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
   backendStatus: 'offline',
   kokoroReady: true,
   kokoroZhReady: true,
+  qwen17bReady: false,
+  cosy3Ready: false,
+  fishReady: false,
   f5Ready: false,
   cloneReady: false,
   cloneGpu: '',
+  activeHeavyEngine: '',
   clonedVoices: [],
-  defaultZhVoice: 'f5:zh_female',
-  defaultJaVoice: 'jf_alpha',
+  defaultZhVoice: 'qwen17b:Serena',
+  defaultJaVoice: 'qwen17b:Ono_Anna',
   zhVoices: [
+    { id: 'qwen17b:Serena', name: 'Serena (Qwen3-1.7B 女 · 温柔知性 · 中日双语)', engine: 'qwen3-17b', gender: 'female', blendable: false },
+    { id: 'qwen17b:Vivian', name: 'Vivian (Qwen3-1.7B 女 · 明快清晰 · 中日双语)', engine: 'qwen3-17b', gender: 'female', blendable: false },
+    { id: 'qwen17b:Uncle_Fu', name: 'Uncle_Fu (Qwen3-1.7B 男 · 沉稳磁性 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'qwen17b:Dylan', name: 'Dylan (Qwen3-1.7B 男 · 标准北京 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'qwen17b:Eric', name: 'Eric (Qwen3-1.7B 男 · 轻松自然 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'cosy3:zh_female', name: '清亮女师 (CosyVoice 3 · 中日口语)', engine: 'cosyvoice3', gender: 'female', blendable: false },
+    { id: 'cosy3:zh_male', name: '沉稳男师 (CosyVoice 3 · 中日口语)', engine: 'cosyvoice3', gender: 'male', blendable: false },
+    { id: 'fish:zh_female', name: '清亮女师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'female', blendable: false },
+    { id: 'fish:zh_male', name: '沉稳男师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'male', blendable: false },
     { id: 'f5:zh_female', name: '清亮女师 (F5-TTS · 标准普通话)', engine: 'f5-tts', gender: 'female', blendable: false },
     { id: 'f5:zh_male', name: '沉稳男师 (F5-TTS · 标准普通话)', engine: 'f5-tts', gender: 'male', blendable: false },
     { id: 'zf_xiaoxiao', name: '晓晓 (Kokoro 女 · 标准普通话)', engine: 'kokoro', gender: 'female', blendable: true },
@@ -150,6 +171,16 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
     { id: 'melo_zh', name: 'MeloTTS 离线中文女声（无独显备用）', engine: 'melo', gender: 'female', blendable: false },
   ],
   jaVoices: [
+    { id: 'qwen17b:Ono_Anna', name: '小野杏 Ono_Anna (Qwen3-1.7B 女 · 原生东京日语)', engine: 'qwen3-17b', gender: 'female', blendable: false },
+    { id: 'qwen17b:Serena', name: 'Serena (Qwen3-1.7B 女 · 温柔知性 · 中日双语)', engine: 'qwen3-17b', gender: 'female', blendable: false },
+    { id: 'qwen17b:Vivian', name: 'Vivian (Qwen3-1.7B 女 · 明快清晰 · 中日双语)', engine: 'qwen3-17b', gender: 'female', blendable: false },
+    { id: 'qwen17b:Uncle_Fu', name: 'Uncle_Fu (Qwen3-1.7B 男 · 沉稳磁性 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'qwen17b:Dylan', name: 'Dylan (Qwen3-1.7B 男 · 标准北京 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'qwen17b:Eric', name: 'Eric (Qwen3-1.7B 男 · 轻松自然 · 中日双语)', engine: 'qwen3-17b', gender: 'male', blendable: false },
+    { id: 'cosy3:zh_female', name: '清亮女师 (CosyVoice 3 · 中日口语)', engine: 'cosyvoice3', gender: 'female', blendable: false },
+    { id: 'cosy3:zh_male', name: '沉稳男师 (CosyVoice 3 · 中日口语)', engine: 'cosyvoice3', gender: 'male', blendable: false },
+    { id: 'fish:zh_female', name: '清亮女师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'female', blendable: false },
+    { id: 'fish:zh_male', name: '沉稳男师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'male', blendable: false },
     { id: 'jf_alpha', name: 'Alpha (Kokoro 女 · 清亮标准)', engine: 'kokoro', gender: 'female', blendable: true },
     { id: 'jf_gongitsune', name: 'Gongitsune (Kokoro 女 · 柔和叙事)', engine: 'kokoro', gender: 'female', blendable: true },
     { id: 'jf_nezumi', name: 'Nezumi (Kokoro 女 · 轻快活泼)', engine: 'kokoro', gender: 'female', blendable: true },
@@ -162,15 +193,47 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
 
 export function isKokoroVoiceId(voiceId: string): boolean {
   const v = voiceId.trim().toLowerCase();
-  return Boolean(v) && v !== 'melo_zh' && v !== 'openjtalk' && !v.startsWith('clone:') && !v.startsWith('f5:');
+  return (
+    Boolean(v) &&
+    v !== 'melo_zh' &&
+    v !== 'openjtalk' &&
+    !v.startsWith('clone:') &&
+    !v.startsWith('f5:') &&
+    !v.startsWith('qwen17b:') &&
+    !v.startsWith('cosy3:') &&
+    !v.startsWith('fish:')
+  );
+}
+
+function isLocalOnlyVoiceId(voiceId: string): boolean {
+  const v = voiceId.trim().toLowerCase();
+  return (
+    !v ||
+    v === 'melo_zh' ||
+    v === 'openjtalk' ||
+    v.startsWith('qwen17b:') ||
+    v.startsWith('cosy3:') ||
+    v.startsWith('fish:') ||
+    v.startsWith('f5:') ||
+    v.startsWith('clone:') ||
+    v.startsWith('jf_') ||
+    v.startsWith('jm_') ||
+    v.startsWith('zf_') ||
+    v.startsWith('zm_')
+  );
+}
+
+function isHeavyLocalGpuVoice(voiceId: string): boolean {
+  const v = voiceId.trim().toLowerCase();
+  return v.startsWith('qwen17b:') || v.startsWith('cosy3:') || v.startsWith('fish:') || v.startsWith('clone:');
 }
 
 export function loadVoicePrefs(): ClassroomVoicePrefs {
   if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
   try {
-    const rawV2 = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2) as Partial<ClassroomVoicePrefs>;
+    const rawV3 = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    if (rawV3) {
+      const parsed = JSON.parse(rawV3) as Partial<ClassroomVoicePrefs>;
       return {
         engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
         zhVoice: typeof parsed.zhVoice === 'string' && parsed.zhVoice.trim() ? parsed.zhVoice.trim() : DEFAULT_VOICE_PREFS.zhVoice,
@@ -189,24 +252,27 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
             : DEFAULT_VOICE_PREFS.sharedExternalVoice,
         externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
         externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
+        calmTone: typeof parsed.calmTone === 'boolean' ? parsed.calmTone : DEFAULT_VOICE_PREFS.calmTone,
       };
     }
-    // Migrate legacy v1 prefs: keep explicit clone:* or external TTS choices,
-    // while upgrading Kokoro ZH voices (including mislabeled Shaanxi/Northeastern dialect voices) to F5-TTS.
-    const rawV1 = window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY);
-    if (!rawV1) return { ...DEFAULT_VOICE_PREFS };
-    const parsed = JSON.parse(rawV1) as Partial<ClassroomVoicePrefs>;
+    // Migrate legacy v2/v1 prefs: preserve explicit cloud TTS or clone:* choices,
+    // while upgrading legacy local defaults to flagship Qwen3-1.7B CustomVoice.
+    const rawLegacy =
+      window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY_V2) ||
+      window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY_V1);
+    if (!rawLegacy) return { ...DEFAULT_VOICE_PREFS };
+    const parsed = JSON.parse(rawLegacy) as Partial<ClassroomVoicePrefs>;
     const oldZh = typeof parsed.zhVoice === 'string' ? parsed.zhVoice.trim() : '';
-    const keepOldZh = oldZh.startsWith('clone:') || oldZh.startsWith('f5:');
-    const upgradedZh = keepOldZh
-      ? oldZh
-      : oldZh.startsWith('zm_')
-        ? 'f5:zh_male'
-        : DEFAULT_VOICE_PREFS.zhVoice;
+    const oldJa = typeof parsed.jaVoice === 'string' ? parsed.jaVoice.trim() : '';
+    const keepOldZh = oldZh.startsWith('clone:');
+    const keepOldJa = oldJa.startsWith('clone:');
+    const preferMale = oldZh.startsWith('zm_') || oldZh === 'f5:zh_male';
+    const upgradedZh = keepOldZh ? oldZh : preferMale ? 'qwen17b:Uncle_Fu' : DEFAULT_VOICE_PREFS.zhVoice;
+    const upgradedJa = keepOldJa ? oldJa : preferMale ? 'qwen17b:Uncle_Fu' : DEFAULT_VOICE_PREFS.jaVoice;
     return {
       engine: parsed.engine === 'openmaic-tts' ? 'openmaic-tts' : 'local',
       zhVoice: upgradedZh,
-      jaVoice: typeof parsed.jaVoice === 'string' && parsed.jaVoice.trim() ? parsed.jaVoice.trim() : DEFAULT_VOICE_PREFS.jaVoice,
+      jaVoice: upgradedJa,
       crossBlend: 0,
       speed:
         typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
@@ -218,6 +284,7 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
           : DEFAULT_VOICE_PREFS.sharedExternalVoice,
       externalZhVoice: typeof parsed.externalZhVoice === 'string' ? parsed.externalZhVoice : '',
       externalJaVoice: typeof parsed.externalJaVoice === 'string' ? parsed.externalJaVoice : '',
+      calmTone: typeof parsed.calmTone === 'boolean' ? parsed.calmTone : DEFAULT_VOICE_PREFS.calmTone,
     };
   } catch {
     return { ...DEFAULT_VOICE_PREFS };
@@ -256,9 +323,13 @@ export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoice
       backendStatus: 'ok',
       kokoroReady: Boolean(data.kokoroReady),
       kokoroZhReady: Boolean(data.kokoroZhReady),
+      qwen17bReady: Boolean(data.qwen17bReady),
+      cosy3Ready: Boolean(data.cosy3Ready),
+      fishReady: Boolean(data.fishReady),
       f5Ready: Boolean(data.f5Ready),
       cloneReady: Boolean(data.cloneReady),
       cloneGpu: typeof data.cloneGpu === 'string' ? data.cloneGpu : '',
+      activeHeavyEngine: typeof data.activeHeavyEngine === 'string' ? data.activeHeavyEngine : '',
       clonedVoices: Array.isArray(data.clonedVoices) ? data.clonedVoices : [],
       defaultZhVoice: data.defaultZhVoice || DEFAULT_VOICE_PREFS.zhVoice,
       defaultJaVoice: data.defaultJaVoice || DEFAULT_VOICE_PREFS.jaVoice,
@@ -287,13 +358,26 @@ export function lectureSpeech(section: Section): SpeechLine[] {
   ];
 }
 
-function cleanForSpeech(raw: string): string {
-  return raw
+export function cleanForSpeech(raw: string, calmTone = true): string {
+  let out = raw
     .replace(/[*_`#]+/g, '')
+    .replace(/\p{Extended_Pictographic}+/gu, '')
     .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, (ch) => String('①②③④⑤⑥⑦⑧⑨⑩'.indexOf(ch) + 1))
-    .replace(/[→⇒]/g, '，')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/[→⇒]/g, '，');
+
+  if (calmTone) {
+    // Soften theatrical prosody triggers only for TTS audio (on-screen text stays unchanged).
+    out = out
+      .replace(/[（(【\[](?:笑|微笑|轻笑|哈哈|叹气|兴奋|开心|大笑)[）)】\]]/gu, '')
+      .replace(/[！!]+[？?]+|[？?]+[！!]+/gu, '？')
+      .replace(/[！!]+/gu, '。')
+      .replace(/[～〜~]+/gu, ' ')
+      .replace(/……+|\.{3,}/gu, '，')
+      .replace(/。{2,}/gu, '。')
+      .replace(/，{2,}/gu, '，');
+  }
+
+  return out.replace(/\s+/g, ' ').trim();
 }
 
 function hasSpeakableContent(text: string, lang: 'ja' | 'zh'): boolean {
@@ -312,6 +396,8 @@ export interface ChunkingOptions {
   minMerge?: number;
   /** Keep mixed ZH/JA lines together (for multilingual cloud/external shared voice). */
   preserveMixedLang?: boolean;
+  /** Soften exclamations/tildes/emojis for calmer TTS prosody (default true). */
+  calmTone?: boolean;
 }
 
 const HARD_SENTENCE_RE = /[^。！？!?；;\n]+[。！？!?；;\n]+[」』”’）\)]*|[^。！？!?；;\n]+/gu;
@@ -366,7 +452,7 @@ function splitPieceIntoNaturalChunks(
   text: string,
   lang: 'ja' | 'zh',
   isFirstGlobal: () => boolean,
-  opts: Required<Omit<ChunkingOptions, 'preserveMixedLang'>>,
+  opts: Required<Omit<ChunkingOptions, 'preserveMixedLang' | 'calmTone'>>,
 ): SpeechLine[] {
   const rawSentences = (text.match(HARD_SENTENCE_RE) || [text])
     .map((s) => s.trim())
@@ -402,10 +488,11 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
     minMerge: options?.minMerge ?? 10,
   };
   const preserveMixed = Boolean(options?.preserveMixedLang);
+  const calmTone = options?.calmTone ?? true;
   const chunks: SpeechLine[] = [];
 
   for (const line of lines) {
-    const cleaned = cleanForSpeech(line.text);
+    const cleaned = cleanForSpeech(line.text, calmTone);
     // Split quoted Japanese phrases first, then isolate any unquoted Japanese kana runs
     // so Mandarin engines never receive Japanese kana (which are OOV for MeloTTS / ZHG2P).
     const rawPieces: SpeechLine[] =
@@ -452,6 +539,7 @@ async function synthesizeLocalChunk(
   const voice = lang === 'zh' ? prefs.zhVoice : prefs.jaVoice;
   if (voice) form.set('voice', voice);
   form.set('speed', String(prefs.speed || 1.0));
+  form.set('tone', prefs.calmTone === false ? 'natural' : 'calm');
   if (prefs.crossBlend > 0 && isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice)) {
     const partner = lang === 'zh' ? prefs.jaVoice : prefs.zhVoice;
     if (partner && partner !== voice) {
@@ -481,14 +569,20 @@ async function synthesizeOpenMAICChunk(
   const providerId = state.ttsProviderId;
   const providerConfig = state.ttsProvidersConfig[providerId];
   const providerMeta = TTS_PROVIDERS[providerId as keyof typeof TTS_PROVIDERS];
+  const providerDefault =
+    DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] || 'default';
+  const rawDefaultVoice = state.ttsVoice || providerDefault;
   const defaultVoice =
-    state.ttsVoice ||
-    DEFAULT_TTS_VOICES[providerId as keyof typeof DEFAULT_TTS_VOICES] ||
-    'default';
+    providerId !== 'lemonade-tts' && isLocalOnlyVoiceId(rawDefaultVoice)
+      ? providerDefault
+      : rawDefaultVoice;
 
-  const voice = prefs.sharedExternalVoice
-    ? defaultVoice
-    : (lang === 'zh' ? prefs.externalZhVoice.trim() : prefs.externalJaVoice.trim()) || defaultVoice;
+  const customExtVoice = lang === 'zh' ? prefs.externalZhVoice.trim() : prefs.externalJaVoice.trim();
+  const safeCustomExtVoice =
+    customExtVoice && (providerId === 'lemonade-tts' || !isLocalOnlyVoiceId(customExtVoice))
+      ? customExtVoice
+      : '';
+  const voice = prefs.sharedExternalVoice ? defaultVoice : safeCustomExtVoice || defaultVoice;
 
   const modelId = resolveTTSModelForVoice(
     providerId,
@@ -496,7 +590,7 @@ async function synthesizeOpenMAICChunk(
     providerConfig?.modelId || providerMeta?.defaultModelId || '',
   );
 
-  const providerOptions =
+  const baseProviderOptions =
     providerId === 'voxcpm-tts'
       ? {
           ...(providerConfig?.providerOptions || {}),
@@ -506,6 +600,15 @@ async function synthesizeOpenMAICChunk(
           })),
         }
       : providerConfig?.providerOptions;
+
+  const calmTone = prefs.calmTone !== false;
+  const providerOptions = calmTone
+    ? {
+        ...(providerId === 'minimax-tts' ? { emotion: 'calm' } : {}),
+        ...(providerId === 'elevenlabs-tts' ? { stability: 0.72 } : {}),
+        ...(baseProviderOptions || {}),
+      }
+    : baseProviderOptions;
 
   const body: Record<string, unknown> = {
     text,
@@ -698,6 +801,7 @@ export async function speak(
       maxChunk: 58,
       minMerge: 10,
       preserveMixedLang: prefs.sharedExternalVoice,
+      calmTone: prefs.calmTone !== false,
     });
     if (externalChunks.length === 0) return;
     if (providerId === 'browser-native-tts') {
@@ -713,17 +817,16 @@ export async function speak(
     return;
   }
 
-  const usesLocalGpuClone =
-    prefs.zhVoice.trim().toLowerCase().startsWith('clone:') ||
-    prefs.jaVoice.trim().toLowerCase().startsWith('clone:');
+  const usesLocalGpuHeavy =
+    isHeavyLocalGpuVoice(prefs.zhVoice) || isHeavyLocalGpuVoice(prefs.jaVoice);
 
-  // With FasterQwen3TTS CUDA Graphs (RTF ~0.38x) and Kokoro CUDA FP16 (RTF ~0.10x),
+  // With FasterQwen3TTS CUDA Graphs (RTF ~0.4x), CosyVoice 3 / Fish S1-mini, and Kokoro CUDA FP16,
   // 2-chunk lookahead keeps consecutive sentences gapless while keeping chunk 0 short for fast TTFA.
   const chunks = speechChunks(
     lines,
-    usesLocalGpuClone
-      ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8 }
-      : { firstChunkMax: 28, maxChunk: 52, minMerge: 10 },
+    usesLocalGpuHeavy
+      ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8, calmTone: prefs.calmTone !== false }
+      : { firstChunkMax: 28, maxChunk: 52, minMerge: 10, calmTone: prefs.calmTone !== false },
   );
   if (chunks.length === 0) return;
 

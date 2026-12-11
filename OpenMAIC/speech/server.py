@@ -23,7 +23,7 @@ MAX_BYTES = 6 * 1024 * 1024
 class SpeechHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
-        self.connection.settimeout(60)
+        self.connection.settimeout(90)
 
     def reply(self, status, payload, content_type="application/json", extra_headers=None):
         data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -93,6 +93,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 language = fields.get("language", b"ja").decode().lower().split("-")[0]
                 voice = fields.get("voice", b"").decode("utf-8", "ignore").strip()
                 blend_voice = fields.get("blendVoice", b"").decode("utf-8", "ignore").strip()
+                tone = fields.get("tone", b"calm").decode("utf-8", "ignore").strip().lower() or "calm"
                 try:
                     speed = float(fields.get("speed", b"1.0").decode("utf-8", "ignore").strip() or "1.0")
                 except ValueError:
@@ -108,6 +109,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                     speed=speed,
                     blend_voice=blend_voice,
                     blend_ratio=blend_ratio,
+                    tone=tone,
                 )
                 return self.reply(
                     200,

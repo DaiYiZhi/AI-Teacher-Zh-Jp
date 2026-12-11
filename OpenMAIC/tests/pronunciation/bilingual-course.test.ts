@@ -6,7 +6,7 @@ import { POST } from '@/app/api/japanese-classroom/[action]/route';
 import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
 import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
-import { speechChunks } from '@/lib/japanese-classroom/voice';
+import { cleanForSpeech, speechChunks } from '@/lib/japanese-classroom/voice';
 import {
   loadWorkspaceCatalog,
   loadWorkspaceUnit,
@@ -219,5 +219,12 @@ describe('bilingual outline-based classes', () => {
       const parsed = lesson.safeParse(loaded!.instantLesson);
       expect(parsed.success, `${unitId} instantLesson failed schema validation`).toBe(true);
     }
+  });
+
+  it('calms dramatic punctuation and emojis for TTS when calmTone is enabled', () => {
+    expect(cleanForSpeech('太棒了！！记住～🎉（笑）真的吗！？', true)).toBe(
+      '太棒了。记住 真的吗？',
+    );
+    expect(cleanForSpeech('太棒了！', false)).toBe('太棒了！');
   });
 });

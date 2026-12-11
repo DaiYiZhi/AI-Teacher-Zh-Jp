@@ -32,6 +32,29 @@ import {
 const DEFAULT_ZH_SAMPLE = '记住，名词接「なんです」时要加「な」，请先听一遍示范。';
 const DEFAULT_JA_SAMPLE = '東京は初めてなんです。すみませんが、ちょっと聞きたいんですが。';
 
+const CLOUD_RECOMMENDATIONS = [
+  {
+    id: 'doubao-tts' as const,
+    title: '豆包 TTS 2.0（火山引擎）',
+    desc: '字节系中文口语天花板，中日双语连贯自然',
+  },
+  {
+    id: 'minimax-tts' as const,
+    title: 'MiniMax Speech-2.8-HD',
+    desc: '情感拟人度极高，支持中日同人（已适配 Clash 代理）',
+  },
+  {
+    id: 'elevenlabs-tts' as const,
+    title: 'ElevenLabs Multilingual v2',
+    desc: '电影级情感表现力，多语种同声线自然顺滑',
+  },
+  {
+    id: 'qwen-tts' as const,
+    title: '阿里云百炼 Qwen-TTS',
+    desc: '通义旗舰云端免显存，支持官方音色与云端克隆',
+  },
+];
+
 export function VoiceMatcher({
   prefs,
   local,
@@ -57,6 +80,7 @@ export function VoiceMatcher({
   const openmaicProviderId = useSettingsStore((s) => s.ttsProviderId);
   const openmaicVoice = useSettingsStore((s) => s.ttsVoice);
   const openmaicConfigs = useSettingsStore((s) => s.ttsProvidersConfig);
+  const setTTSProvider = useSettingsStore((s) => s.setTTSProvider);
   const activeProviderMeta = TTS_PROVIDERS[openmaicProviderId as keyof typeof TTS_PROVIDERS];
 
   function reloadCatalog() {
@@ -160,7 +184,7 @@ export function VoiceMatcher({
             className={prefs.engine === 'local' ? 'is-active' : ''}
             onClick={() => patch({ engine: 'local' })}
           >
-            方案 1 · 本机离线声线配对（F5-TTS 中文 / Kokoro / 克隆）
+            方案 1 · 本机 RTX 旗舰离线（Qwen3-1.7B / CosyVoice 3 / Fish / 克隆）
           </button>
           <button
             type="button"
@@ -169,7 +193,7 @@ export function VoiceMatcher({
             className={prefs.engine === 'openmaic-tts' ? 'is-active' : ''}
             onClick={() => patch({ engine: 'openmaic-tts' })}
           >
-            方案 3 · 同声线克隆 / 云端 TTS
+            方案 2 · 商业顶级云端 TTS（豆包 / MiniMax / ElevenLabs / 百炼）
           </button>
         </div>
 
@@ -270,8 +294,41 @@ export function VoiceMatcher({
                     value={prefs.zhVoice}
                     onChange={(e) => patch({ zhVoice: e.target.value })}
                   >
+                    {catalog.zhVoices.some((v) => v.engine === 'qwen3-17b') && (
+                      <optgroup label="Qwen3-TTS 1.7B 官方旗舰（RTX 独显 · 最推荐）">
+                        {catalog.zhVoices
+                          .filter((v) => v.engine === 'qwen3-17b')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {catalog.zhVoices.some((v) => v.engine === 'cosyvoice3') && (
+                      <optgroup label="阿里开源 CosyVoice 3（0.5B-2512 · 自然口语）">
+                        {catalog.zhVoices
+                          .filter((v) => v.engine === 'cosyvoice3')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {catalog.zhVoices.some((v) => v.engine === 'fish-s1') && (
+                      <optgroup label="Fish Audio OpenAudio S1-mini（44.1 kHz 拟人）">
+                        {catalog.zhVoices
+                          .filter((v) => v.engine === 'fish-s1')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
                     {catalog.zhVoices.some((v) => v.engine === 'f5-tts') && (
-                      <optgroup label="F5-TTS v1 Base（RTX 独显 · 标准普通话 · 推荐）">
+                      <optgroup label="F5-TTS v1 Base（播音级极速中文）">
                         {catalog.zhVoices
                           .filter((v) => v.engine === 'f5-tts')
                           .map((v) => (
@@ -282,7 +339,7 @@ export function VoiceMatcher({
                       </optgroup>
                     )}
                     {catalog.clonedVoices.length > 0 && (
-                      <optgroup label="本机 GPU 克隆音色（Qwen3-TTS 跨语种）">
+                      <optgroup label="本机 GPU 克隆音色（Qwen3-TTS 0.6B 跨语种）">
                         {catalog.clonedVoices.map((v) => (
                           <option key={`zh-${v.id}`} value={v.id}>
                             {v.name}
@@ -290,7 +347,7 @@ export function VoiceMatcher({
                         ))}
                       </optgroup>
                     )}
-                    <optgroup label="Kokoro-82M 中文声线（支持与日语同声底融合）">
+                    <optgroup label="Kokoro-82M 轻量中文声线（~270ms · 支持融合）">
                       {catalog.zhVoices
                         .filter((v) => v.engine === 'kokoro')
                         .map((v) => (
@@ -333,8 +390,41 @@ export function VoiceMatcher({
                     value={prefs.jaVoice}
                     onChange={(e) => patch({ jaVoice: e.target.value })}
                   >
+                    {catalog.jaVoices.some((v) => v.engine === 'qwen3-17b') && (
+                      <optgroup label="Qwen3-TTS 1.7B 官方旗舰（原生日语 / 中日同人）">
+                        {catalog.jaVoices
+                          .filter((v) => v.engine === 'qwen3-17b')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {catalog.jaVoices.some((v) => v.engine === 'cosyvoice3') && (
+                      <optgroup label="阿里开源 CosyVoice 3（片假名规范日语）">
+                        {catalog.jaVoices
+                          .filter((v) => v.engine === 'cosyvoice3')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {catalog.jaVoices.some((v) => v.engine === 'fish-s1') && (
+                      <optgroup label="Fish Audio OpenAudio S1-mini（44.1 kHz 拟人）">
+                        {catalog.jaVoices
+                          .filter((v) => v.engine === 'fish-s1')
+                          .map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
                     {catalog.clonedVoices.length > 0 && (
-                      <optgroup label="本机 GPU 克隆音色（Qwen3-TTS 跨语种）">
+                      <optgroup label="本机 GPU 克隆音色（Qwen3-TTS 0.6B 跨语种）">
                         {catalog.clonedVoices.map((v) => (
                           <option key={`ja-${v.id}`} value={v.id}>
                             {v.name}
@@ -342,7 +432,7 @@ export function VoiceMatcher({
                         ))}
                       </optgroup>
                     )}
-                    <optgroup label="Kokoro-82M 日语神经声线">
+                    <optgroup label="Kokoro-82M 轻量日语声线（~270ms 极速）">
                       {catalog.jaVoices
                         .filter((v) => v.engine === 'kokoro')
                         .map((v) => (
@@ -353,7 +443,7 @@ export function VoiceMatcher({
                     </optgroup>
                     <optgroup label="备用引擎">
                       {catalog.jaVoices
-                        .filter((v) => v.engine !== 'kokoro')
+                        .filter((v) => v.engine === 'openjtalk')
                         .map((v) => (
                           <option key={v.id} value={v.id}>
                             {v.name}
@@ -402,11 +492,17 @@ export function VoiceMatcher({
                         : blendPct === 50
                           ? `50% 中点融合：中文与日语共用完全相同的混合向量（${prefs.zhVoice} + ${prefs.jaVoice}），声线最接近同一个人！`
                           : `中文 = ${keepPct}% ${prefs.zhVoice} + ${blendPct}% ${prefs.jaVoice}；日语 = ${keepPct}% ${prefs.jaVoice} + ${blendPct}% ${prefs.zhVoice}`
-                      : prefs.zhVoice.startsWith('f5:')
-                        ? '当前中文使用 F5-TTS 独立标准普通话模型（音质最自然）；仅当两端均为 Kokoro 时才需要融合滑块。'
-                        : prefs.zhVoice.startsWith('clone:') || prefs.jaVoice.startsWith('clone:')
-                          ? '当前使用 Qwen3-TTS 零样本克隆声线，无需 Kokoro 向量融合。'
-                          : '将中文声线切换到任意 Kokoro 中文声线即可启用融合。'}
+                      : prefs.zhVoice.startsWith('qwen17b:') || prefs.jaVoice.startsWith('qwen17b:')
+                        ? '当前使用 Qwen3-TTS 1.7B 官方旗舰引擎（CUDA Graphs 加速，8 GB 显存独享槽位；切换至 CosyVoice 3 / Fish 时会自动卸载旧模型防爆显存）。'
+                        : prefs.zhVoice.startsWith('cosy3:') || prefs.jaVoice.startsWith('cosy3:')
+                          ? '当前使用阿里开源 CosyVoice 3（首次切入需约 10 秒装载显存，之后每句 1.8–3.5 秒）。'
+                          : prefs.zhVoice.startsWith('fish:') || prefs.jaVoice.startsWith('fish:')
+                            ? '当前使用 Fish Audio OpenAudio S1-mini（44.1 kHz 高清拟人；首次切入自动切换显存槽位）。'
+                            : prefs.zhVoice.startsWith('f5:')
+                              ? '当前中文使用 F5-TTS 独立标准普通话模型；仅当两端均为 Kokoro 时才需要融合滑块。'
+                              : prefs.zhVoice.startsWith('clone:') || prefs.jaVoice.startsWith('clone:')
+                                ? '当前使用 Qwen3-TTS 0.6B 零样本克隆声线，无需 Kokoro 向量融合。'
+                                : '将中文声线切换到任意 Kokoro 中文声线即可启用融合。'}
                   </small>
                 </div>
 
@@ -429,6 +525,15 @@ export function VoiceMatcher({
               <label className="jp-voice-check">
                 <input
                   type="checkbox"
+                  checked={prefs.calmTone !== false}
+                  onChange={(e) => patch({ calmTone: e.target.checked })}
+                />
+                <span>平淡自然课堂语气（自动柔化感叹号/波浪号，并让 Qwen3-1.7B / Fish 保持平缓不夸张）</span>
+              </label>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
                   checked={showAllKokoro}
                   onChange={(e) => setShowAllKokoro(e.target.checked)}
                 />
@@ -437,25 +542,63 @@ export function VoiceMatcher({
             </>
           ) : (
             <div className="jp-voice-external">
+              <div className="jp-voice-presets">
+                <span className="jp-voice-label">
+                  <Sparkles size={13} /> 商业顶级云端 TTS 一键切换（点击切换引擎，再点右侧去填 API Key）
+                </span>
+                <div className="jp-preset-grid">
+                  {CLOUD_RECOMMENDATIONS.map((item) => {
+                    const active = openmaicProviderId === item.id;
+                    const hasKey = Boolean(openmaicConfigs[item.id]?.apiKey?.trim());
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`jp-preset-btn ${active ? 'is-active' : ''}`}
+                        onClick={() => setTTSProvider(item.id)}
+                      >
+                        <strong>
+                          {active && <Check size={12} />} {item.title}
+                        </strong>
+                        <small>
+                          {hasKey ? '✓ 已填 Key · ' : '待填 Key · '}
+                          {item.desc}
+                        </small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="jp-ext-card">
                 <div>
-                  <strong>当前 OpenMAIC TTS 引擎：{activeProviderMeta?.name || openmaicProviderId}</strong>
+                  <strong>当前 OpenMAIC 云端 TTS：{activeProviderMeta?.name || openmaicProviderId}</strong>
                   <p>
                     当前默认声线：<code>{openmaicVoice || 'default'}</code>
                     {openmaicConfigs[openmaicProviderId]?.modelId
                       ? ` · 模型 ${openmaicConfigs[openmaicProviderId]?.modelId}`
                       : ''}
+                    {openmaicConfigs[openmaicProviderId]?.apiKey?.trim() ? ' · 已配置 API Key' : ' · 未填 API Key'}
                   </p>
                   <small>
-                    支持 <b>VoxCPM2（本机 RTX 5060 独显零样本克隆，上传 5–10 秒音频即可同人讲中日）</b>、
-                    <b>MiniMax Speech-2.8-HD</b>、<b>Qwen-TTS 克隆</b>、<b>ElevenLabs</b>、<b>Azure Multilingual</b>、
-                    <b>OpenAI gpt-4o-mini-tts</b> 或任意自定义 OpenAI 兼容克隆端（CosyVoice2 / GPT-SoVITS / Fish-Speech）。
+                    已放行 Clash/Mihomo TUN 虚拟网卡地址（<code>198.18.x.x</code>），无需关闭代理即可直连{' '}
+                    <b>MiniMax Speech-2.8-HD</b>、<b>豆包 TTS 2.0</b>、<b>ElevenLabs</b> 与 <b>阿里云百炼 Qwen-TTS</b>；
+                    也支持自定义 OpenAI 兼容克隆端。
                   </small>
                 </div>
                 <button type="button" className="jp-primary" onClick={onOpenSettings}>
-                  <Settings size={15} /> 去「TTS 设置」配置克隆 / 云端音色
+                  <Settings size={15} /> 去「TTS 设置」填 Key / 选音色
                 </button>
               </div>
+
+              <label className="jp-voice-check">
+                <input
+                  type="checkbox"
+                  checked={prefs.calmTone !== false}
+                  onChange={(e) => patch({ calmTone: e.target.checked })}
+                />
+                <span>平淡自然课堂语气（自动柔化感叹号/波浪号，并为 MiniMax 注入 calm 情感、为 ElevenLabs 提高 stability）</span>
+              </label>
 
               <label className="jp-voice-check">
                 <input

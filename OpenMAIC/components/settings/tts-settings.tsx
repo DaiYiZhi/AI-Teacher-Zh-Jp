@@ -234,6 +234,8 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
         return getVoxCPMBackendEndpoint(voxcpmBackend);
       case 'elevenlabs-tts':
         return '/text-to-speech';
+      case 'minimax-tts':
+        return '/v1/t2a_v2';
       case 'doubao-tts':
         return '/unidirectional';
       default:

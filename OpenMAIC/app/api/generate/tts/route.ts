@@ -176,7 +176,14 @@ export async function POST(req: NextRequest) {
     );
     const blocked = findUnsafeNetworkTargetError(error);
     if (blocked) {
-      return apiError('INVALID_URL', 403, blocked.message);
+      const hint =
+        ttsProviderId &&
+        ['minimax-tts', 'doubao-tts', 'elevenlabs-tts', 'qwen-tts', 'openai-tts', 'azure-tts', 'glm-tts'].includes(
+          ttsProviderId,
+        )
+          ? ' （若电脑开了 Clash/Mihomo TUN Fake-IP 模式导致域名解析到 198.18.x.x，请关闭 TUN 模式改用系统代理，或把该 TTS 域名加入 Clash fake-ip-filter 后重试）'
+          : '';
+      return apiError('INVALID_URL', 403, `${blocked.message}${hint}`);
     }
     if (error instanceof TTSRateLimitError) {
       return apiError('RATE_LIMITED', 429, error.message);

@@ -967,26 +967,43 @@ async function generateMiniMaxTTS(
   text: string,
   signal: AbortSignal,
 ): Promise<TTSGenerationResult> {
-  const baseUrl = (config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '').replace(
-    /\/$/,
-    '',
-  );
-  const response = await ttsFetch(config.publicOnly, `${baseUrl}/v1/t2a_v2`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      'Content-Type': 'application/json; charset=utf-8',
-    },
-    body: JSON.stringify({
-      model: config.modelId || 'speech-2.8-hd',
+  const rawBaseUrl = (config.baseUrl || TTS_PROVIDERS['minimax-tts'].defaultBaseUrl || '').trim();
+  const endpointUrl = (() => {
+    try {
+      const parsed = new URL(rawBaseUrl);
+      const path = parsed.pathname.replace(/\/+$/, '');
+      if (/\/t2a_v2$/i.test(path)) {
+        parsed.pathname = path;
+      } else if (/\/v1$/i.test(path)) {
+        parsed.pathname = `${path}/t2a_v2`;
+      } else {
+        parsed.pathname = `${path}/v1/t2a_v2`;
+      }
+      return parsed.toString();
+    } catch {
+      return `${rawBaseUrl.replace(/\/+$/, '')}/v1/t2a_v2`;
+    }
+  })();
+  const modelName = config.modelId || 'speech-2.8-hd';
+  const rawEmotion =
+    typeof config.providerOptions?.emotion === 'string'
+      ? config.providerOptions.emotion.trim().toLowerCase()
+      : '';
+  const safeEmotion =
+    rawEmotion === 'calm' && /speech-0[12]/i.test(modelName) ? 'neutral' : rawEmotion;
+
+  const buildMiniMaxBody = (includeEmotion: boolean) =>
+    JSON.stringify({
+      model: modelName,
       text,
       stream: false,
       output_format: 'hex',
       voice_setting: {
         voice_id: config.voice,
-        speed: config.speed || 1.0,
+        speed: Number(config.speed || 1.0),
         vol: 1,
         pitch: 0,
+        ...(includeEmotion && safeEmotion ? { emotion: safeEmotion } : {}),
       },
       audio_setting: {
         sample_rate: 32000,
@@ -995,17 +1012,45 @@ async function generateMiniMaxTTS(
         channel: 1,
       },
       language_boost: 'auto',
-    }),
-    signal,
-  });
+    });
 
-  if (!response.ok) {
-    throwIfTtsRateLimited('MiniMax', response.status);
-    const errorText = await response.text().catch(() => response.statusText);
-    throw new Error(`MiniMax TTS API error: ${errorText}`);
+  const sendMiniMax = async (includeEmotion: boolean) => {
+    const res = await ttsFetch(config.publicOnly, endpointUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: buildMiniMaxBody(includeEmotion),
+      signal,
+    });
+    if (!res.ok) {
+      throwIfTtsRateLimited('MiniMax', res.status);
+      const errorText = await res.text().catch(() => res.statusText);
+      throw new Error(`MiniMax TTS API error: ${errorText}`);
+    }
+    return res.json();
+  };
+
+  let data = await sendMiniMax(Boolean(safeEmotion));
+  // If a specific voice/model rejects the emotion parameter (e.g. legacy 2013 invalid params), retry once cleanly without emotion.
+  if (
+    safeEmotion &&
+    typeof data?.base_resp?.status_code === 'number' &&
+    data.base_resp.status_code === 2013 &&
+    /emotion/i.test(String(data?.base_resp?.status_msg || ''))
+  ) {
+    data = await sendMiniMax(false);
   }
-
-  const data = await response.json();
+  const statusCode = data?.base_resp?.status_code;
+  if (typeof statusCode === 'number' && statusCode !== 0) {
+    const statusMsg = data?.base_resp?.status_msg || 'Unknown MiniMax error';
+    const regionHint =
+      statusCode === 1004 || statusCode === 2049
+        ? '（提示：国内版 Key 请用 https://api.minimaxi.com，国际版 Key 请用 https://api.minimax.io；若为旧版 JWT Key 请在 URL 后附 ?GroupId=你的GroupId）'
+        : '';
+    throw new Error(`MiniMax TTS error (${statusCode}): ${statusMsg}${regionHint}`);
+  }
   const hexAudio = data?.data?.audio;
   if (!hexAudio || typeof hexAudio !== 'string') {
     throw new Error(`MiniMax TTS error: No audio returned. Response: ${JSON.stringify(data)}`);
@@ -1046,6 +1091,11 @@ async function generateElevenLabsTTS(
   };
   const outputFormat = outputFormatMap[requestedFormat] || outputFormatMap.mp3;
 
+  const rawStability = Number(config.providerOptions?.stability);
+  const stability = Number.isFinite(rawStability)
+    ? Math.min(1.0, Math.max(0.0, rawStability))
+    : 0.5;
+
   const response = await ttsFetch(
     config.publicOnly,
     `${baseUrl}/text-to-speech/${encodeURIComponent(config.voice)}?output_format=${outputFormat}`,
@@ -1059,7 +1109,7 @@ async function generateElevenLabsTTS(
         text,
         model_id: config.modelId || 'eleven_multilingual_v2',
         voice_settings: {
-          stability: 0.5,
+          stability,
           similarity_boost: 0.75,
           speed: clampedSpeed,
         },

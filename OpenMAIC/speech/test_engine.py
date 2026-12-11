@@ -5,10 +5,11 @@ from http.server import HTTPServer
 import threading
 import unittest
 import wave
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 
+import engine
 from engine import (
     RATE,
     _normalize_ja_tts,
@@ -18,6 +19,7 @@ from engine import (
     compare_phones,
     pcm_audio,
     reference_wav,
+    reference_wav_with_meta,
     speech_phones,
 )
 from server import SpeechHandler
@@ -177,6 +179,55 @@ class SpeechTests(unittest.TestCase):
             finally:
                 conn.close()
                 thread.join(10)
+
+    def test_flagship_gpu_voice_routing_and_catalog_priority(self):
+        fake_pcm = np.sin(np.arange(4800, dtype=np.float32) / 10.0) * 6000.0
+        with patch.object(engine, "_synth_qwen17b", return_value=(fake_pcm, 24000)) as m_qwen, \
+             patch.object(engine, "_synth_cosy3", return_value=(fake_pcm, 24000)) as m_cosy, \
+             patch.object(engine, "_synth_fish", return_value=(fake_pcm, 44100)) as m_fish:
+            wav1, tag1 = reference_wav_with_meta("你好。", "zh", voice="qwen17b:Serena")
+            self.assertEqual(tag1, "qwen3-17b:qwen17b:Serena")
+            m_qwen.assert_called_once_with("你好", "zh", "qwen17b:Serena", tone="calm")
+            with wave.open(io.BytesIO(wav1), "rb") as w:
+                self.assertEqual(w.getframerate(), 24000)
+
+            wav2, tag2 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="cosy3:zh_female", speed=1.05)
+            self.assertEqual(tag2, "cosyvoice3:cosy3:zh_female")
+            m_cosy.assert_called_once_with("東京は初めてなんです。", "ja", "cosy3:zh_female", speed=1.05)
+            with wave.open(io.BytesIO(wav2), "rb") as w:
+                self.assertEqual(w.getframerate(), 24000)
+
+            wav3, tag3 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="fish:zh_female")
+            self.assertEqual(tag3, "fish-s1:fish:zh_female")
+            m_fish.assert_called_once_with("東京は初めてなんです。", "ja", "fish:zh_female", tone="calm")
+            with wave.open(io.BytesIO(wav3), "rb") as w:
+                self.assertEqual(w.getframerate(), 44100)
+
+        fake_sidecar = {
+            "ready": True,
+            "gpu": "RTX 5060",
+            "activeHeavyEngine": "qwen17b",
+            "kokoroGpu": True,
+            "qwen17bReady": True,
+            "qwen17bZhVoices": [{"id": "qwen17b:Serena", "name": "Serena", "engine": "qwen3-17b", "gender": "female", "blendable": False}],
+            "qwen17bJaVoices": [{"id": "qwen17b:Ono_Anna", "name": "Ono_Anna", "engine": "qwen3-17b", "gender": "female", "blendable": False}],
+            "cosy3Ready": True,
+            "cosy3ZhVoices": [{"id": "cosy3:zh_female", "name": "Cosy", "engine": "cosyvoice3", "gender": "female", "blendable": False}],
+            "cosy3JaVoices": [{"id": "cosy3:zh_female", "name": "Cosy", "engine": "cosyvoice3", "gender": "female", "blendable": False}],
+            "fishReady": True,
+            "fishZhVoices": [{"id": "fish:zh_female", "name": "Fish", "engine": "fish-s1", "gender": "female", "blendable": False}],
+            "fishJaVoices": [{"id": "fish:zh_female", "name": "Fish", "engine": "fish-s1", "gender": "female", "blendable": False}],
+            "f5Ready": True,
+            "f5Voices": [{"id": "f5:zh_female", "name": "F5", "engine": "f5-tts", "gender": "female", "blendable": False}],
+            "voices": [],
+        }
+        with patch.object(engine, "_fetch_clone_voices", return_value=fake_sidecar):
+            cat = engine.list_local_voices()
+            self.assertEqual(cat["defaultZhVoice"], "qwen17b:Serena")
+            self.assertEqual(cat["defaultJaVoice"], "qwen17b:Ono_Anna")
+            self.assertTrue(cat["qwen17bReady"])
+            self.assertTrue(cat["cosy3Ready"])
+            self.assertTrue(cat["fishReady"])
 
 
 if __name__ == "__main__":
