@@ -603,7 +603,8 @@ def _synth_ja_kokoro(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0)
 
 
 _JA_KANJI_RE = re.compile(r"[\u4e00-\u9fff々〆ヵヶ]")
-_JA_INLINE_FURI_RE = re.compile(r"([\u4e00-\u9fff々〆ヵヶ]+)[（(]([\u3040-\u30ffー・\s]+)[）)]")
+_JA_INLINE_FURI_RE = re.compile(r"([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]")
+_JA_BRACE_FURI_RE = re.compile(r"\{[^|{}]+\|([\u3040-\u30ffー・\s]+)\}")
 
 
 def _katakana_to_hiragana(text):
@@ -615,8 +616,9 @@ def ja_kanji_to_kana(text):
     raw = str(text or "")
     if not raw.strip():
         return raw
-    # 1. Explicit inline furigana like 大丈夫（だいじょうぶ） takes top priority.
-    replaced = _JA_INLINE_FURI_RE.sub(lambda m: m.group(2).strip(), raw)
+    # 1. Explicit inline furigana like 大丈夫（だいじょうぶ） or {切|き} takes top priority.
+    replaced = _JA_BRACE_FURI_RE.sub(lambda m: m.group(1).strip(), raw)
+    replaced = _JA_INLINE_FURI_RE.sub(lambda m: m.group(2).strip(), replaced)
     if not _JA_KANJI_RE.search(replaced):
         return replaced
     try:
@@ -815,7 +817,16 @@ def _split_bilingual_segments(text, voice=""):
                 if re.match(r"^「[^」]*[\u3040-\u30ff][^」]*」$", part):
                     raw_parts.append(("ja", part[1:-1]))
                 else:
-                    for sub in re.split(r"([～〜]?[\u3040-\u30ffー]+(?:[・、\s]?[\u3040-\u30ffー]+)*)", part):
+                    # Collapse inline Japanese word+furigana (e.g. 切る（きる）) into a single JA reading
+                    # so Kanji+okurigana is never split as Chinese + Japanese or read twice.
+                    collapsed = re.sub(
+                        r"(?:^|(?<=[\s「」『』【】（）()、，,。；;：:·•・/｜|]))"
+                        r"([\u4e00-\u9fff々〆ヵヶ]*[\u3040-\u30ffー]+[\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]*)"
+                        r"[（(]([\u3040-\u30ffー・\s]+)[）)]",
+                        lambda m: m.group(2).strip(),
+                        part,
+                    )
+                    for sub in re.split(r"([～〜]?[\u3040-\u30ffー]+(?:[・、\s]?[\u3040-\u30ffー]+)*)", collapsed):
                         if not sub:
                             continue
                         lang = "ja" if re.search(r"[\u3040-\u30ff]", sub) else "zh"

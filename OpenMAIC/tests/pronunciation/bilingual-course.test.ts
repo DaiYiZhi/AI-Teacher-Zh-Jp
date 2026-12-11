@@ -227,4 +227,36 @@ describe('bilingual outline-based classes', () => {
     );
     expect(cleanForSpeech('太棒了！', false)).toBe('太棒了！');
   });
+
+  it('keeps Japanese Kanji+kana with furigana intact and reads it once as JA (no 切ru or double kiru)', () => {
+    const chunks = speechChunks([
+      { lang: 'ja', text: 'トランプをよく切ってください。' },
+      { lang: 'zh', text: '切る（きる）：【他动1】切，切开；断绝 · Please shuffle the cards carefully.' },
+    ]);
+    expect(chunks).toEqual([
+      { lang: 'ja', text: 'トランプをよく切ってください。' },
+      { lang: 'ja', text: 'きる' },
+      { lang: 'zh', text: '切，切开；断绝' },
+    ]);
+
+    // Kanji-only Japanese headword + furigana reads ONCE as JA, while Chinese gloss + JA phrase preserves both
+    const kanjiHead = speechChunks([
+      { lang: 'zh', text: '切手（きって）：邮票' },
+      { lang: 'zh', text: '初次见面与自我介绍（はじめまして）' },
+    ]);
+    expect(kanjiHead).toEqual([
+      { lang: 'ja', text: 'きって' },
+      { lang: 'zh', text: '邮票' },
+      { lang: 'zh', text: '初次见面与自我介绍' },
+      { lang: 'ja', text: 'はじめまして' },
+    ]);
+
+    // Unquoted delimiter-bounded Japanese verb stays JA as a whole word; Chinese grammar terms stay ZH
+    const mixed = speechChunks([
+      { lang: 'zh', text: '切る：切开。名词和な形容词，促音っ。' },
+    ]);
+    expect(mixed[0]).toEqual({ lang: 'ja', text: '切る' });
+    expect(mixed.some((c) => c.lang === 'zh' && c.text.includes('名词和'))).toBe(true);
+    expect(mixed.some((c) => c.lang === 'zh' && c.text.includes('促音'))).toBe(true);
+  });
 });

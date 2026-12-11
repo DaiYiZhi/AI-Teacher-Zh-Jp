@@ -558,13 +558,20 @@ export function buildInstantUnitLesson(
   const g0 = grammars[0];
   const g1 = grammars[1] || g0;
 
-  const introExamples = vocabs.slice(0, 3).map((v) => ({
-    speaker: '',
-    ja: v.example?.ja || `${v.word || v.reading}を使います。`,
-    kana: v.reading || v.word,
-    zh: `${v.word}（${v.reading}）：${v.meaning_zh || v.meanings_en[0] || ''}${v.example?.en ? ` · ${v.example.en}` : ''}`.slice(0, 200),
-    itemId: v.id,
-  }));
+  const introExamples = vocabs.slice(0, 3).map((v) => {
+    const headword =
+      v.word && v.reading && v.word !== v.reading ? `${v.word}（${v.reading}）` : v.word || v.reading;
+    const sentenceKana = v.example?.furigana
+      ? v.example.furigana.replace(/\{[^|{}]+\|([^|{}]+)\}/g, '$1')
+      : v.reading || v.word;
+    return {
+      speaker: '',
+      ja: v.example?.ja || `${v.word || v.reading}を使います。`,
+      kana: sentenceKana,
+      zh: `${headword}：${v.meaning_zh || v.meanings_en[0] || ''}${v.example?.en ? ` · ${v.example.en}` : ''}`.slice(0, 200),
+      itemId: v.id,
+    };
+  });
 
   const explainExamples = grammars.slice(0, 3).map((g) => ({
     speaker: g.title.slice(0, 30),

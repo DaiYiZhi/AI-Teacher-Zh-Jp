@@ -386,12 +386,20 @@ export function lectureSpeech(section: Section): SpeechLine[] {
   ];
 }
 
-export function cleanForSpeech(raw: string, calmTone = true): string {
+export function cleanForSpeech(raw: string, calmTone = true, lang?: 'ja' | 'zh'): string {
   let out = raw
     .replace(/[*_`#]+/g, '')
     .replace(/\p{Extended_Pictographic}+/gu, '')
     .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, (ch) => String('①②③④⑤⑥⑦⑧⑨⑩'.indexOf(ch) + 1))
     .replace(/[→⇒]/g, '，');
+
+  if (lang === 'zh') {
+    // Strip dictionary POS tags like 【他动1】【自动2】【名】 and trailing English example glosses
+    // so Mandarin TTS only reads the actual Japanese term and Chinese meaning.
+    out = out
+      .replace(/【[^】]{1,10}】/gu, '')
+      .replace(/\s*[·•]\s*[A-Za-z][A-Za-z0-9\s,'"’.;:!?()\-]{4,}$/u, '');
+  }
 
   if (calmTone) {
     // Soften theatrical prosody triggers only for TTS audio (on-screen text stays unchanged).
@@ -509,6 +517,148 @@ function splitPieceIntoNaturalChunks(
   return chunks;
 }
 
+const ZH_PREFIX_BOUNDARY_RE = /[词是说用接加把被给对从向将并及或与像叫在里中如为作比第课语形体动名促拨音]/u;
+const ZH_ONLY_HINT_RE = /[与见绍词语说学练习题课简释们这那个为给请谢吗呢吧啊哦啦的了把被须必读听讲促拨浊]/u;
+const JA_OKURIGANA_SINGLE_RE = /^[るくぐすつぬぶむういたてだで]$/u;
+const JA_DELIMITER_CHAR_RE = /^[\s「」『』【】（）()、，,。；;：:·•・/｜|\-—]$/u;
+
+/**
+ * Split Mandarin teaching text into accurate ZH / JA runs:
+ *  1. Quoted Japanese `「...」` (containing kana) -> single JA run (collapsing inner `漢字（かな）` -> `かな`).
+ *  2. Inline furigana `切る（きる）` / `切手（きって）` / `动词食べる（たべる）` -> single JA reading ONCE
+ *     (never "切"+"ru"+"kiru"), while preserving Chinese glosses like `初次见面与自我介绍（はじめまして）`.
+ *  3. Delimiter-bounded unquoted Japanese words like `切る：` / `、切ってください。` -> single JA run
+ *     (so Kanji + okurigana stays intact for Kanji->Kana conversion), while keeping Chinese terms
+ *     like `名词和な形容词` / `促音っ` / `前面必须接んです` cleanly separated.
+ */
+function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
+  const out: SpeechLine[] = [];
+
+  const pushPiece = (lang: 'ja' | 'zh', rawText: string) => {
+    const trimmed =
+      lang === 'zh' ? rawText.replace(/^[\s：:·•・｜|]+/u, '').trim() : rawText.trim();
+    if (!trimmed) return;
+    if (lang === 'zh' && /^[\s：:，,、。；;（）()·•・/｜|\-—]+$/u.test(trimmed)) return;
+    const prev = out[out.length - 1];
+    if (prev && prev.lang === lang) {
+      prev.text = `${prev.text} ${trimmed}`.trim();
+    } else {
+      out.push({ lang, text: trimmed });
+    }
+  };
+
+  const splitPlainSegment = (segment: string) => {
+    // 1. Handle inline `Word（pure-kana）` furigana first so `切る（きる）` never splits or reads twice.
+    const furiRe = /([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = furiRe.exec(segment)) !== null) {
+      const fullStart = match.index;
+      const before = match[1];
+      const reading = match[2].trim();
+      const prevChar = fullStart > 0 ? segment[fullStart - 1] : '';
+      const atBoundary = fullStart === 0 || JA_DELIMITER_CHAR_RE.test(prevChar);
+      const afterChar = segment[furiRe.lastIndex] || '';
+
+      if (fullStart > cursor) {
+        splitNoFuriganaSegment(segment.slice(cursor, fullStart));
+      }
+
+      const hasKanaInBefore = /[\u3040-\u30ff]/u.test(before);
+      if (hasKanaInBefore) {
+        // E.g. `切る（きる）`, `ゆっくり（ゆっくり）`, or `动词食べる（たべる）`
+        let splitIdx = 0;
+        if (!atBoundary || ZH_PREFIX_BOUNDARY_RE.test(before)) {
+          for (let i = 0; i < before.length; i++) {
+            if (ZH_PREFIX_BOUNDARY_RE.test(before[i])) {
+              splitIdx = i + 1;
+            }
+          }
+        }
+        const zhPrefix = before.slice(0, splitIdx);
+        if (zhPrefix) splitNoFuriganaSegment(zhPrefix);
+        pushPiece('ja', reading);
+      } else {
+        // Kanji-only before `（kana）`: distinguish Japanese headword (`切手（きって）`, `大丈夫（だいじょうぶ）`)
+        // from Chinese translation (`初次见面与自我介绍（はじめまして）`).
+        const isShortJaKanjiHeadword =
+          before.length <= 4 &&
+          !ZH_ONLY_HINT_RE.test(before) &&
+          (atBoundary || afterChar === '：' || afterChar === ':');
+        if (isShortJaKanjiHeadword) {
+          pushPiece('ja', reading);
+        } else {
+          splitNoFuriganaSegment(before);
+          pushPiece('ja', reading);
+        }
+      }
+      cursor = furiRe.lastIndex;
+    }
+    if (cursor < segment.length) {
+      splitNoFuriganaSegment(segment.slice(cursor));
+    }
+  };
+
+  const splitNoFuriganaSegment = (segment: string) => {
+    // Match either:
+    //  - delimiter-bounded Kanji(1-3)+Kana Japanese word (e.g. `切る：`, `、切ってください。`), OR
+    //  - bare Kana run (e.g. `なんです`, `な`, `っ`).
+    const tokenRe =
+      /(?:([\u4e00-\u9fff々〆ヵヶ]{1,3})([ぁ-ヿー]+(?:[\u4e00-\u9fff々〆ヵヶぁ-ヿー]*[ぁ-ヿー])?))|([～〜]?[ぁ-ヿー]+(?:[・、\s]?[ぁ-ヿー]+)*)/gu;
+    let cursor = 0;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(segment)) !== null) {
+      const idx = m.index;
+      const kanjiPart = m[1];
+      const kanaAfterKanji = m[2];
+      const bareKana = m[3];
+
+      if (kanjiPart && kanaAfterKanji) {
+        const prevChar = idx > 0 ? segment[idx - 1] : '';
+        const nextChar = segment[tokenRe.lastIndex] || '';
+        const prevIsDelimiter = idx === 0 || JA_DELIMITER_CHAR_RE.test(prevChar);
+        const nextIsDelimiter = !nextChar || JA_DELIMITER_CHAR_RE.test(nextChar);
+        const kanaLooksLikeWord =
+          kanaAfterKanji.length >= 2 || (JA_OKURIGANA_SINGLE_RE.test(kanaAfterKanji) && nextIsDelimiter);
+        const attachKanjiToJa =
+          prevIsDelimiter &&
+          !ZH_ONLY_HINT_RE.test(kanjiPart) &&
+          !ZH_PREFIX_BOUNDARY_RE.test(kanjiPart[kanjiPart.length - 1]) &&
+          kanaLooksLikeWord;
+
+        if (attachKanjiToJa) {
+          if (idx > cursor) pushPiece('zh', segment.slice(cursor, idx));
+          pushPiece('ja', `${kanjiPart}${kanaAfterKanji}`);
+        } else {
+          pushPiece('zh', segment.slice(cursor, idx + kanjiPart.length));
+          pushPiece('ja', kanaAfterKanji);
+        }
+        cursor = tokenRe.lastIndex;
+      } else if (bareKana) {
+        if (idx > cursor) pushPiece('zh', segment.slice(cursor, idx));
+        pushPiece('ja', bareKana);
+        cursor = tokenRe.lastIndex;
+      }
+    }
+    if (cursor < segment.length) {
+      pushPiece('zh', segment.slice(cursor));
+    }
+  };
+
+  for (const part of cleaned.split(/(「[^」]*[ぁ-ヿ][^」]*」)/u)) {
+    if (!part) continue;
+    if (/^「[^」]*[ぁ-ヿ][^」]*」$/u.test(part)) {
+      const inner = part
+        .slice(1, -1)
+        .replace(/([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu, '$2');
+      pushPiece('ja', inner);
+    } else {
+      splitPlainSegment(part);
+    }
+  }
+  return out;
+}
+
 export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): SpeechLine[] {
   const opts = {
     firstChunkMax: options?.firstChunkMax ?? 28,
@@ -520,23 +670,10 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
   const chunks: SpeechLine[] = [];
 
   for (const line of lines) {
-    const cleaned = cleanForSpeech(line.text, calmTone);
-    // Split quoted Japanese phrases first, then isolate any unquoted Japanese kana runs
-    // so Mandarin engines never receive Japanese kana (which are OOV for MeloTTS / ZHG2P).
+    const cleaned = cleanForSpeech(line.text, calmTone, line.lang);
     const rawPieces: SpeechLine[] =
       !preserveMixed && line.lang === 'zh'
-        ? cleaned.split(/(「[^」]*[ぁ-ヿ][^」]*」)/u).flatMap((part): SpeechLine[] => {
-            if (/^「[^」]*[ぁ-ヿ][^」]*」$/u.test(part)) {
-              return [{ lang: 'ja', text: part.slice(1, -1) }];
-            }
-            return part
-              .split(/([～〜]?[ぁ-ヿー]+(?:[・、\s]?[ぁ-ヿー]+)*)/u)
-              .filter(Boolean)
-              .map((sub): SpeechLine => ({
-                lang: /[ぁ-ヿ]/u.test(sub) ? 'ja' : 'zh',
-                text: sub,
-              }));
-          })
+        ? splitZhSegmentIntoLangPieces(cleaned)
         : [{ lang: line.lang, text: cleaned }];
 
     for (const piece of rawPieces) {
@@ -556,13 +693,14 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
 }
 
 const JA_KANJI_RE = /[\u4e00-\u9fff々〆ヵヶ]/u;
-const JA_INLINE_FURI_RE = /([\u4e00-\u9fff々〆ヵヶ]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
+const JA_INLINE_FURI_RE = /([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
+const JA_BRACE_FURI_RE = /\{[^|{}]+\|([ぁ-ヿー・\s]+)\}/gu;
 const jaKanaCache = new Map<string, string>();
 
 export async function convertJaKanjiToKana(text: string, signal?: AbortSignal): Promise<string> {
-  const inlineResolved = text.replace(JA_INLINE_FURI_RE, (_, _kanji: string, reading: string) =>
-    reading.trim(),
-  );
+  const inlineResolved = text
+    .replace(JA_BRACE_FURI_RE, (_, reading: string) => reading.trim())
+    .replace(JA_INLINE_FURI_RE, (_, _word: string, reading: string) => reading.trim());
   if (!JA_KANJI_RE.test(inlineResolved)) {
     return inlineResolved;
   }
