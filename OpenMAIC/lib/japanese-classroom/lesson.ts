@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { guidedGate } from './study';
 
 export const MAX_OUTLINE = 60_000;
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -9,7 +10,24 @@ const example = pair.extend({
   kana: text(360),
   speaker: z.string().trim().max(40).default(''),
   itemId: z.string().trim().max(80).optional(),
+  cue: text(400).optional(),
 });
+
+const exercise = z.object({
+  testsReading: z.boolean().optional(),
+  japaneseChoices: z.boolean().optional(),
+  prompt: pair,
+  choices: z.array(text(260)).min(2).max(5).optional(),
+  accept: z.array(text(260)).min(1).max(8),
+  explanation: text(600),
+  itemId: text(80).optional(),
+}).refine(q => !q.choices || (new Set(q.choices).size === q.choices.length &&
+  q.accept.length === 1 && q.choices.includes(q.accept[0])), 'Invalid answer options');
+
+export type Exercise = z.infer<typeof exercise>;
+export type Example = z.infer<typeof example>;
+export const phases = ['warmup', 'vocab', 'grammar', 'drill', 'listen', 'roleplay', 'exit'] as const;
+export type Phase = typeof phases[number];
 
 const check = z
   .object({
@@ -24,12 +42,14 @@ const check = z
 
 export const section = z.object({
   kind: z.enum(['intro', 'explain', 'model', 'practice', 'review']),
+  phase: z.enum(phases).optional(),
+  exercises: z.array(exercise).min(1).max(32).optional(),
   title: text(120),
   durationMinutes: z.number().int().min(1).max(30).optional(),
   goal: z.string().trim().max(260).optional(),
   gateMode: z.enum(['open', 'dialogue', 'pronunciation', 'quiz']).optional(),
   teacher: pair,
-  examples: z.array(example).max(8).default([]),
+  examples: z.array(example).max(20).default([]),
   question: pair,
   check: check.nullish(),
 });
@@ -51,6 +71,8 @@ export const lesson = z
     title: text(180),
     level: z.string().trim().max(20).optional(),
     unitId: z.string().trim().max(40).optional(),
+    part: z.number().int().positive().optional(),
+    partCount: z.number().int().positive().optional(),
     durationMinutes: z.number().int().min(5).max(120).optional(),
     passThreshold: z.number().int().min(50).max(100).optional(),
     goals: z.array(text(220)).min(1).max(6),
@@ -60,9 +82,12 @@ export const lesson = z
   })
   .refine(
     (v) =>
+      (!v.sections.some(s=>s.phase) || (v.sections.length===phases.length &&
+        v.sections.every((s,i) => s.phase===phases[i] &&
+          (s.phase==='warmup' || (s.phase==='exit'||s.phase==='drill' ? !!s.exercises?.length : !!s.examples.length))))) &&
       v.sections.some((s) => s.kind === 'explain') &&
       v.sections.some((s) => s.kind === 'model' && s.examples.length >= 2) &&
-      v.sections.some((s) => s.kind === 'practice' && s.check && s.examples.length) &&
+      v.sections.some((s) => s.kind === 'practice' && (s.exercises?.length || (s.check && s.examples.length))) &&
       v.sections.some((s) => s.kind === 'review'),
     'Include an explanation, a two-line demonstration, a practice example and check, and a review',
   );
@@ -117,10 +142,21 @@ export const focusCard = z.object({
   collocationKana: optText(240),
   collocationZh: optText(180),
   tip: optText(240),
-  exampleIndex: optInt(0, 12),
+  exampleIndex: optInt(0, 19),
 });
 
 export const sessionContext = z.object({
+  pacing: z.object({
+    elapsedSeconds: z.number().int().nonnegative(),
+    phaseSeconds: z.number().int().nonnegative(),
+    targetMinutes: z.number().int().positive(),
+    phaseMinutes: z.number().int().positive(),
+    completed: z.number().int().nonnegative(),
+    required: z.number().int().positive(),
+    instruction: text(1200),
+    next: text(1200).optional(),
+    extension: z.boolean(),
+  }).optional(),
   today: z.string().trim().max(20).optional(),
   timeOfDay: z.enum(['morning', 'noon', 'afternoon', 'evening', 'late_night']).optional(),
   isFirstClassToday: z.boolean().optional(),
@@ -206,6 +242,12 @@ export type Section = z.infer<typeof section>;
 export type Pair = z.infer<typeof pair>;
 export type Plan = z.infer<typeof plan>;
 export type ClassTurn = z.infer<typeof classTurn>;
+export type RecordedTurn = ClassTurn & {
+  step: number;
+  event?: string;
+  task?: number;
+  selfStudy?: boolean;
+};
 export type FocusCard = z.infer<typeof focusCard>;
 export type SessionContext = z.infer<typeof sessionContext>;
 export type BilingualSegment = z.infer<typeof bilingualSegment>;
@@ -279,10 +321,11 @@ export function evaluateLessonGate(input: {
   material: Lesson;
   answers: Record<string, number>;
   scores: Record<string, PronunciationRecord>;
-  turns: (ClassTurn & { step: number })[];
+  turns: RecordedTurn[];
   remediationRounds?: number;
 }): LessonGateEvaluation {
   const { material, answers, scores, turns, remediationRounds = 0 } = input;
+  if (material.sections[0]?.phase === 'warmup') return guidedGate(material, input, remediationRounds);
   const passThreshold = material.passThreshold ?? (material.level === 'N5' ? 75 : 80);
 
   const quizSections = material.sections

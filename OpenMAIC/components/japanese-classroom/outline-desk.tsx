@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpenCheck, FileUp, Loader2, Sparkles, Zap } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { partCount, pacePreparedLesson } from '@/lib/japanese-classroom/hour-lesson';
 import { MAX_OUTLINE, type Lesson, type Plan } from '@/lib/japanese-classroom/lesson';
 import {
   askTeacher,
@@ -36,6 +37,7 @@ export function OutlineDesk({
   const [catalog, setCatalog] = useState<WorkspaceCatalog | null>(null);
   const [selectedLevel, setSelectedLevel] = useState<string>('N4');
   const [selectedUnitId, setSelectedUnitId] = useState<string>('N4-01');
+  const [part, setPart] = useState(1);
   const [query, setQuery] = useState('');
 
   const [library, setLibrary] = useState<Course[]>([current.course]);
@@ -63,6 +65,7 @@ export function OutlineDesk({
           const lvl = cur.split('-')[0] || 'N4';
           setSelectedLevel(lvl);
           setSelectedUnitId(cur);
+          setPart(cur === data.currentUnit ? data.currentPart ?? 1 : current.record.material.part ?? 1);
         }
       })
       .catch(() => {
@@ -84,7 +87,7 @@ export function OutlineDesk({
       ctl.abort();
       pending.current?.abort();
     };
-  }, []);
+  }, [current.record.material.unitId, current.record.material.part]);
 
   useEffect(() => {
     let live = true;
@@ -121,6 +124,7 @@ export function OutlineDesk({
   useEffect(() => {
     if (filteredUnits.length > 0 && !filteredUnits.some((u) => u.unit_id === selectedUnitId)) {
       setSelectedUnitId(filteredUnits[0].unit_id);
+      setPart(1);
     }
   }, [filteredUnits, selectedUnitId]);
 
@@ -148,11 +152,11 @@ export function OutlineDesk({
     }
   }
 
-  function startUnit(unitId: string, withAiRewrite: boolean) {
+  function startUnit(unitId: string, withAiRewrite: boolean, lessonPart = part) {
     void work(
       withAiRewrite ? `AI 结合到期复习重编 ${unitId}` : `正在打开 ${unitId}`,
       async (signal) => {
-        const loaded = await fetchWorkspaceUnit(unitId, signal);
+        const loaded = await fetchWorkspaceUnit(unitId, signal, lessonPart);
         signal.throwIfAborted();
         let material: Lesson = loaded.instantLesson;
         if (withAiRewrite) {
@@ -172,12 +176,7 @@ export function OutlineDesk({
             },
             signal,
           );
-          material = {
-            ...material,
-            unitId: loaded.unit.unit_id,
-            level: loaded.unit.level,
-            dueReviews: loaded.dueReviews,
-          };
+          material = pacePreparedLesson(material, loaded.instantLesson);
         }
         signal.throwIfAborted();
         await openWorkspaceUnitLesson({
@@ -302,11 +301,11 @@ export function OutlineDesk({
                 <button
                   type="button"
                   disabled={!!busy}
-                  onClick={() => startUnit(catalog.currentUnit || 'N4-01', false)}
+                  onClick={() => startUnit(catalog.currentUnit || 'N4-01', false, catalog.currentPart ?? 1)}
                   className="inline-flex items-center gap-1.5 rounded-md bg-emerald-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-950 disabled:opacity-50"
                 >
                   <Zap size={14} />
-                  继续主线 {catalog.currentUnit || 'N4-01'}
+                  继续主线 {catalog.currentUnit || 'N4-01'} · 第 {catalog.currentPart ?? 1} 课
                 </button>
               </div>
               {catalog.due && catalog.due.length > 0 && (
@@ -365,7 +364,7 @@ export function OutlineDesk({
                 className="mt-1 w-full rounded border bg-background p-2"
                 disabled={!!busy}
                 value={selectedUnitId}
-                onChange={(e) => setSelectedUnitId(e.target.value)}
+                onChange={(e) => { setSelectedUnitId(e.target.value); setPart(1); }}
               >
                 {filteredUnits.map((u) => (
                   <option key={u.unit_id} value={u.unit_id}>
@@ -376,6 +375,17 @@ export function OutlineDesk({
               </select>
             </label>
 
+            {activeUnitObj && (
+              <label className="flex items-center gap-2 text-sm">
+                第几课
+                <select value={part} onChange={e => setPart(Number(e.target.value))} disabled={!!busy}
+                  className="rounded border bg-background px-3 py-2">
+                  {Array.from({ length: partCount(activeUnitObj.counts) }, (_, i) =>
+                    <option value={i + 1} key={i}>第 {i + 1} 课 · {i ? '复测与进阶' : '基础与新授'}</option>)}
+                </select>
+                共 {partCount(activeUnitObj.counts)} 课 · 每课 60 分钟
+              </label>
+            )}
             {activeUnitObj && (
               <div className="rounded border bg-muted/40 p-3 text-xs leading-6">
                 <p className="font-medium text-foreground">

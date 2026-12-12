@@ -63,6 +63,7 @@ def default_ledger() -> dict[str, Any]:
         "config": {
             "starting_level": "N4",
             "current_unit": "N4-01",
+            "current_part": 1,
             "gap_fill_levels": ["N5"],
             "ladder_days": LADDER_DAYS,
             "default_budget": {"vocab": 6, "grammar": 2, "kanji": 0},
@@ -303,9 +304,13 @@ def select_due_items(
     gap_levels = set(ledger.get("config", {}).get("gap_fill_levels", ["N5"]))
 
     unit_theme = ""
+    parts = 1
     for u in curr_index.get("units", []):
         if u.get("unit_id") == active_unit:
             unit_theme = u.get("theme", "")
+            counts = u.get("counts", {})
+            if active_unit != "N5-00":
+                parts = max(2, (counts.get("vocab", 0) + 15) // 16, (counts.get("grammar", 0) + 4) // 5)
             break
 
     candidates: dict[str, list[dict[str, Any]]] = {"vocab": [], "grammar": [], "kanji": []}
@@ -378,6 +383,8 @@ def select_due_items(
     return {
         "today": today.isoformat(),
         "current_unit": active_unit,
+        "current_part": ledger.get("config", {}).get("current_part", 1) if active_unit == ledger.get("config", {}).get("current_unit") else 1,
+        "part_count": parts,
         "current_theme": unit_theme,
         "budget": {"vocab": max_vocab, "grammar": max_grammar, "kanji": max_kanji},
         "total_overdue_in_ledger": total_overdue,
@@ -461,6 +468,7 @@ def compute_progress(root: pathlib.Path, level_filter: str | None = None) -> dic
 
     return {
         "current_unit": ledger.get("config", {}).get("current_unit", "N4-01"),
+        "current_part": ledger.get("config", {}).get("current_part", 1),
         "lessons_completed": ledger.get("stats", {}).get("lessons_completed", 0),
         "total_tracked_items": len(items),
         "wild_items": wild_count,
@@ -486,6 +494,7 @@ def sync_markdown_docs(root: pathlib.Path, today: dt.date) -> dict[str, str]:
     if profile_path.is_file():
         lines = [
             f"<!-- SRS-AUTO-START updated={today.isoformat()} -->",
+            f"- **主线课次**：`{prog['current_unit']}` 第 {prog['current_part']} 课",
             f"- **已追踪条目**：`{prog['total_tracked_items']}`（含野生词 `{prog['wild_items']}`）· **活跃薄弱点**：`{prog['active_weak_count']}` · **累计完课**：`{prog['lessons_completed']}` 节",
             "",
             "| 级别 | 单元数 | 已触达 / 总核词与语法 | 熟练度进度 | 活跃薄弱点 |",
@@ -661,6 +670,9 @@ def cmd_record(args: argparse.Namespace) -> None:
         ledger["stats"]["lessons_completed"] = int(ledger["stats"].get("lessons_completed", 0)) + 1
     if args.set_current_unit:
         ledger["config"]["current_unit"] = args.set_current_unit
+        ledger["config"]["current_part"] = 1
+    if args.set_current_part:
+        ledger["config"]["current_part"] = args.set_current_part
 
     save_ledger(root, ledger, today)
     if args.sync_docs:
@@ -730,6 +742,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--note")
     p_rec.add_argument("--confused-with")
     p_rec.add_argument("--last-mistake")
+    p_rec.add_argument("--set-current-part", type=int, choices=range(1, 101), metavar="PART", help="Next 60-minute part within a unit")
     p_rec.add_argument("--complete-lesson", action="store_true")
     p_rec.add_argument("--set-current-unit", help="Advance config.current_unit (e.g. N4-02)")
     p_rec.add_argument("--sync-docs", action="store_true", help="Also refresh profile.md & weak_points.md")

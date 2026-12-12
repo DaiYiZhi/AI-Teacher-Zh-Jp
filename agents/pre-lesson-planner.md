@@ -10,15 +10,16 @@
    ```bash
    python3 tools/srs.py due --today <YYYY-MM-DD> --unit <TARGET_UNIT> --max-vocab 6 --max-grammar 2 --json
    ```
-3. 读取目标单元文件 `curriculum/<LVL>/<TARGET_UNIT>.json`（若 `index.json` 中指向了精编 `lesson_guide`，一并查看其时长、约束与放行标准）。
-4. 从到期池中挑出最适合“自然揉进今天场景/对话”的复习项，对每个活跃薄弱点设计 1 个简短的“暗测切入方式”（如对比题 A vs B 或情景诱导）。
+3. 使用 due 返回的 `current_part` 与 `part_count`，只准备当前课次。读取目标单元文件 `curriculum/<LVL>/<TARGET_UNIT>.json`（若 `index.json` 中指向了精编 `lesson_guide`，一并查看其时长、约束与放行标准）。
+4. 以精编课次为先。通用单元按原序将词汇、语法各自均分为 `part_count` 份，分界向上取整。只有一项语法时，第 2 课做对比、迁移与综合输出。
+5. 从到期池中挑出最适合“自然揉进今天场景/对话”的复习项，对每个活跃薄弱点设计 1 个简短的“暗测切入方式”（如对比题 A vs B 或情景诱导）。
 
 ## 严格输出格式（返回给主老师，≤15 行）
 
 ```markdown
 ### 本节课前简报（<YYYY-MM-DD> · <TARGET_UNIT> <单元标题>）
-- **课纲与时长**：<建议时长> min | 跟读过关线 <75/80> | 教案：<lesson_guide 或 单元JSON>
-- **今日新授核心**：语法（<2-4 个标题与 ID>）；重点词（挑 6-8 个高频词，附 ID）
+- **课纲与时长**：第 <current_part>/<part_count> 课 · 60 min | 跟读过关线 <75/80> | 教案：<lesson_guide 或 单元JSON>
+- **今日新授核心**：语法（<本课标题与 ID>）；重点词（约 10 个重点词，附 ID）
 - **夹带复习语法（≤2）**：`[id] 语法`（逾期 X 天 / 薄弱）→ 融入建议：<一句话>
 - **夹带复习词汇（≤6）**：`[id] 词(读音)=义`（标 `[薄弱]`）...
 - **薄弱点暗测陷阱**：<1-2 句：针对 weak_points 里的易混项设计对比提问>

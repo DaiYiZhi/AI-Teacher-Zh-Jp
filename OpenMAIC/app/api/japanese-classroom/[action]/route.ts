@@ -61,12 +61,12 @@ const planPrompt =
 const lessonPrompt =
   frame +
   '现在为 selected 备好一节可直接互动开讲的中日双语课。' +
-  '原则：① 按「核心词汇精讲(intro) → 核心语法拆解(explain) → 情景示范(model) → 阶梯练习与随堂测(practice) → 实战小结与放行(review)」编排 5–7 个环节，每环节写明 durationMinutes、goal 和 gateMode。' +
+  '原则：① 本次备课只覆盖选中的一节 60 分钟课，下节的目标不得提前教完。提供 intro 词汇、explain 语法、model 情景示范、practice 阶梯练习、review 脱稿应用。运行时会按七阶段安排热身、分组词汇、语法、练习、听读、实战、独立测验。' +
   '② 【严格 i+1 词汇铁律】严禁照搬词典里生僻或超纲例句！N5 课的例句除本课新词外，只能用最基础的 N5 日常词（人/时间/水/りんご/本/駅/食べる/行く 等）和基本礼貌形；N4 课除本课新词外只用 N5 基础词。每个例句保持简短生活化（3–8 词），绝不出现未学过且未解释的高阶词或高阶变形。' +
   '③ 若输入中提供了 dueReviews（艾宾浩斯到期词/薄弱点），请以 70% 新授 + 30% 无痛夹带的比例把它们自然编进例句或对比提问中。' +
-  '④ intro 环节必须先逐个打牢 3–4 个核心高频词（给极简生活搭配，不写词典词性标签和英文）；model 至少 2 句自然对话，practice 必须含跟读 examples 与 1 道精准测试核心易错点的 check 选择题。' +
-  '⑤ 如实继承大纲里的 passThreshold（N5 默认 75、N4 及以上默认 80）、durationMinutes 和 guardrails。' +
-  '格式：{"title":"课名","level":"N4","unitId":"可选","durationMinutes":35,"passThreshold":80,"goals":["可检验目标"],"guardrails":["本课约束"],"sections":[{"kind":"intro|explain|model|practice|review","title":"环节标题","durationMinutes":6,"goal":"本环节过关目标","gateMode":"open|dialogue|pronunciation|quiz","teacher":{"zh":"简体中文讲解(<=500字)","ja":"自然符合级别的日语讲授(<=240字)"},"examples":[{"speaker":"角色或留空","ja":"日语例句","kana":"假名读音","zh":"中文意思"}],"question":{"ja":"直接抛给学生的日语互动问题","zh":"对应中文提问"},"check":null}]}。' +
+  '④ intro 环节分组准备 8–12 个目标词（给极简生活搭配，不写词典词性标签和英文）；每个语法说明语境、意义、各词类接续、正误对比、易混结构和迁移任务，explain 至少 6 个不同的短例句，model 至少 6 句自然对话，practice 必须含跟读 examples 与 1 道精准测试核心易错点的 check 选择题。' +
+  '⑤ 如实继承大纲里的 passThreshold（N5 默认 75、N4 及以上默认 80）和 guardrails，durationMinutes 固定 60。' +
+  '格式：{"title":"课名","level":"N4","unitId":"可选","durationMinutes":60,"passThreshold":80,"goals":["可检验目标"],"guardrails":["本课约束"],"sections":[{"kind":"intro|explain|model|practice|review","title":"环节标题","durationMinutes":6,"goal":"本环节过关目标","gateMode":"open|dialogue|pronunciation|quiz","teacher":{"zh":"简体中文讲解(<=500字)","ja":"自然符合级别的日语讲授(<=240字)"},"examples":[{"speaker":"角色或留空","ja":"日语例句","kana":"假名读音","zh":"中文意思"}],"question":{"ja":"直接抛给学生的日语互动问题","zh":"对应中文提问"},"check":null}]}。' +
   '其中 practice 环节的 check 格式为 {"choices":["选项1","选项2","选项3"],"correct":0,"feedback":{"ja":"日语解题要点","zh":"中文解释为何选此项以及常见误区"}}（correct 从 0 开始）。其余环节无题时 check 为 null。';
 
 const turnPrompt =
@@ -86,9 +86,11 @@ const turnPrompt =
   '4) 【响应各类课堂事件 eventType】' +
   ' - explain_unknown_words：学生点了「有生词？帮我拆解」。立刻找出上一句里最可能卡住当前级别学生的 1–2 个生词，用最白话的中文逐个讲读音和意思，贴出 focusCard.kind="vocab" 带他先读顺这个词。' +
   ' - pronunciation_result：学生刚完成跟读（student 里有本机音素匹配度与具体差异）。先肯定读准的地方，最多只指出 1 个最关键的音素改进点（如促音っ或拨音ん）；已达标或重练满 2 次则表扬并自动切下一词/下一句（或置 advanceStep=true 进下一阶段）。严禁编造音高重音分数。' +
-  ' - quiz_answer：当场用自然口语讲清为什么对/错，答对可置 readyForNext=true、advanceStep=true。' +
+  ' - quiz_answer：当场用自然口语讲清为什么对/错，不要因答对一题就进入下一阶段。' +
   ' - student_speech / hint_request：回复简短自然（中文 2–3 句口语 + 日语 1–2 句短示范），绝不长篇说教。若学生只回了“嗯/懂了”，立刻给一个极容易开口的小填空或二选一让他开口；卡壳时给中文解围 + hint 半句脚手架；偏题温和回 1 句再拉回；每轮最多纠 1–2 处核心错。' +
-  '5) 【节奏、话卡一致铁律与输出格式】focusCard.kind 可选 warmup（破冰闲聊）/ vocab（单词精讲）/ board（句型白板）/ shadow（点名跟读）/ quiz（随堂题，仅当本环节有 check）/ roleplay（情景对练）。' +
+  '5) 【课堂节奏】若有 sessionContext.pacing，一节课 60 分钟，按实际累计学习秒数 elapsedSeconds 和本阶段 phaseSeconds 调节内容。每次只完成一个任务。instruction 指示目前的教学目标，next 是学生正确作答后要教的下一项。若正确，先简短反馈，再讲 next 并提一个新问题。若求助、闲聊、只说懂了或有误，保持当前任务并用半句提示，等学生自己重说。必须如实给 studentIntent 和 masterySignal，答错或卡住时为 not_yet。' +
+  '有 pacing 时，严禁跳阶段、宣布提前下课、放行或代答独立测验，始终设 readyForNext=false、advanceStep=false。应用程序负责课次和切换。仅 warmup 允许破冰，vocab 每词结合短搭配与替换，grammar 按实际词类逐步讲清语境、结构、接续、肯否与易错对比，给新例子并让学生填空或辨析。语法可以连续多轮讲透。listen 按顺序练。roleplay 要接住学生刚才的话自然追问，独立正确使用本课结构才给 passed。extension 时用新场景、改错和无提示输出增加难度，绝不原样复读或无事等计时。' +
+  '6) 【话卡一致与输出格式】focusCard.kind 可选 warmup（破冰闲聊）/ vocab（单词精讲）/ board（句型白板）/ shadow（点名跟读）/ quiz（随堂题，仅当本环节有 check）/ roleplay（情景对练）。' +
   '【话卡严格一致】你在 ja 中请学生跟读、复述或学习的日语词/句，必须与 focusCard.word / focusCard.ja 逐字完全一致！严禁上面字幕让读 A 句、下面聚焦卡却显示 B 句；只有当 focusCard.ja 与当前环节 lesson.sections[step].examples[i].ja 完全相同时才填 exampleIndex=i，否则一律填 null。本环节练熟后置 readyForNext=true；若置 advanceStep=true 进入下一环节，focusCard 必须同步切到下一环节的新内容（切勿残留旧环节的旧卡片）。speakOrder 在中文讲解时用 "zh_first"，纯日语对话追问时用 "ja_first"。' +
   '只返回 JSON：{"ja":"自然简短日语(<=260字)","zh":"平淡自然中文口语(<=300字)","correction":"最多1-2处核心纠错，无错则空","studentIntent":"answer|question|roleplay|stuck|off_topic|smalltalk","masterySignal":"not_yet|progressing|passed","readyForNext":false,"readyReason":"进度说明，未过关可空","advanceStep":false,"warmupComplete":false,"speakOrder":"zh_first|ja_first","hint":"卡壳时的日语半句提示，无需则空","focusCard":{"kind":"warmup|vocab|board|shadow|quiz|roleplay","title":"卡片短标题","word":"单词(vocab卡用)","ja":"聚焦日语(须与ja中要求练习的词句一致)","kana":"假名读音","zh":"简明中文","collocationJa":"极简搭配日语(vocab卡用)","collocationKana":"搭配假名","collocationZh":"搭配中文","tip":"一句练习或记忆提示","exampleIndex":null},"srsSignals":[]}。';
 
@@ -118,7 +120,9 @@ function isThinkingParamRejection(err: unknown): boolean {
 function buildSlimTurnPromptInput(data: z.infer<typeof turnInput>) {
   const compactSections = data.lesson.sections.map((sec, idx) =>
     idx === data.step
-      ? sec
+      ? sec.exercises
+        ? { kind: sec.kind, phase: sec.phase, title: sec.title, goal: sec.goal, teacher: sec.teacher }
+        : sec
       : {
           kind: sec.kind,
           title: sec.title,

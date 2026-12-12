@@ -9,6 +9,7 @@ from engine import (
     ClassroomSpeech,
     DATA,
     ja_kanji_to_kana,
+    ja_reading_tokens,
     ja_tts_backend,
     list_local_voices,
     pcm_audio,
@@ -29,14 +30,18 @@ class SpeechHandler(BaseHTTPRequestHandler):
 
     def reply(self, status, payload, content_type="application/json", extra_headers=None):
         data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        for key, value in (extra_headers or {}).items():
-            self.send_header(key, value)
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            for key, value in (extra_headers or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            # The browser can cancel speech when a student interrupts or changes lessons.
+            self.close_connection = True
 
     def do_GET(self):
         if self.path == "/health":
@@ -81,10 +86,12 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(size).decode("utf-8"))
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid JSON body")
-                text = str(payload.get("text") or "").strip()
+                text = str(payload.get("text") or "")
                 if len(text) > 2000:
                     raise ValueError("文本长度不能超过 2000 字符。")
-                return self.reply(200, {"kana": ja_kanji_to_kana(text)})
+                if payload.get("tokens") is True:
+                    return self.reply(200, {"tokens": ja_reading_tokens(text) if text.strip() else []})
+                return self.reply(200, {"kana": ja_kanji_to_kana(text.strip())})
             if self.path == "/v1/audio/speech":
                 if not content_type.startswith("application/json"):
                     return self.reply(415, {"error": "Expected application/json"})
@@ -152,7 +159,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
             self.reply(200, self.server.engine.assess(text, audio))
         except (ValueError, UnicodeError) as exc:
             self.reply(422, {"error": str(exc)})
-        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, TimeoutError):
             return
         except Exception:
             self.log_error("Speech inference failed")

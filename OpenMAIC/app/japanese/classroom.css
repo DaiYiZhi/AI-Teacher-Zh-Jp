@@ -1595,6 +1595,54 @@
   gap: 18px;
 }
 
+.jp-study-plan, .jp-study-status {
+  width: min(100%, 640px);
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.jp-study-plan, .jp-study-actions, .jp-study-status > div, .jp-drill form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+}
+.jp-study-plan b, .jp-study-status b {
+  color: var(--green);
+}
+.jp-study-plan p { flex-basis: 100%; }
+.jp-study-status > div { justify-content: space-between; }
+.jp-study-status strong { color: var(--ink); margin-right: auto; }
+.jp-study-status progress {
+  width: 100%;
+  height: 5px;
+  accent-color: var(--green);
+}
+.jp-study-status p { margin: 5px 0 0; }
+.jp-drill { display: grid; gap: 10px; }
+.jp-drill form input {
+  flex: 1;
+  min-width: 130px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: white;
+  font-size: 18px;
+}
+.jp-drill-result {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  background: #eef5ef;
+  padding: 12px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.jp-drill .jp-choices button { white-space: normal; overflow-wrap: anywhere; }
+.jp-call-stage:has(.jp-study-status) { gap: 12px; }
+.jp-call-stage:has(.jp-study-status) .jp-orb { width: 64px; height: 64px; }
+
 .jp-orb-wrap {
   display: flex;
   flex-direction: column;
@@ -2119,7 +2167,7 @@
   color: #467062;
   margin: 2px 0;
 }
-.jp-drawer-ex span {
+.jp-drawer-ex > div > span {
   display: block;
   font-size: 12px;
   color: var(--muted);
@@ -2247,7 +2295,7 @@
   color: var(--ink);
   line-height: 1.25;
 }
-.jp-vocab-headword span {
+.jp-vocab-headword > span {
   font-size: 16px;
   color: #3f6f60;
   background: #eaf4ee;
@@ -2275,7 +2323,7 @@
   color: var(--ink);
   margin: 0;
 }
-.jp-vocab-collocation span {
+.jp-vocab-collocation > span {
   font-size: 13px;
   color: #467062;
 }
@@ -2283,6 +2331,86 @@
   font-style: normal;
   font-size: 13px;
   color: var(--muted);
+}
+
+.jp-reading-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: #f4f6f1;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+.jp-reading-tools button {
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.jp-reading-tools button[aria-pressed='true'] {
+  background: #dceee4;
+  color: #134f3e;
+  font-weight: 650;
+}
+.jp-reading-tools button:hover { box-shadow: inset 0 0 0 1px #84aa9b; }
+@media (max-width: 1180px) {
+  .jp-call-room .jp-top-inner { flex-wrap: wrap; gap: 6px; }
+  .jp-call-room .jp-top nav { flex-wrap: wrap; min-width: 0; }
+  .jp-call-room .jp-top nav button { white-space: nowrap; }
+  .jp-call-bar-left, .jp-unit-pill { min-width: 0; max-width: 100%; }
+  .jp-call-bar-left .jp-unit-pill span { flex-shrink: 0; }
+}
+@media (max-width: 640px) {
+  .jp-call-room .jp-dock-side { gap: 1px; }
+  .jp-call-room .jp-dock-center { max-width: 80px; text-align: center; }
+  .jp-call-room .jp-dock-mini { padding: 5px 3px; white-space: nowrap; }
+  .jp-reading-tools button { padding: 6px; }
+  .jp-call-bar, .jp-call-bar-right { gap: 5px; }
+  .jp-call-bar-right .jp-plain { font-size: 12px; padding: 5px 8px; }
+}
+.jp-reading {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.jp-reading-unit {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: baseline;
+  max-width: 100%;
+  margin-block: .09em;
+}
+.jp-reading-unit.is-separated { margin-inline-start: .29em; }
+.jp-reading-base {
+  max-width: 100%;
+  line-height: 1.5;
+}
+.jp-reading-base ruby { ruby-position: over; }
+.jp-reading-base rt, .jp-reading-latin {
+  font-family: var(--font-sans), 'Yu Gothic', sans-serif;
+  font-weight: 500;
+  font-size: max(.52em, 11px);
+  line-height: 1.24;
+  color: #286453;
+  user-select: none;
+}
+.jp-reading-latin {
+  font-size: max(.54em, 11px);
+  padding-inline: .1em;
+  color: #735027;
+  letter-spacing: .02em;
+}
+@media (max-height: 960px) {
+  .jp-call-main:has(.jp-reading) { padding-block: 12px; }
+  .jp-call-stage:has(.jp-reading) { gap: 8px; }
+  .jp-call-stage:has(.jp-reading) .jp-orb-wrap { flex-direction: row; gap: 14px; }
+  .jp-call-stage:has(.jp-reading) .jp-orb,
+  .jp-call-stage:has(.jp-reading) .jp-orb-core { width: 40px; height: 40px; }
+  .jp-call-stage:has(.jp-reading) .jp-orb svg { width: 21px; height: 21px; }
+  .jp-call-stage:has(.jp-reading) .jp-focus-card { padding-block: 14px; }
 }
 
 /* Quick LLM & thinking-depth switchers in classroom header */

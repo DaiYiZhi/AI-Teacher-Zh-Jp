@@ -24,7 +24,7 @@
      --sync-docs \
      --items-json '[{"id":"gr-n4-235","rating":"good","note":"动词简体接续顺畅，名词接なんです偶有犹豫"}]'
    ```
-   - 如本单元已整体达标需要推进下一单元，附加 `--set-current-unit <NEXT_UNIT>`。
+   - 提前中断或 HOLD 去掉 `--complete-lesson`，记下课次和未完成任务。CONDITIONAL_PASS 保留当前进度。PASS 时，单元内使用 `--set-current-unit <UNIT> --set-current-part <NEXT_PART>`。最后一课通过才推进 `--set-current-unit <NEXT_UNIT>`，课次会重置为 1。
    - 凡评为 `hard`/`again` 的条目，**尽量填写 `confused_with`（易混项）与 `last_mistake`（学生真实错句）**，方便自动上榜 `weak_points.md`。
 3. 写入或追加 `state/lessons/<YYYY-MM-DD>.md`（严格 ≤10 行：时长与放行结论、新学、夹带复习、表现亮眼、本次卡壳、下次衔接）。
 4. 若本次有条目触发 `weak_added` 或 `weak_cleared`，在 `weak_points.md` 底部的「近期已摘帽归档」中补记已摘帽项（保留最近 10 条）。

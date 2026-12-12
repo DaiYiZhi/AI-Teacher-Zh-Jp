@@ -159,7 +159,7 @@ def copy_web(bundle):
         raise ValueError("Unexpected Next standalone server format")
     (web / "server.js").write_text("\n".join(source) + "\n", encoding="utf-8")
     shutil.copytree(traced / ".next", web / ".next",
-                    ignore=shutil.ignore_patterns("*.nft.json", "*.map", "cache", "diagnostics", "types"))
+                    ignore=shutil.ignore_patterns("*.nft.json", "*.map", "cache", "dev", "diagnostics", "types"))
     shutil.copytree(ROOT / ".next" / "static", web / ".next" / "static", dirs_exist_ok=True)
     # Add application assets, not the workspace data, logs or provider configurations.
     for folder in ("lib", "skills", "packages"):
@@ -172,7 +172,6 @@ def copy_web(bundle):
     for name in filter(None, public):
         copy(ROOT / name, web / name)
     shutil.copytree(ROOT / "public/vendor/maic-importer", web / "public/vendor/maic-importer", dirs_exist_ok=True)
-    shutil.copytree(ROOT / "public/course-outlines", web / "public/course-outlines", dirs_exist_ok=True)
     copy_web_modules(traced, web)
 
 
@@ -213,7 +212,7 @@ def copy_python(bundle):
             rel = Path(member)
             if ".." in rel.parts or "__pycache__" in rel.parts or rel.suffix in (".pyc", ".pyo"):
                 continue
-            if rel.name == "direct_url.json" or rel.is_absolute():
+            if rel.name == "direct_url.json" or rel.is_absolute() or "tests" in rel.parts:
                 continue
             src_file = site / rel
             if not src_file.is_file():
@@ -309,11 +308,13 @@ def create_zip(output, vc_redist):
         workspace_root = ROOT.parent
         if (workspace_root / "curriculum" / "index.json").is_file() and (workspace_root / "tools" / "srs.py").is_file():
             print("Collecting JLPT N5-N1 260-unit curriculum and SRS tools...", flush=True)
-            shutil.copytree(
-                workspace_root / "curriculum",
-                bundle / "curriculum",
-                ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"),
-            )
+            # Never include personal outlines, scratch files or local configuration.
+            paths = subprocess.check_output(
+                ["git", "ls-files", "-z", "--", "curriculum"], cwd=workspace_root
+            ).decode("utf-8").split("\0")
+            for path in filter(None, paths):
+                if Path(path).suffix in (".json", ".md"):
+                    copy(workspace_root / path, bundle / path)
             copy(workspace_root / "tools" / "srs.py", bundle / "tools" / "srs.py")
             if (workspace_root / "state" / "lessons" / "README.md").is_file():
                 copy(workspace_root / "state" / "lessons" / "README.md", bundle / "state" / "lessons" / "README.md")
@@ -330,6 +331,7 @@ def create_zip(output, vc_redist):
                 "config": {
                     "starting_level": "N4",
                     "current_unit": "N4-01",
+                    "current_part": 1,
                     "gap_fill_levels": ["N5"],
                     "ladder_days": [1, 2, 4, 7, 15, 30, 60, 120],
                     "default_budget": {"vocab": 6, "grammar": 2, "kanji": 0},
@@ -366,6 +368,13 @@ def create_zip(output, vc_redist):
                         raise ValueError("A link escaped the portable layout: " + str(Path(base) / name))
                 for name in sorted(files):
                     file = Path(base) / name
+                    relative = file.relative_to(bundle)
+                    if (name.startswith(".env") or name in (".npmrc", ".netrc")
+                            or (name.startswith("server-providers") and name.endswith((".yml", ".yaml")))
+                            or relative.parts[:2] in (("web", "data"), ("data", "voice_ref"), ("data", "voice_clone"))
+                            or (relative.parts[0] == "state" and relative.as_posix() not in
+                                ("state/ledger.json", "state/lessons/README.md"))):
+                        raise ValueError(f"Unexpected local configuration or private data in bundle: {relative}")
                     archive.write(file, file.relative_to(tmp))
         with archive_path.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()

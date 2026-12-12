@@ -2,7 +2,8 @@
 
 import Dexie, { liveQuery, type Table } from 'dexie';
 import { demoLessons, demoPlan } from './demo';
-import type { ClassTurn, Lesson, Plan, PronunciationRecord } from './lesson';
+import { pacePreparedLesson } from './hour-lesson';
+import type { RecordedTurn, Lesson, Plan, PronunciationRecord } from './lesson';
 
 export interface Course {
   id: string;
@@ -20,7 +21,9 @@ export interface ClassRecord {
   finished: boolean;
   answers: Record<string, number>;
   scores: Record<string, PronunciationRecord>;
-  turns: (ClassTurn & { step: number })[];
+  turns: RecordedTurn[];
+  clock?: Record<string, number>;
+  errors?: Record<string, number>;
   unlockedSteps?: Record<string, boolean>;
   remediationRounds?: number;
   archivedAt?: string;
@@ -32,7 +35,7 @@ export interface Classroom {
   record: ClassRecord;
 }
 
-const demoId = 'campus-ja-zh-1';
+const demoId = 'campus-ja-zh-hour';
 const initialId = demoId + '/0';
 let connection: Dexie | undefined;
 
@@ -69,10 +72,17 @@ export async function seedClassroom(source: string) {
   await store.transaction('rw', store.courses, store.lessons, store.position, async () => {
     if (!(await store.courses.get(demoId))) {
       await store.courses.add({ id: demoId, file: '校园里的日语.md', source, plan: demoPlan });
-      await store.lessons.bulkAdd(demoLessons.map((v, i) => fresh(demoId, i, v)));
+      await store.lessons.bulkAdd(demoLessons.map((v, i) => fresh(demoId, i, pacePreparedLesson(v))));
     }
-    if (!(await store.position.get('current')))
-      await store.position.put({ id: 'current', lessonId: initialId });
+    const position = await store.position.get('current');
+    if (!position) await store.position.put({ id: 'current', lessonId: initialId });
+    else if (/^campus-ja-zh-1\/[01]$/.test(position.lessonId)) {
+      const old = await store.lessons.get(position.lessonId);
+      if (!old?.turns.length && !old?.finished && !Object.keys(old?.scores || {}).length &&
+          !Object.keys(old?.answers || {}).length) {
+        await store.position.put({ id: 'current', lessonId: demoId + '/' + (old?.index ?? 0) });
+      }
+    }
   });
 }
 
@@ -103,7 +113,7 @@ export async function openLesson(courseId: string, index: number, material?: Les
   await store.transaction('rw', store.lessons, store.position, async () => {
     if (!(await store.lessons.get(id))) {
       if (!material) throw new Error('本课尚未备课。');
-      await store.lessons.add(fresh(courseId, index, material));
+      await store.lessons.add(fresh(courseId, index, pacePreparedLesson(material)));
     }
     await store.position.put({ id: 'current', lessonId: id });
   });
@@ -121,14 +131,15 @@ export async function openWorkspaceUnitLesson(input: {
   replaceMaterial?: boolean;
 }) {
   const store = db();
-  const courseId = `jlpt-${input.unitId}`;
+  const part = input.material.part ?? 1;
+  const courseId = `hour-${input.unitId}-${part}`;
   const lessonId = `${courseId}/0`;
   const courseObj: Course = {
     id: courseId,
     file: `${input.unitId}.json`,
     source: input.outlineText,
     plan: {
-      title: `JLPT ${input.unitId} · ${input.title}`,
+      title: `JLPT ${input.unitId} · 第 ${part} 课 · ${input.title}`,
       lessons: [
         {
           title: input.material.title,

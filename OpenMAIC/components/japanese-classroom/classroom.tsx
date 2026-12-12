@@ -66,7 +66,6 @@ import {
   evaluateLessonGate,
   kinds,
   type FocusCard,
-  type Pair,
   type Reply,
   type Section,
   type SessionContext,
@@ -106,6 +105,11 @@ import {
 } from '@/lib/japanese-classroom/voice';
 import { useSettingsStore } from '@/lib/store/settings';
 import type { ProviderId } from '@/lib/ai/providers';
+import { PHASE_NAMES } from '@/lib/japanese-classroom/hour-lesson';
+import { earnsTask, studyState, totalSeconds, required, taskCount } from '@/lib/japanese-classroom/study';
+import { JapaneseText, ReadingControls, ReadingProvider } from './reading';
+import { DrillPanel } from './drill-panel';
+import { useStudyClock } from './use-study-clock';
 import { OutlineDesk } from './outline-desk';
 import { VoiceMatcher } from './voice-matcher';
 
@@ -278,12 +282,6 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     [activeLlmValue, readyLlmGroups],
   );
 
-  useEffect(() => {
-    setVoicePrefs(loadVoicePrefs());
-    setPrefsLoaded(true);
-    setThinkingPreset(loadClassroomThinkingPreset());
-  }, []);
-
   const isJaOnlyMode = voicePrefs.teachingMode !== 'bilingual';
 
   const localHeavyConflict = useMemo(
@@ -298,7 +296,6 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   // teacher utterance starts immediately without cold-start waiting.
   useEffect(() => {
     if (!prefsLoaded || !local || voicePrefs.engine !== 'local' || localHeavyConflict) {
-      setGpuWarmState({ status: 'idle', label: '' });
       return;
     }
     const ctl = new AbortController();
@@ -310,7 +307,12 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
         getLocalHeavySlot(voicePrefs.jaVoice) ||
         (voicePrefs.zhVoice.toLowerCase().startsWith('f5:') ? 'f5' : '');
 
-    void warmLocalVoices(voicePrefs, ctl.signal).then((res) => {
+    void warmLocalVoices({
+      engine: voicePrefs.engine,
+      teachingMode: voicePrefs.teachingMode,
+      jaVoice: voicePrefs.jaVoice,
+      zhVoice: voicePrefs.zhVoice,
+    }, ctl.signal).then((res) => {
       if (ctl.signal.aborted || !res || !res.ok) return;
       const target = res.warmingEngine || res.targets?.[0] || res.activeHeavyEngine || primarySlot;
       const label = target ? describeLocalHeavySlot(target) : 'Kokoro FP16';
@@ -391,7 +393,11 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
 
     void seedClassroom(sample)
       .then(() => {
-        if (live) sub = observeClassroom(setCurrent, fail);
+        if (!live) return;
+        setVoicePrefs(loadVoicePrefs());
+        setPrefsLoaded(true);
+        setThinkingPreset(loadClassroomThinkingPreset());
+        sub = observeClassroom(setCurrent, fail);
       })
       .catch(fail);
 
@@ -425,7 +431,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     if (!workspace?.available) return;
     const unitId = workspace.currentUnit || 'N4-01';
     try {
-      const loaded = await fetchWorkspaceUnit(unitId);
+      const loaded = await fetchWorkspaceUnit(unitId, undefined, workspace.currentPart ?? 1);
       await openWorkspaceUnitLesson({
         unitId: loaded.unit.unit_id,
         title: loaded.unit.title,
@@ -448,13 +454,13 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
             <span>一对一日语私教</span>
           </div>
           <nav aria-label="课堂设置">
-            {workspace?.available && !current?.record.material.unitId && (
+            {workspace?.available && !current?.record.material.part && (
               <button
                 type="button"
                 className="jp-primary"
                 onClick={() => void jumpToCurrentUnit()}
               >
-                进入主线 {workspace.currentUnit || 'N4-01'}
+                进入主线 {workspace.currentUnit || 'N4-01'} · 第 {workspace.currentPart ?? 1} 课
               </button>
             )}
             <button type="button" onClick={() => setPanel('outline')} disabled={!current}>
@@ -585,7 +591,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
           local={local}
           voicePrefs={voicePrefs}
           onUpdateVoicePrefs={updateVoicePrefs}
-          gpuWarmState={gpuWarmState}
+          gpuWarmState={localHeavyConflict ? {status:'idle', label:''} : gpuWarmState}
           thinkingPreset={thinkingPreset}
           suspended={panel !== null}
           outline={() => setPanel('outline')}
@@ -661,6 +667,9 @@ function LiveCallRoom({
   refreshWorkspace: () => void;
 }) {
   const { material } = record;
+  const readingLevel = (material.level || material.unitId || '').toUpperCase().match(/N[1-5]/)?.[0]
+    ?? (course.id.startsWith('campus-ja-zh-') ? 'N5' : 'other');
+  const inlineReadings = readingLevel === 'N5' || readingLevel === 'N4';
   const step = Math.min(Math.max(0, record.step), Math.max(0, material.sections.length - 1));
   const block = material.sections[step];
   const passThreshold = material.passThreshold ?? (material.level === 'N5' ? 75 : 80);
@@ -685,7 +694,14 @@ function LiveCallRoom({
   const [voiceError, setVoiceError] = useState('');
   const [archiveNotice, setArchiveNotice] = useState('');
   const [lastTiming, setLastTiming] = useState<TeacherTimingMeta | null>(null);
-  const [elapsedSec, setElapsedSec] = useState(0);
+  const guided = Boolean(block.phase);
+  const clock = useStudyClock(record, step, inCall && !record.finished && !suspended);
+  const elapsedSec = totalSeconds(clock);
+  const study = studyState(material, record, step, clock);
+  const phaseDone = (s: Section, i: number) => s.phase
+    ? taskCount(s,i,record,passThreshold) >= required(s)
+    : Boolean(record.unlockedSteps?.[String(i)]);
+  const [localPractice, setLocalPractice] = useState(false);
 
   const audioRef = useRef<AbortController | null>(null);
   const taskRef = useRef<AbortController | null>(null);
@@ -709,6 +725,7 @@ function LiveCallRoom({
     record,
     suspended,
     showDrawer,
+    clock,
     local,
   });
   stateRef.current = {
@@ -724,14 +741,9 @@ function LiveCallRoom({
     record,
     suspended,
     showDrawer,
+    clock,
     local,
   };
-
-  useEffect(() => {
-    if (!inCall || record.finished || suspended) return;
-    const timer = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
-    return () => window.clearInterval(timer);
-  }, [inCall, record.finished, suspended]);
 
   const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
 
@@ -845,17 +857,30 @@ function LiveCallRoom({
       targetStep: number,
       studentTextForHistory: string | null,
       studentEcho?: string,
+      eventType?: string,
+      selfStudy = false,
     ) => {
-      const advanced = Boolean(response.advanceStep && targetStep + 1 < material.sections.length);
+      const sec = material.sections[targetStep];
+      const snapshot = stateRef.current;
+      const current = studyState(material, snapshot.record, targetStep, snapshot.clock);
+      const credit = sec.phase && studentTextForHistory && earnsTask(sec, eventType || '', studentTextForHistory, response, snapshot.record.turns, targetStep);
+      const advanced = Boolean(!sec.phase && response.advanceStep && targetStep + 1 < material.sections.length);
       const nextStep = advanced ? targetStep + 1 : targetStep;
       const targetSec = material.sections[nextStep];
-      const nextCard = reconcileFocusCard({
+      const nextItem = credit ? current.nextItem : current.item;
+      const pinned = sec.phase && ['vocab', 'grammar', 'listen'].includes(sec.phase)
+        && nextItem < current.minimum && !['hint_request', 'explain_unknown_words'].includes(eventType || '');
+      const proposed = reconcileFocusCard({
         card: response.focusCard,
         section: targetSec,
         replyJa: response.ja,
         replyZh: response.zh,
         advancedFromPreviousStep: advanced,
       });
+      const nextCard = pinned && proposed.exampleIndex !== nextItem % sec.examples.length &&
+        !(sec.phase === 'grammar' && nextItem >= sec.examples.length && response.focusCard)
+        ? defaultFocusCardForSection(sec, nextItem % sec.examples.length)
+        : proposed;
 
       await updateLesson(record.id, (v) => {
         if (studentTextForHistory) {
@@ -864,15 +889,18 @@ function LiveCallRoom({
             sectionTitle: material.sections[targetStep].title,
             student: studentTextForHistory,
             teacher: response,
+            event: eventType,
+            task: credit ? current.item : undefined,
+            selfStudy,
           });
         }
         const turnsOnStep = v.turns.filter((t) => t.step === targetStep).length;
-        if (
+        if (!sec.phase && (
           response.readyForNext ||
           response.advanceStep ||
           response.masterySignal === 'passed' ||
           turnsOnStep >= 2
-        ) {
+        )) {
           v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(targetStep)]: true };
         }
         if (nextStep !== v.step) {
@@ -904,7 +932,7 @@ function LiveCallRoom({
         segments: response.segments,
         correction: response.correction,
         hint: response.hint,
-        readyForNext: response.readyForNext,
+        readyForNext: !sec.phase && response.readyForNext,
         readyReason: response.readyReason,
         speakOrder: isJaOnly ? 'ja_first' : response.speakOrder || 'zh_first',
         studentEcho,
@@ -914,7 +942,7 @@ function LiveCallRoom({
       setMicMode(nextCard.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
       speakUtterance(utterance);
     },
-    [isJaOnly, material.sections, material.title, material.unitId, record.id, speakUtterance],
+    [isJaOnly, material, record.id, speakUtterance],
   );
 
   const callTeacherEvent = useCallback(
@@ -944,7 +972,19 @@ function LiveCallRoom({
       const mySeq = ++turnSeqRef.current;
       taskRef.current = ctl;
       setBusy('thinking');
-      const liveSessionCtx = params.sessionContextOverride ?? buildSessionContext(loadDailyState());
+      const session = params.sessionContextOverride ?? buildSessionContext(loadDailyState());
+      const snapshot = stateRef.current;
+      const pace = studyState(material, snapshot.record, targetStep, snapshot.clock);
+      const liveSessionCtx = sec.phase ? { ...session, pacing: pace.pacing } : session;
+      if (sec.exercises && !params.historyStudentLabel) {
+        const utterance = { ...sec.teacher };
+        setBusy('');
+        taskRef.current = null;
+        setLiveCard(defaultFocusCardForSection(sec));
+        setLiveUtterance(utterance);
+        speakUtterance(utterance);
+        return;
+      }
       try {
         const response = await askTeacher<Reply>(
           'turn',
@@ -988,10 +1028,24 @@ function LiveCallRoom({
           targetStep,
           params.historyStudentLabel,
           params.studentEcho,
+          params.eventType,
         );
+        setLocalPractice(false);
       } catch (e) {
         if (ctl.signal.aborted || turnSeqRef.current !== mySeq) return;
-        if (params.fallback) {
+        if (sec.phase) setLocalPractice(true);
+        if (sec.phase && params.eventType === 'student_speech') {
+          const accepted = earnsTask(sec, params.eventType, params.studentPrompt,
+            { ja: '', zh: '自练', correction: '' }, snapshot.record.turns, targetStep);
+          const idx = accepted ? pace.nextItem : pace.item;
+          const card = defaultFocusCardForSection(sec, idx % Math.max(1, sec.examples.length));
+          const tip = !accepted ? '请尝试新的日语表达。' :
+            idx >= pace.minimum ? pace.pacing.next : card.tip || sec.goal;
+          await applyTeacherReply({
+            ja: card.ja || '', zh: ('本地自练，未判定对错。' + (tip || '')).slice(0, 580),
+            focusCard: card, correction: '', studentIntent: 'answer',
+          }, targetStep, params.historyStudentLabel,params.studentEcho,params.eventType,true);
+        } else if (params.fallback) {
           const fb = params.fallback();
           setLiveUtterance(fb.utterance);
           setLiveCard(fb.card);
@@ -1040,7 +1094,7 @@ function LiveCallRoom({
 
       const hasHistory = record.turns.length > 0;
       const lastTurn = record.turns[record.turns.length - 1];
-      if (hasHistory && lastTurn && !sessionCtx.isFirstClassToday) {
+      if (!sec.phase && hasHistory && lastTurn && !sessionCtx.isFirstClassToday) {
         const resumedCard = reconcileFocusCard({
           card: lastTurn.teacher.focusCard,
           section: sec,
@@ -1088,7 +1142,7 @@ function LiveCallRoom({
         return;
       }
 
-      const wantDailyWarmup = Boolean(sessionCtx.isFirstClassToday && !sessionCtx.dailyWarmupDone);
+      const wantDailyWarmup = Boolean((!sec.phase || sec.phase === 'warmup') && sessionCtx.isFirstClassToday && !sessionCtx.dailyWarmupDone);
       const greet = timeOfDayGreeting(sessionCtx.timeOfDay || 'afternoon');
       const initialCard: FocusCard = wantDailyWarmup
         ? {
@@ -1097,7 +1151,7 @@ function LiveCallRoom({
             zh: '今天过得怎么样？有没有什么有意思的小事，或者一会儿打算做什么？',
             tip: '用中文随便说一句就行，老师会顺手教你 1–2 个贴合你级别的日常日语表达。',
           }
-        : defaultFocusCardForSection(sec);
+        : defaultFocusCardForSection(sec, study.item % Math.max(1, sec.examples.length));
       setLiveCard(initialCard);
       setMicMode('chat');
       setLiveUtterance({
@@ -1120,7 +1174,7 @@ function LiveCallRoom({
         eventType: 'start_lesson',
         targetStep: step,
         sessionContextOverride: sessionCtx,
-        studentPrompt: wantDailyWarmup
+        studentPrompt: sec.phase && !wantDailyWarmup ? '请按 pacing.instruction 恢复本节当前任务，先讲解，再提一个问题。' : wantDailyWarmup
           ? isJaOnly
             ? `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课，当前为全日语沉浸授课模式。请用 2–3 句温和简单的日语问候寒暄，问问学生今天有没有有趣的事或一会儿打算做什么，并告诉他“用中文回答也没关系”，同时在 segments 中给出逐句自然中文对照翻译。返回 focusCard.kind="warmup"。`
             : `这是学生今天（${sessionCtx.today}，时段 ${sessionCtx.timeOfDay}）的第一节课。请先不要讲课本，用平淡自然的口语跟学生寒暄，问问他今天有没有遇到什么有意思的事、吃了什么或者打算做什么，说明可以用中文聊，你顺手教他用符合 ${material.level || 'N4'} 级别的日常日语怎么说。返回 focusCard.kind="warmup"。`
@@ -1153,7 +1207,7 @@ function LiveCallRoom({
               },
       });
     },
-    [callTeacherEvent, isJaOnly, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, voice],
+    [callTeacherEvent, isJaOnly, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, study.item, voice],
   );
 
   // Move to another lesson phase (and let the teacher immediately lead it!)
@@ -1182,7 +1236,8 @@ function LiveCallRoom({
       setActiveSegIdx(-1);
 
       const nextSec = material.sections[nextStep];
-      const nextCard = defaultFocusCardForSection(nextSec);
+      const practiced = studyState(material,stateRef.current.record,nextStep,stateRef.current.clock).item;
+      const nextCard = defaultFocusCardForSection(nextSec, practiced % Math.max(1, nextSec.examples.length));
       // Sync stateRef immediately so calls triggered right after setInCall(true) never see stale values
       stateRef.current.step = nextStep;
       stateRef.current.block = nextSec;
@@ -1214,7 +1269,7 @@ function LiveCallRoom({
         speakOrder: isJaOnly ? 'ja_first' : 'zh_first',
       });
 
-      const firstItemHint =
+      const firstItemHint = nextSec.phase ? '按 pacing.instruction 教当前任务，不可代答。' :
         nextCard.ja || nextCard.word
           ? `本环节首张聚焦卡建议先聚焦「${nextCard.word || nextCard.ja}」，请务必在 ja 中念出完全一致的目标并同步填写 focusCard。`
           : '';
@@ -1237,7 +1292,7 @@ function LiveCallRoom({
         }),
       });
     },
-    [callTeacherEvent, cancelTask, isJaOnly, local, material.sections, saveRecord, stopVoice],
+    [callTeacherEvent, cancelTask, isJaOnly, local, material, saveRecord, stopVoice],
   );
 
   // Send spoken or typed student text straight to teacher
@@ -1584,7 +1639,7 @@ function LiveCallRoom({
     material.sections.forEach((sec, sIdx) => {
       sec.examples.forEach((ex, eIdx) => {
         const sc = record.scores[`${sIdx}/${eIdx}`];
-        if (!sc) return;
+        if (!sc || (sec.phase && sec.phase !== 'vocab')) return;
         const rating: SrsSignal['rating'] =
           sc.value >= Math.min(95, passThreshold + 12)
             ? 'easy'
@@ -1607,7 +1662,17 @@ function LiveCallRoom({
         }
       });
     });
-    if (map.size === 0 && material.unitId) {
+    material.sections.forEach((s,si) => s.exercises?.forEach((q,qi) => {
+      const key = si + '/' + qi;
+      if (!q.itemId || record.answers[key] === undefined) return;
+      const wrong = record.answers[key] !== 1;
+      const corrected = Boolean(record.errors?.[key]);
+      if (!wrong && !corrected && map.has(q.itemId)) return;
+      map.set(q.itemId, { id: q.itemId, kind: q.itemId.startsWith('gr-') ? 'grammar' : 'vocab',
+        term: q.accept[0].slice(0,100), rating: wrong ? 'again' : corrected ? 'hard' : 'good',
+        note: (q.prompt.ja + ' · ' + q.prompt.zh).slice(0,220) });
+    }));
+    if (!guided && map.size === 0 && material.unitId) {
       map.set(material.title, {
         term: material.title.slice(0, 80),
         kind: 'grammar',
@@ -1616,7 +1681,20 @@ function LiveCallRoom({
       });
     }
     return Array.from(map.values()).slice(0, 30);
-  }, [record.turns, record.scores, material, passThreshold, gateEval]);
+  }, [record.turns, record.scores, record.errors, record.answers, guided, material, passThreshold, gateEval]);
+
+  const nextLesson = material.unitId && (material.part ?? 1) < (material.partCount ?? 1)
+    ? { unitId: material.unitId, part: (material.part ?? 1) + 1 }
+    : workspace?.units?.filter(u => u.order > 0).find((u, i, units) =>
+      i > 0 && units[i-1].unit_id === material.unitId);
+  const nextUnit = nextLesson && ('unitId' in nextLesson ? nextLesson : { unitId: nextLesson.unit_id, part: 1 });
+  const openNext = async () => {
+    if (!nextUnit) return;
+    try {
+      const next = await fetchWorkspaceUnit(nextUnit.unitId,undefined,nextUnit.part);
+      await openWorkspaceUnitLesson({unitId:next.unit.unit_id,title:next.unit.title,outlineText:next.outlineText,material:next.instantLesson});
+    } catch (e) { setError(message(e)); }
+  };
 
   const archiveToSrs = (advanceNextUnit: boolean) => {
     if (taskRef.current) return;
@@ -1627,11 +1705,7 @@ function LiveCallRoom({
     setBusy('archiving');
     void (async () => {
       try {
-        let advanceUnit: string | undefined;
-        if (advanceNextUnit && material.unitId && /^N[1-5]-\d{2}$/.test(material.unitId)) {
-          const [lvl, numStr] = material.unitId.split('-');
-          advanceUnit = `${lvl}-${String(Number(numStr) + 1).padStart(2, '0')}`;
-        }
+        const advanceUnit = advanceNextUnit ? nextUnit?.unitId : undefined;
         const res = await archiveLessonToSrs(
           {
             unitId: material.unitId,
@@ -1640,7 +1714,8 @@ function LiveCallRoom({
             weakPoints: gateEval.weakPoints,
             signals: collectArchiveSignals(),
             advanceUnit,
-            summaryLine: `随堂题 ${gateEval.metrics.quizRight}/${gateEval.metrics.quizTotal} · 跟读达标 ${gateEval.metrics.pronPassed}/${gateEval.metrics.pronAttempted} · 师生互动 ${gateEval.metrics.turnsCount} 轮`,
+            advancePart: advanceUnit ? nextUnit?.part : undefined,
+            summaryLine: `学习 ${formatTimer(elapsedSec)} · 随堂题 ${gateEval.metrics.quizRight}/${gateEval.metrics.quizTotal} · 跟读达标 ${gateEval.metrics.pronPassed}/${gateEval.metrics.pronAttempted} · 师生互动 ${gateEval.metrics.turnsCount} 轮`,
           },
           ctl.signal,
         );
@@ -1670,8 +1745,9 @@ function LiveCallRoom({
   };
 
   const startRemediation = () => {
-    const practiceIdx = material.sections.findIndex((s) => s.kind === 'practice');
-    const targetStep = practiceIdx >= 0 ? practiceIdx : Math.max(0, material.sections.length - 1);
+    const practiceIdx = guided ? material.sections.findIndex((s,i)=>s.phase !== 'warmup' && !phaseDone(s,i))
+      : material.sections.findIndex((s) => s.kind === 'practice');
+    const targetStep = practiceIdx >= 0 ? practiceIdx : Math.max(0,material.sections.length - (guided ? 2 : 1));
     void saveRecord((v) => {
       v.remediationRounds = (v.remediationRounds ?? 0) + 1;
       v.finished = false;
@@ -1751,6 +1827,7 @@ function LiveCallRoom({
                 : '轮到你开口 · 按住空格或点麦克风直接说';
 
   return (
+    <ReadingProvider key={readingLevel} level={readingLevel}>
     <div className="jp-call-shell">
       {/* Slim Live Call Sub-Header */}
       <div className="jp-call-bar">
@@ -1762,7 +1839,7 @@ function LiveCallRoom({
           <div className="jp-phase-dots" role="navigation" aria-label="本课进度">
             {material.sections.map((s, i) => {
               const active = i === step && !record.finished;
-              const done = Boolean(record.unlockedSteps?.[String(i)]);
+              const done = phaseDone(s,i);
               return (
                 <button
                   key={i}
@@ -1771,7 +1848,7 @@ function LiveCallRoom({
                   title={`${i + 1}. ${kinds[s.kind]} · ${s.title}`}
                   onClick={() => goToStep(i, record.finished ? { forceEnterCall: true } : undefined)}
                 >
-                  {kinds[s.kind]}
+                  {s.phase ? PHASE_NAMES[i] : kinds[s.kind]}
                 </button>
               );
             })}
@@ -1786,9 +1863,10 @@ function LiveCallRoom({
               {(lastTiming.llmMs / 1000).toFixed(1)}s
             </span>
           )}
+          <ReadingControls />
           <span className="jp-call-timer">
             <Clock size={13} />
-            {formatTimer(elapsedSec)}
+            {formatTimer(elapsedSec)} / {material.durationMinutes ?? 60} 分
           </span>
           <button type="button" className="jp-plain" onClick={() => setShowDrawer(true)}>
             <NotebookText size={14} />
@@ -1815,15 +1893,16 @@ function LiveCallRoom({
                 <p className="jp-kicker">课末及格判断与放行决策</p>
                 <h2>
                   {gateEval.decision === 'PASS'
-                    ? 'PASS · 正式放行全部练习'
+                    ? 'PASS · 本课已通过'
                     : gateEval.decision === 'CONDITIONAL_PASS'
-                      ? 'CONDITIONAL_PASS · 软放行基础巩固'
-                      : 'HOLD · 建议 2 分钟微补救再放行'}
+                      ? 'CONDITIONAL_PASS · 基础巩固'
+                      : 'HOLD · 本课尚未完成'}
                 </h2>
               </div>
             </div>
 
             <p className="jp-gate-summary">{gateEval.summary}</p>
+            {guided && <p>本次累计 {formatTimer(elapsedSec)} · 完成 {gateEval.metrics.teacherPassedSteps} / 7 个阶段 · 纠错 {Object.keys(record.errors ?? {}).length} 题</p>}
 
             <div className="jp-dim-grid">
               <div className={`jp-dim-card is-${gateEval.dimensions.comprehension}`}>
@@ -1836,7 +1915,7 @@ function LiveCallRoom({
               <div className={`jp-dim-card is-${gateEval.dimensions.pronunciation}`}>
                 <small>语音跟读准备度（30%）</small>
                 <strong>
-                  {gateEval.metrics.pronPassed} / {gateEval.metrics.pronAttempted} 句达标
+                  {gateEval.metrics.pronAttempted ? gateEval.metrics.pronPassed + ' / ' + gateEval.metrics.pronAttempted + ' 句达标' : '未采集录音'}
                 </strong>
                 <span>
                   过关线 {gateEval.passThreshold}% · {gateEval.dimensions.pronunciation}
@@ -1844,8 +1923,8 @@ function LiveCallRoom({
               </div>
               <div className={`jp-dim-card is-${gateEval.dimensions.communication}`}>
                 <small>情景交际输出（30%）</small>
-                <strong>{gateEval.metrics.turnsCount} 轮语音互动</strong>
-                <span>老师确认 {gateEval.metrics.teacherPassedSteps} 个环节</span>
+                <strong>{gateEval.metrics.turnsCount} 轮{guided ? '独立表达' : '语音互动'}</strong>
+                <span>完成 {gateEval.metrics.teacherPassedSteps} 个环节</span>
               </div>
             </div>
 
@@ -1867,13 +1946,13 @@ function LiveCallRoom({
             )}
 
             <div className="jp-actions">
-              {gateEval.decision === 'HOLD' && (
+              {gateEval.decision === 'HOLD' && (record.remediationRounds ?? 0) < 2 && (
                 <button type="button" className="jp-primary" onClick={startRemediation}>
                   <RefreshCw size={15} />
                   进入 2 分钟微补救（第 {(record.remediationRounds ?? 0) + 1}/2 轮）
                 </button>
               )}
-              {workspace?.available && (
+              {workspace?.available && (!guided || (gateEval.decision !== 'HOLD' && !record.archivedAt)) && (
                 <button
                   type="button"
                   className={gateEval.decision === 'HOLD' ? '' : 'jp-primary'}
@@ -1892,12 +1971,15 @@ function LiveCallRoom({
               )}
               <button
                 type="button"
-                onClick={() => goToStep(0, { forceEnterCall: true, forceReload: true })}
+                onClick={() => goToStep(guided ? step : 0, { forceEnterCall: true, forceReload: true })}
               >
                 回到课堂继续练
               </button>
+              {nextUnit && gateEval.decision==='PASS' && <button type="button" className="jp-primary" disabled={!!busy} onClick={()=>void openNext()}>
+                继续 {nextUnit.unitId} 第 {nextUnit.part} 课
+              </button>}
               <button type="button" onClick={outline}>
-                选下一单元 <ArrowRight size={15} />
+                选择课程 <ArrowRight size={15} />
               </button>
             </div>
           </section>
@@ -1912,7 +1994,7 @@ function LiveCallRoom({
             </div>
             <p className="jp-kicker">
               {material.unitId ? `JLPT ${material.unitId}` : course.plan.title} · 约{' '}
-              {material.durationMinutes || 35} 分钟一对一语音课
+              {material.durationMinutes || 60} 分钟一对一语音课
             </p>
             <h1>{material.title}</h1>
             <p className="jp-lobby-sub">
@@ -1921,6 +2003,10 @@ function LiveCallRoom({
                 ? ` · 今日顺带夹带复习 ${activeDueReviews.length} 项到期词`
                 : ''}
             </p>
+            {guided && <div className="jp-study-plan">
+              {material.sections.map((s,i)=><span key={i}>{PHASE_NAMES[i]} <b>{s.durationMinutes}′</b></span>)}
+              <p>{material.goals[1]} · {material.sections.reduce((n,s)=>n+(s.exercises?.length||0),0)} 道练习和测验</p>
+            </div>}
             <p className="jp-lobby-mode-badge">
               <Languages size={13} />
               {isJaOnly
@@ -1973,7 +2059,7 @@ function LiveCallRoom({
                 <button
                   type="button"
                   className="jp-plain"
-                  onClick={() => startLiveClass(true)}
+                  onClick={() => guided && step === 0 ? goToStep(1,{forceEnterCall:true}) : startLiveClass(true)}
                 >
                   跳过破冰，直接学词
                 </button>
@@ -2087,7 +2173,7 @@ function LiveCallRoom({
                             {seg.ja && (
                               <span className="jp-sub-row-ja" lang="ja">
                                 {isActive && <Volume2 size={14} className="jp-sub-row-wave" />}
-                                {seg.ja}
+                                <JapaneseText text={seg.ja} />
                               </span>
                             )}
                             {voicePrefs.showLiveTranslation !== false && seg.zh && (
@@ -2116,7 +2202,7 @@ function LiveCallRoom({
                   <>
                     {liveUtterance.ja && (
                       <p className="jp-sub-ja" lang="ja">
-                        {liveUtterance.ja}
+                        <JapaneseText text={liveUtterance.ja} />
                       </p>
                     )}
                     <p className="jp-sub-zh">{liveUtterance.zh}</p>
@@ -2132,7 +2218,36 @@ function LiveCallRoom({
               </div>
             )}
 
-            {/* Single Focused Dynamic Card */}
+            {guided && <div className="jp-study-status">
+              <div>
+                <strong>{step + 1} · {block.title}</strong>
+                <span>{formatTimer(clock[step] ?? 0)} / {block.durationMinutes} 分</span>
+                <span>{Math.min(study.completed, study.minimum)} / {study.minimum} 项</span>
+                <b>{({ support: '分步提示', transfer: '迁移加练', compact: '聚焦重点', normal: '常规练习' })[study.mode]}</b>
+              </div>
+              <progress max={study.minimum} value={study.completed} aria-label="本阶段进度" />
+              {block.phase === 'roleplay' && !study.ready && <p>当前任务 · {block.examples[study.completed]?.zh}</p>}
+              {study.extension && <p>进度较快，继续练习 · {study.pacing.instruction.split('加练 ').pop()}</p>}
+              {localPractice && <p>本地自练 · 客观题可自动判分，自由表达保留作答，待老师确认。</p>}
+            </div>}
+            {block.exercises ? <div className="jp-focus-card is-quiz">
+              <DrillPanel key={step} section={block} step={step} answers={record.answers} errors={record.errors || {}}
+                busy={!!busy} read={ja=>play([{lang:'ja',text:ja}])}
+                record={async (key, correct, q) => {
+                  stopVoice();
+                  await saveRecord(v=>{
+                    v.answers[key] = correct ? 1 : 0;
+                    if (!correct) {
+                      v.errors ??= {};
+                      v.errors[key] = (v.errors[key] ?? 0) + 1;
+                    }
+                  });
+                  const feedback = { ja: correct ? '正解です。' : 'もう一度考えてみましょう。', zh: q.explanation };
+                  setLiveUtterance(feedback);
+                  speakUtterance(feedback);
+                }}/>
+            </div> : (
+            /* Single Focused Dynamic Card */
             <div className={`jp-focus-card is-${liveCard.kind}`}>
               <div className="jp-focus-head">
                 <span className="jp-focus-badge">
@@ -2322,7 +2437,8 @@ function LiveCallRoom({
                         };
                         saveDailyState(updated);
                         setDailyState(updated);
-                        submitStudentText('今天没什么特别的事，我们直接进入本课的核心词汇学习吧。');
+                        if (guided) goToStep(1);
+                        else submitStudentText('今天没什么特别的事，我们直接进入本课的核心词汇学习吧。');
                       }}
                     >
                       直接开始学词 →
@@ -2332,8 +2448,8 @@ function LiveCallRoom({
               ) : liveCard.kind === 'vocab' ? (
                 <div className="jp-focus-vocab">
                   <div className="jp-vocab-headword">
-                    <strong lang="ja">{liveCard.word || liveCard.ja}</strong>
-                    {liveCard.kana && liveCard.kana !== (liveCard.word || liveCard.ja) && (
+                    <strong lang="ja"><JapaneseText text={liveCard.word || liveCard.ja || ''} kana={liveCard.kana} /></strong>
+                    {!inlineReadings && liveCard.kana && liveCard.kana !== (liveCard.word || liveCard.ja) && (
                       <span lang="ja">{liveCard.kana}</span>
                     )}
                   </div>
@@ -2341,8 +2457,8 @@ function LiveCallRoom({
                   {liveCard.collocationJa && (
                     <div className="jp-vocab-collocation">
                       <small>极简搭配</small>
-                      <p lang="ja">{liveCard.collocationJa}</p>
-                      {liveCard.collocationKana && (
+                      <p lang="ja"><JapaneseText text={liveCard.collocationJa} kana={liveCard.collocationKana} /></p>
+                      {!inlineReadings && liveCard.collocationKana && (
                         <span lang="ja">{liveCard.collocationKana}</span>
                       )}
                       {liveCard.collocationZh && <em>{liveCard.collocationZh}</em>}
@@ -2353,7 +2469,7 @@ function LiveCallRoom({
               ) : liveCard.kind === 'quiz' && block.check ? (
                 <div className="jp-focus-quiz">
                   <p className="jp-focus-ja" lang="ja">
-                    {block.question.ja}
+                    <JapaneseText text={block.question.ja} />
                   </p>
                   <p className="jp-focus-zh">{block.question.zh}</p>
                   <div className="jp-choices">
@@ -2381,10 +2497,10 @@ function LiveCallRoom({
                 <>
                   {liveCard.ja && (
                     <p className="jp-focus-ja" lang="ja">
-                      {liveCard.ja}
+                      <JapaneseText text={liveCard.ja} kana={liveCard.kana} />
                     </p>
                   )}
-                  {liveCard.kana && (
+                  {!inlineReadings && liveCard.kana && (
                     <p className="jp-focus-kana" lang="ja">
                       {liveCard.kana}
                     </p>
@@ -2409,6 +2525,19 @@ function LiveCallRoom({
               )}
             </div>
 
+            )}
+            {guided && study.ready && (
+              <div className="jp-study-actions">
+                {study.extension && <button type="button" className="jp-primary" disabled={!!busy}
+                  onClick={()=>void callTeacherEvent({eventType:'next_step',studentPrompt:study.pacing.instruction,historyStudentLabel:null,
+                    fallback:()=>({card:{kind:'board',title:'迁移加练',zh:study.pacing.instruction},utterance:{ja:'もう一度、自分の言葉で言ってみましょう。',zh:study.pacing.instruction}})})}>换个场景加练</button>}
+                {step + 1 < material.sections.length ?
+                  <button type="button" className={study.extension ? 'jp-plain' : 'jp-primary'} disabled={!!busy} onClick={()=>goToStep(step+1)}>
+                    进入{PHASE_NAMES[step+1]} <ArrowRight size={14} />
+                  </button> :
+                  <button type="button" className="jp-primary" onClick={endClassForReport}>查看本课复盘</button>}
+              </div>
+            )}
             {/* Contextual Hint / Next-Step Pill */}
             {liveUtterance?.hint && (
               <button
@@ -2424,7 +2553,7 @@ function LiveCallRoom({
               </button>
             )}
 
-            {liveUtterance?.readyForNext && step + 1 < material.sections.length && (
+            {!guided && liveUtterance?.readyForNext && step + 1 < material.sections.length && (
               <button
                 type="button"
                 className="jp-call-advance-pill"
@@ -2645,10 +2774,10 @@ function LiveCallRoom({
                   onClick={() =>
                     step + 1 < material.sections.length ? goToStep(step + 1) : endClassForReport()
                   }
-                  title="切到下一环节"
+                  title={guided && !study.ready ? '跳到下一环节，未完成任务仍会保留' : '切到下一环节'}
                 >
                   <ArrowRight size={16} />
-                  <span>{step + 1 < material.sections.length ? '下一步' : '放行'}</span>
+                  <span>{step + 1 < material.sections.length ? guided && !study.ready ? '跳过本段' : '下一步' : '复盘'}</span>
                 </button>
               )}
             </div>
@@ -2693,15 +2822,15 @@ function LiveCallRoom({
                       onClick={() => goToStep(i, record.finished ? { forceEnterCall: true } : undefined)}
                     >
                       <span>
-                        {i + 1}. {kinds[s.kind]} · {s.title}
+                        {i + 1}. {s.phase ? s.durationMinutes + ' 分' : kinds[s.kind]} · {s.title}
                       </span>
-                      {record.unlockedSteps?.[String(i)] && <Check size={13} />}
+                      {phaseDone(s, i) && <Check size={13} />}
                     </button>
                   ))}
                 </div>
               </section>
 
-              {block.examples.length > 0 && (
+              {block.phase !== 'roleplay' && block.examples.length > 0 && (
                 <section className="jp-drawer-sec">
                   <h4>当前环节例句（点击可上主舞台跟读）</h4>
                   <div className="jp-drawer-examples">
@@ -2710,8 +2839,8 @@ function LiveCallRoom({
                       return (
                         <div key={idx} className="jp-drawer-ex">
                           <div>
-                            <p lang="ja">{ex.ja}</p>
-                            <small lang="ja">{ex.kana}</small>
+                            <p lang="ja"><JapaneseText text={ex.ja} kana={ex.kana} /></p>
+                            {!inlineReadings && ex.kana !== ex.ja && <small lang="ja">{ex.kana}</small>}
                             <span>{ex.zh}</span>
                           </div>
                           <div className="jp-drawer-ex-btns">
@@ -2753,7 +2882,7 @@ function LiveCallRoom({
                         title={`${item.reading} · ${item.meaningZh}`}
                       >
                         {item.weak ? '薄弱·' : ''}
-                        {item.label}
+                        {item.kind === 'vocab' ? <JapaneseText text={item.label} kana={item.reading} /> : item.label}
                       </span>
                     ))}
                   </div>
@@ -2770,7 +2899,7 @@ function LiveCallRoom({
                       <div key={i} className="jp-drawer-turn">
                         <p className="jp-drawer-st">你：{t.student}</p>
                         <div className="jp-drawer-te">
-                          <p lang="ja">{t.teacher.ja}</p>
+                          <p lang="ja"><JapaneseText text={t.teacher.ja} /></p>
                           <p>{t.teacher.zh}</p>
                           {t.teacher.correction && (
                             <small>纠偏：{t.teacher.correction}</small>
@@ -2799,5 +2928,6 @@ function LiveCallRoom({
         </div>
       )}
     </div>
+    </ReadingProvider>
   );
 }

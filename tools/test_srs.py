@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import pathlib
 import tempfile
@@ -46,6 +48,23 @@ class SrsSchedulerTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
+
+    def test_progress_can_continue_within_unit(self) -> None:
+        def record(*flags: str) -> None:
+            args = srs.build_parser().parse_args([
+                "--root", str(self.root), "record", "--today", "2026-12-12",
+                "--items-json", "[]", "--sync-docs", "--complete-lesson", *flags,
+            ])
+            with contextlib.redirect_stdout(io.StringIO()):
+                srs.cmd_record(args)
+
+        record("--set-current-unit", "N4-01", "--set-current-part", "2")
+        progress = srs.compute_progress(self.root)
+        self.assertEqual((progress["current_unit"], progress["current_part"]), ("N4-01", 2))
+        due = srs.select_due_items(self.root, today=dt.date(2026, 12, 12))
+        self.assertEqual((due["current_part"], due["part_count"]), (2, 2))
+        record("--set-current-unit", "N4-02")
+        self.assertEqual(srs.compute_progress(self.root)["current_part"], 1)
 
     def test_ebbinghaus_stage_progression(self) -> None:
         ledger = srs.default_ledger()

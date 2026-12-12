@@ -208,6 +208,10 @@ def kokoro_ja():
 
 def ja_tts_backend():
     """Return active Japanese TTS engine identifier without blocking /health during startup warmup."""
+    # The warmup thread loads Mandarin first. A probe arriving during that window
+    # must not start a second, synchronous model load under the HTTP timeout.
+    if not kokoro_ja.cache_info().currsize:
+        return "kokoro-82m (warming)"
     if _KOKORO_LOCK.acquire(blocking=False):
         try:
             if kokoro_ja() is not None:
@@ -654,6 +658,39 @@ _JA_BRACE_FURI_RE = re.compile(r"\{[^|{}]+\|([\u3040-\u30ffー・\s]+)\}")
 
 def _katakana_to_hiragana(text):
     return "".join(chr(ord(ch) - 0x60) if 0x30A1 <= ord(ch) <= 0x30F6 else ch for ch in text)
+
+
+def ja_reading_tokens(text):
+    """Return dictionary spelling and word boundaries for display, never synthesized phones."""
+    with _JTALK_LOCK:
+        features = open_jtalk().run_frontend(text)
+    tokens = []
+    offset = 0
+    for feature in features:
+        surface = feature.get("string") or ""
+        if not surface or feature.get("pos") == "記号":
+            continue
+        # OpenJTalk rewrites numbers and punctuation. Keep the original characters in gaps.
+        start = text.find(surface, offset)
+        if start == -1:
+            continue
+        if start > offset:
+            tokens.append({"text": text[offset:start]})
+        offset = start + len(surface)
+        token = {"text": surface}
+        reading = feature.get("read")
+        if reading and _JA_KANJI_RE.search(surface) and re.fullmatch(r"[ァ-ヶー]+", reading):
+            token["kana"] = _katakana_to_hiragana(reading)
+        if feature.get("pos") == "助詞" and feature.get("pos_group1") == "接続助詞" and surface in ("て", "で"):
+            token["suffix"] = True
+        elif feature.get("pos") == "助詞":
+            token["particle"] = True
+        if feature.get("pos") == "助動詞" or feature.get("pos_group1") == "接尾":
+            token["suffix"] = True
+        tokens.append(token)
+    if offset < len(text):
+        tokens.append({"text": text[offset:]})
+    return tokens
 
 
 def ja_kanji_to_kana(text):

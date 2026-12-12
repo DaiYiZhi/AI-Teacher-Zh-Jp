@@ -35,6 +35,50 @@ def wave_bytes(silent=False):
 
 
 class SpeechTests(unittest.TestCase):
+    def test_cancelled_browser_request_closes_without_a_second_response(self):
+        handler = Mock()
+        handler.end_headers.side_effect = ConnectionAbortedError()
+        SpeechHandler.reply(handler, 200, {"ready": True})
+        handler.send_response.assert_called_once_with(200)
+        handler.wfile.write.assert_not_called()
+        self.assertTrue(handler.close_connection)
+
+    def test_health_probe_does_not_load_a_cold_model(self):
+        with patch.object(engine, "kokoro_ja") as loader:
+            loader.cache_info.return_value.currsize = 0
+            self.assertIn("warming", engine.ja_tts_backend())
+            loader.assert_not_called()
+            loader.cache_info.return_value.currsize = 1
+            loader.return_value = None
+            self.assertEqual(engine.ja_tts_backend(), "openjtalk")
+
+    def test_display_tokens_preserve_original_text_and_particle_context(self):
+        text = "私は学校へ行きます。 駅まで100円（　）です。"
+        words = engine.ja_reading_tokens(text)
+        self.assertEqual("".join(w["text"] for w in words), text)
+        self.assertEqual([w["text"] for w in words if w.get("particle")][:2], ["は", "へ"])
+        self.assertIn({"text": "学校", "kana": "がっこう"}, words)
+        self.assertIn({"text": "行き", "kana": "いき"}, words)
+        self.assertIn({"text": "ます", "suffix": True}, words)
+
+    def test_token_endpoint_is_opt_in_and_leaves_a_quiz_blank_intact(self):
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=10)
+            try:
+                text = "東京は初めて（　）です。"
+                body = json.dumps({"text": text, "tokens": True}).encode("utf-8")
+                conn.request("POST", "/v1/ja-kana", body, {"Content-Type": "application/json"})
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                tokens = json.load(response)["tokens"]
+                self.assertEqual("".join(t["text"] for t in tokens), text)
+                self.assertIn({"text": "初めて", "kana": "はじめて"}, tokens)
+            finally:
+                conn.close()
+                thread.join(5)
+
     def test_symbol_only_reference_wav_returns_valid_silent_wav(self):
         for lang, text in (("zh", "→"), ("zh", "「」"), ("ja", "（　）")):
             wav = reference_wav(text, lang)

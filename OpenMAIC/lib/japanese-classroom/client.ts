@@ -78,6 +78,7 @@ export interface WorkspaceCatalog {
   available: boolean;
   today?: string;
   currentUnit?: string;
+  currentPart?: number;
   totalUnits?: number;
   summary?: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
   units?: WorkspaceUnitMeta[];
@@ -111,6 +112,7 @@ export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<Works
 export async function fetchWorkspaceUnit(
   unitId: string,
   signal?: AbortSignal,
+  part = 1,
 ): Promise<{
   unit: WorkspaceUnitMeta & { grammar: unknown[]; vocab: unknown[] };
   dueReviews: DueReviewHint[];
@@ -118,7 +120,7 @@ export async function fetchWorkspaceUnit(
   instantLesson: Lesson;
 }> {
   const res = await fetch(
-    `/api/japanese-classroom/workspace?mode=unit&unitId=${encodeURIComponent(unitId)}`,
+    `/api/japanese-classroom/workspace?mode=unit&unitId=${encodeURIComponent(unitId)}&part=${part}`,
     { signal },
   );
   const data = await res.json();
@@ -134,6 +136,7 @@ export async function archiveLessonToSrs(
     weakPoints: string[];
     signals: SrsSignal[];
     advanceUnit?: string;
+    advancePart?: number;
     summaryLine?: string;
   },
   signal?: AbortSignal,

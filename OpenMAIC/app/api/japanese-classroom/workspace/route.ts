@@ -15,6 +15,7 @@ const archiveInput = z.object({
   decision: z.enum(['PASS', 'CONDITIONAL_PASS', 'HOLD']),
   weakPoints: z.array(z.string().max(300)).max(12).default([]),
   signals: z.array(srsSignal).max(40).default([]),
+  advancePart: z.number().int().min(1).max(100).optional(),
   advanceUnit: z.string().trim().max(40).optional(),
   summaryLine: z.string().trim().max(300).optional(),
 });
@@ -25,7 +26,8 @@ export async function GET(req: NextRequest) {
     if (mode === 'unit') {
       const unitId = (req.nextUrl.searchParams.get('unitId') || '').trim().toUpperCase();
       if (!unitId) return apiError('INVALID_REQUEST', 400, '缺少 unitId 参数。');
-      const loaded = await loadWorkspaceUnit(unitId);
+      const part = Number(req.nextUrl.searchParams.get('part') ?? 1);
+      const loaded = await loadWorkspaceUnit(unitId, part);
       if (!loaded) return apiError('NOT_FOUND', 404, `未找到课程单元 ${unitId}。`);
       return apiSuccess(loaded);
     }

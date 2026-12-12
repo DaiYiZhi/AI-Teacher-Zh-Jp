@@ -46,6 +46,16 @@ export function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusC
     ? Math.min(Math.max(0, exampleIdx), sec.examples.length - 1)
     : 0;
   const ex = sec.examples[safeIdx] ?? sec.examples[0];
+  if (sec.phase === 'warmup') return { kind: 'board', title: sec.title, ...sec.question };
+  if (sec.exercises) return { kind: 'quiz', title: sec.title, ...sec.question };
+  if (sec.phase === 'roleplay') return {
+    kind: 'roleplay', title: sec.title, ...sec.question, tip: ex?.zh || sec.goal,
+  };
+  if (sec.phase === 'grammar' && ex) return {
+    kind: 'board', title: ex.speaker || sec.title, ja: ex.ja,
+    kana: ex.kana === ex.ja ? undefined : ex.kana,
+    zh: ex.zh, tip: ex.cue || sec.goal, exampleIndex: safeIdx,
+  };
   if (sec.kind === 'intro' && ex && ex.speaker === '核心词') {
     return {
       kind: 'vocab',
@@ -54,7 +64,7 @@ export function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusC
       ja: ex.ja,
       kana: ex.kana,
       zh: ex.zh,
-      tip: '先听准读音、跟我读一遍，再试着用最简单的词做个小搭配。',
+      tip: ex.cue || '先听准读音、跟我读一遍，再试着用最简单的词做个小搭配。',
       exampleIndex: safeIdx,
     };
   }
@@ -187,7 +197,7 @@ export function reconcileFocusCard(params: {
   }
 
   // Case 2: Invalid quiz card on a section without a quiz
-  if (card.kind === 'quiz' && !section.check) {
+  if (card.kind === 'quiz' && !section.check && !section.exercises) {
     return defaultFocusCardForSection(section);
   }
 
@@ -291,7 +301,7 @@ export function reconcileFocusCard(params: {
       title: card.title || '核心词汇精讲',
       word,
       ja: word,
-      kana: (sameWord ? card.kana : undefined) || exactEx?.kana,
+      kana: (exactEx?.kana !== word && exactEx?.kana) || (sameWord ? card.kana : undefined),
       zh: (sameWord ? card.zh : undefined) || exactEx?.zh,
       exampleIndex: exactIdx >= 0 ? exactIdx : undefined,
     };
@@ -332,7 +342,7 @@ export function reconcileFocusCard(params: {
           ? `点名跟读 · 第 ${finalExIdx + 1}/${section.examples.length} 句`
           : '点名跟读'),
       ja: targetJa,
-      kana: (sameAsOriginalCard ? card.kana : undefined) || finalEx?.kana,
+      kana: (finalEx?.kana !== targetJa && finalEx?.kana) || (sameAsOriginalCard ? card.kana : undefined),
       zh: (sameAsOriginalCard ? card.zh : undefined) || finalEx?.zh,
       exampleIndex: finalExIdx >= 0 ? finalExIdx : undefined,
     };
