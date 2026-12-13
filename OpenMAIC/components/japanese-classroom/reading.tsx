@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { readingSource, readingWords, type ReadingToken } from '@/lib/japanese-classroom/reading';
+import { classroomPath } from '@/lib/classroom-path';
 
 type Aid = 'ruby' | 'romaji' | 'spacing';
 const labels = { ruby: '注音', romaji: '罗马音', spacing: '分词' };
@@ -58,7 +59,7 @@ const requests = new Map<string, Promise<ReadingToken[] | undefined>>();
 function dictionary(text: string) {
   const cached = requests.get(text);
   if (cached) return cached;
-  const pending = fetch('/api/japanese-classroom/ja-kana', {
+  const pending = fetch(classroomPath('/api/japanese-classroom/ja-kana'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ text, tokens: true }),

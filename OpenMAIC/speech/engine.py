@@ -745,8 +745,47 @@ def _synth_segment_pcm(text, language, speed=1.0, voice="", blend_voice="", blen
     return pcm, rate
 
 
+def _english_reading(text, speed, voice=""):
+    """Render a complete listening passage without speaking the role labels."""
+    first = (voice or "bf_emma").strip().lower()
+    if not re.fullmatch(r"[ab][fm]_[a-z]+", first):
+        raise ValueError("请选择 Kokoro 的美式或英式英语音色。")
+    if first.startswith("a"):
+        lang, second = "en-us", "am_michael" if first.startswith("af_") else "af_heart"
+    else:
+        lang, second = "en-gb", "bm_george" if first.startswith("bf_") else "bf_emma"
+    turns = re.split(r"(?m)(?=^[AB]:[ \t]*)", text.strip())
+    if len(turns) > 41:
+        raise ValueError("一次最多朗读 40 轮对话。")
+    parts = []
+    rate = 0
+    for turn in turns:
+        line = re.sub(r"^[AB]:\s*", "", turn).strip()
+        if not re.search(r"[a-zA-Z0-9]", line):
+            continue
+        speaker = second if turn.startswith("B:") else first
+        with _KOKORO_LOCK:
+            model = kokoro_core()
+            if model is None:
+                raise ValueError("英语听力需要本机 Kokoro 模型。")
+            if voice and speaker not in model.get_voices():
+                raise ValueError("本机 Kokoro 没有该英语音色。")
+            samples, hz = model.create(line, voice=speaker, speed=speed, lang=lang)
+        if samples is None or len(samples) == 0 or not hz or (rate and rate != hz):
+            raise ValueError("未能生成完整的英语录音。")
+        rate = int(hz)
+        if parts:
+            parts.append(np.zeros(round(rate * 0.35), dtype=np.float32))
+        parts.append(_normalize_pcm_rms(np.asarray(samples, dtype=np.float32) * 32767))
+    if not parts:
+        raise ValueError("请提供英文朗读文本。")
+    return np.concatenate(parts), rate, "kokoro-en"
+
+
 def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True):
     spd = max(0.5, min(2.0, float(speed or 1.0)))
+    if language == "en":
+        return _english_reading(text, spd, voice)
     req_voice = (voice or "").strip()
     req_voice_lower = req_voice.lower()
     if language == "zh":
@@ -949,11 +988,17 @@ def _split_bilingual_segments(text, voice=""):
 
 
 def synthesize_bilingual_wav(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0):
-    """OpenAI-compatible /v1/audio/speech synthesizer combining Kokoro/MeloTTS (ZH) and Kokoro/OpenJTalk (JA)."""
+    """OpenAI-compatible /v1/audio/speech synthesizer for the classroom languages."""
     out_rate = 24000
     pause = np.zeros(int(out_rate * 0.08), dtype=np.float32)
     pieces = []
     req_voice = (voice or "").strip().lower()
+    # The ZH/JA segmenter treats text without kana as Chinese. Only route Latin
+    # text with an English voice to eSpeak, preserving cross-language ZH/JA styles.
+    if (re.fullmatch(r"[ab][fm]_[a-z]+", req_voice)
+            and re.search(r"[A-Za-z0-9]", text)
+            and not re.search(r"[\u3040-\u30ff\u3400-\u9fff]", text)):
+        return reference_wav(text, "en", voice=req_voice, speed=speed)
     for lang, chunk in _split_bilingual_segments(text, voice=req_voice):
         seg_voice = req_voice
         seg_blend = blend_voice

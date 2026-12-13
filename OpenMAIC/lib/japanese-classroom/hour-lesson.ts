@@ -43,7 +43,7 @@ export function splitUnit(unit: WorkspaceUnitFile, part: Part) {
   return { grammar, vocab };
 }
 
-const stationWords = [
+export const stationWords = [
   [
     ['初めて', 'はじめて', '第一次 · 東京は初めて', '3f18999e09'],
     ['切符', 'きっぷ', '票 · 切符を買う', '4fee5be397'],

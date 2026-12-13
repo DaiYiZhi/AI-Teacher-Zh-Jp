@@ -11,3 +11,6 @@
 # `exec /usr/local/bin/docker-entrypoint.sh: no such file or directory` —
 # a message that points at the script rather than at the interpreter.
 *.sh text eol=lf
+
+# cmd.exe expects CRLF when the desktop launcher switches to UTF-8.
+*.cmd text eol=crlf

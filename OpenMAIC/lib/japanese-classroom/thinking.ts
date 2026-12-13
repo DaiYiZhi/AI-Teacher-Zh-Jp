@@ -1,4 +1,5 @@
 import { findModelById } from '@/lib/ai/model-aliases';
+import { classroomKey } from '@/lib/classroom-path';
 import { getCatalogThinkingCapability } from '@/lib/ai/model-metadata';
 import {
   normalizeThinkingConfig,
@@ -61,7 +62,7 @@ const VALID_PRESETS = new Set<ClassroomThinkingPreset>(['off', 'low', 'medium', 
 export function loadClassroomThinkingPreset(): ClassroomThinkingPreset {
   if (typeof window === 'undefined') return DEFAULT_CLASSROOM_THINKING;
   try {
-    const raw = window.localStorage.getItem(CLASSROOM_THINKING_STORAGE_KEY);
+    const raw = window.localStorage.getItem(classroomKey(CLASSROOM_THINKING_STORAGE_KEY));
     if (raw && VALID_PRESETS.has(raw as ClassroomThinkingPreset)) {
       return raw as ClassroomThinkingPreset;
     }
@@ -74,7 +75,7 @@ export function loadClassroomThinkingPreset(): ClassroomThinkingPreset {
 export function saveClassroomThinkingPreset(preset: ClassroomThinkingPreset): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(CLASSROOM_THINKING_STORAGE_KEY, preset);
+    window.localStorage.setItem(classroomKey(CLASSROOM_THINKING_STORAGE_KEY), preset);
   } catch {
     /* ignore storage errors */
   }

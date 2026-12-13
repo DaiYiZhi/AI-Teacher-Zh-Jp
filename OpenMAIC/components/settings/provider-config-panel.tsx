@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { classroomPath } from '@/lib/classroom-path';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -138,7 +139,7 @@ export function ProviderConfigPanel({
     const testModelId = availableModels[0].id;
 
     try {
-      const response = await fetch('/api/verify-model', {
+      const response = await fetch(classroomPath('/api/verify-model'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
@@ -175,7 +176,7 @@ export function ProviderConfigPanel({
     setFetchStatus('fetching');
     setFetchMessage('');
     try {
-      const response = await fetch('/api/provider/probe-models', {
+      const response = await fetch(classroomPath('/api/provider/probe-models'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ baseUrl: effectiveBaseUrl, apiKey, modelsUrl }),

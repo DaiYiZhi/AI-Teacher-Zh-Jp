@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { classroomPath } from '@/lib/classroom-path';
 import { Box, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -54,7 +55,7 @@ export function ProviderList({
           >
             {provider.icon ? (
               <img
-                src={provider.icon}
+                src={classroomPath(provider.icon)}
                 alt={getProviderDisplayName(provider)}
                 className={cn(
                   'w-5 h-5 rounded',

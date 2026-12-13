@@ -26,6 +26,8 @@ import {
   resolveDoubaoResourceId,
 } from '@/lib/audio/constants';
 import { useSettingsStore } from '@/lib/store/settings';
+import { setPersonal, useTeacherService } from '@/lib/teacher-defaults';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import {
   DEFAULT_VOICE_PREFS,
   FALLBACK_LOCAL_CATALOG,
@@ -95,6 +97,7 @@ export function VoiceMatcher({
   const abortRef = useRef<AbortController | null>(null);
 
   const openmaicProviderId = useSettingsStore((s) => s.ttsProviderId);
+  const sharedVoice = useTeacherService('tts');
   const openmaicVoice = useSettingsStore((s) => s.ttsVoice);
   const openmaicConfigs = useSettingsStore((s) => s.ttsProvidersConfig);
   const setTTSProvider = useSettingsStore((s) => s.setTTSProvider);
@@ -143,7 +146,7 @@ export function VoiceMatcher({
 
   // Proactively prewarm whichever local GPU engine the user selects, and poll until ready.
   useEffect(() => {
-    if (!local || prefs.engine !== 'local' || heavyConflict) {
+    if (sharedVoice || !local || prefs.engine !== 'local' || heavyConflict) {
       setWarmingLabel('');
       return;
     }
@@ -151,7 +154,12 @@ export function VoiceMatcher({
     let pollId: ReturnType<typeof setInterval> | null = null;
     let pollCount = 0;
 
-    void warmLocalVoices(prefs, ctl.signal).then((res) => {
+    void warmLocalVoices({
+      engine: prefs.engine,
+      teachingMode: prefs.teachingMode,
+      zhVoice: prefs.zhVoice,
+      jaVoice: prefs.jaVoice,
+    }, ctl.signal).then((res) => {
       if (ctl.signal.aborted || !res) return;
       if (res.status === 'warming') {
         const target = res.warmingEngine || res.targets?.[0] || primarySlot || '';
@@ -187,7 +195,7 @@ export function VoiceMatcher({
       ctl.abort();
       if (pollId) clearInterval(pollId);
     };
-  }, [local, prefs.engine, prefs.teachingMode, prefs.zhVoice, prefs.jaVoice, heavyConflict, primarySlot, isJaOnly]);
+  }, [local, prefs.engine, prefs.teachingMode, prefs.zhVoice, prefs.jaVoice, heavyConflict, primarySlot, isJaOnly, sharedVoice]);
 
   const extraKokoroVoices = useMemo(() => {
     if (!showAllKokoro) return [];
@@ -275,21 +283,15 @@ export function VoiceMatcher({
   const externalVoicesList = activeProviderMeta?.voices || [];
 
   return (
-    <div
-      className="jp-sheet"
-      role="dialog"
-      aria-modal="true"
-      aria-label="中日音色配对台"
-      onClick={(e) => e.target === e.currentTarget && close()}
-    >
-      <div className="jp-desk jp-voice-desk">
+    <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
+      <DialogContent className="jp-room jp-voice-desk" showCloseButton={false}>
         <header>
           <div>
-            <h2>
+            <DialogTitle>
               <Sliders size={18} style={{ display: 'inline', marginRight: 6, verticalAlign: '-3px' }} />
               中日音色配对台
-            </h2>
-            <p>自由配对中文讲解与日语示范音色，实时融合拉近声线并当场连读盲挑</p>
+            </DialogTitle>
+            <DialogDescription>选择讲解与示范的声音，调整语速并试听。更改会自动保存。</DialogDescription>
           </div>
           <button type="button" className="jp-icon" onClick={close} aria-label="关闭">
             <X size={18} />
@@ -315,7 +317,7 @@ export function VoiceMatcher({
           </button>
         </div>
 
-        <div className="jp-desk-tabs" role="tablist">
+        {!sharedVoice && <div className="jp-desk-tabs" role="tablist">
           <button
             type="button"
             role="tab"
@@ -323,7 +325,7 @@ export function VoiceMatcher({
             className={prefs.engine === 'local' ? 'is-active' : ''}
             onClick={() => patch({ engine: 'local' })}
           >
-            方案 1 · 本机 RTX 旗舰离线（Qwen3-1.7B / CosyVoice 3 / Fish / 克隆）
+            本机语音
           </button>
           <button
             type="button"
@@ -332,12 +334,22 @@ export function VoiceMatcher({
             className={prefs.engine === 'openmaic-tts' ? 'is-active' : ''}
             onClick={() => patch({ engine: 'openmaic-tts' })}
           >
-            方案 2 · 商业顶级云端 TTS（豆包 / MiniMax / ElevenLabs / 百炼）
+            TTS 服务商
           </button>
-        </div>
+        </div>}
 
         <div className="jp-voice-body">
-          {prefs.engine === 'local' ? (
+          {sharedVoice ? (
+            <div className="jp-ext-card">
+              <div>
+                <strong>课堂语音 · {sharedVoice.model || sharedVoice.provider}</strong>
+                <p>日语示范与中文讲解使用老师配置的音色，可以直接试听。</p>
+              </div>
+              <button type="button" className="jp-plain" onClick={() => setPersonal('tts', true)}>
+                改用个人设置
+              </button>
+            </div>
+          ) : prefs.engine === 'local' ? (
             <>
               {catalog.backendStatus === 'stale' && (
                 <div className="jp-voice-stale-alert" role="alert">
@@ -819,12 +831,12 @@ export function VoiceMatcher({
             <div className="jp-voice-external">
               <div className="jp-voice-presets">
                 <span className="jp-voice-label">
-                  <Sparkles size={13} /> 商业顶级云端 TTS 一键切换（点击切换引擎，再点右侧去填 API Key）
+                  <Sparkles size={13} /> 常用服务商
                 </span>
                 <div className="jp-preset-grid">
                   {CLOUD_RECOMMENDATIONS.map((item) => {
                     const active = openmaicProviderId === item.id;
-                    const hasKey = Boolean(openmaicConfigs[item.id]?.apiKey?.trim());
+                    const config = openmaicConfigs[item.id];
                     return (
                       <button
                         key={item.id}
@@ -836,7 +848,7 @@ export function VoiceMatcher({
                           {active && <Check size={12} />} {item.title}
                         </strong>
                         <small>
-                          {hasKey ? '✓ 已填 Key · ' : '待填 Key · '}
+                          {config?.isServerConfigured ? '服务端已配置 · ' : config?.apiKey?.trim() ? '已填 Key · ' : '待填 Key · '}
                           {item.desc}
                         </small>
                       </button>
@@ -847,22 +859,22 @@ export function VoiceMatcher({
 
               <div className="jp-ext-card">
                 <div>
-                  <strong>当前 OpenMAIC 云端 TTS：{activeProviderMeta?.name || openmaicProviderId}</strong>
+                  <strong>{activeProviderMeta?.name || openmaicConfigs[openmaicProviderId]?.customName || openmaicProviderId}</strong>
                   <p>
-                    当前默认声线：<code>{openmaicVoice || 'default'}</code>
+                    默认声线 <code>{openmaicVoice || 'default'}</code>
                     {openmaicConfigs[openmaicProviderId]?.modelId
                       ? ` · 模型 ${openmaicConfigs[openmaicProviderId]?.modelId}`
                       : ''}
-                    {openmaicConfigs[openmaicProviderId]?.apiKey?.trim() ? ' · 已配置 API Key' : ' · 未填 API Key'}
+                    {openmaicConfigs[openmaicProviderId]?.isServerConfigured
+                      ? ' · 服务端已配置'
+                      : openmaicConfigs[openmaicProviderId]?.apiKey?.trim()
+                        ? ' · 已配置 API Key'
+                        : activeProviderMeta?.requiresApiKey ? ' · 未填 API Key' : ''}
                   </p>
-                  <small>
-                    已放行 Clash/Mihomo TUN 虚拟网卡地址（<code>198.18.x.x</code>），无需关闭代理即可直连{' '}
-                    <b>豆包 Seed-TTS 3.0 / 2.0</b>、<b>MiniMax Speech-2.8-HD</b>、<b>ElevenLabs</b> 与{' '}
-                    <b>阿里云百炼 Qwen-TTS</b>；也支持自定义 OpenAI 兼容克隆端。
-                  </small>
+                  <small>可在 TTS 设置中选择其他服务商、填写 API Key 或选择音色。</small>
                 </div>
                 <button type="button" className="jp-primary" onClick={onOpenSettings}>
-                  <Settings size={15} /> 去「TTS 设置」填 Key / 选音色
+                  <Settings size={15} /> TTS 设置
                 </button>
               </div>
 
@@ -1133,7 +1145,7 @@ export function VoiceMatcher({
             )}
           </section>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

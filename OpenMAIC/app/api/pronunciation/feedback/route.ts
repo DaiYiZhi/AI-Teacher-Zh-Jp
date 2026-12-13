@@ -12,7 +12,7 @@ import { NextRequest } from 'next/server';
 import { callLLM } from '@/lib/ai/llm';
 import { createLogger } from '@/lib/logger';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
-import { resolveModelFromRequest } from '@/lib/server/resolve-model';
+import { resolveClassroomModel } from '@/lib/server/teacher-provider';
 import { DEFAULT_PASS_THRESHOLD } from '@/lib/pronunciation/authoring';
 
 const log = createLogger('PronunciationFeedback');
@@ -113,7 +113,7 @@ Word errors: ${errorList || 'none'}
 Acoustic phoneme edits (position, expected, heard): ${JSON.stringify(body.phoneComparison?.edits?.slice(0, 12) ?? [])}`;
     let feedback: FeedbackResponse;
     try {
-      const { model } = await resolveModelFromRequest(
+      const { model } = await resolveClassroomModel(
         req,
         body,
         'pronunciation-feedback',

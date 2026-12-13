@@ -1,10 +1,10 @@
-# 本机中日双语课堂
+# 本机英语与日语课堂
 
 OpenMAIC 按原始大纲备课，在同一间课堂里提供中文讲解、日语示范、师生对话、随堂检验和回顾。SenseVoiceSmall 将中日语发言转成文字，MeloTTS 朗读中文，OpenJTalk 朗读日语。日语 HuBERT 将学生录音与示范读法按音素进行比较。语音服务在本机 CPU 上运行。
 
 ## 安装和启动
 
-给同学分发时，把 `release/AI日语课堂-Windows-x64.zip` 整个发给对方。解压到可写目录后双击「启动日语课堂.cmd」，默认浏览器会打开课堂。便携包内含 Windows x64 的 Python、Node、预编译网页、双语语音模型、词典以及可编辑的 Markdown 和 Word 大纲示例。
+给同学分发时，使用 GitHub Releases 的 Windows x64 便携 ZIP。解压到可写目录后双击「启动英语课堂.cmd」或「启动日语课堂.cmd」，默认浏览器会打开所选课堂。便携包内含 Python、Node、预编译网页、本机语音模型、词典以及可编辑的 Markdown 和 Word 大纲示例。共享课堂和 Cloudflare Access 的配置见仓库首页，公开便携包默认只供本机使用。
 
 源码目录下的同名启动器会优先调用项目虚拟环境。也可以在 OpenMAIC 目录使用 Python 3.11–3.13 运行以下命令。开发模式使用本机的 Node 和项目依赖。
 

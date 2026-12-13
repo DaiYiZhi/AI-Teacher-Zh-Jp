@@ -26,3 +26,9 @@ transcript = engine.transcribe(mandarin, "zh")
 if not transcript.strip():
     raise SystemExit("Mandarin classroom voice returned no usable speech.")
 print("Mandarin teacher:", transcript)
+
+english = pcm_audio(reference_wav("A: Good morning.\nB: Welcome to the English class.", "en"))
+transcript = engine.transcribe(english, "en")
+if not transcript.strip():
+    raise SystemExit("English classroom voice returned no usable speech.")
+print("English dialogue:", transcript)

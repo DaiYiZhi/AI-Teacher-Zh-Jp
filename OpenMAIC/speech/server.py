@@ -121,11 +121,11 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 audio = pcm_audio(fields.get("file", b""))
                 return self.reply(200, {"text": self.server.engine.transcribe(audio, lang)})
             text = fields.get("referenceText", b"").decode().strip()
-            max_len = 240 if self.path == "/v1/reference" else 180
+            language = fields.get("language", b"ja").decode().lower().split("-")[0]
+            max_len = (3200 if language == "en" else 240) if self.path == "/v1/reference" else 180
             if not 0 < len(text) <= max_len:
                 raise ValueError(f"请使用 1 至 {max_len} 个字符的朗读文本。")
             if self.path == "/v1/reference":
-                language = fields.get("language", b"ja").decode().lower().split("-")[0]
                 voice = fields.get("voice", b"").decode("utf-8", "ignore").strip()
                 blend_voice = fields.get("blendVoice", b"").decode("utf-8", "ignore").strip()
                 tone = fields.get("tone", b"calm").decode("utf-8", "ignore").strip().lower() or "calm"

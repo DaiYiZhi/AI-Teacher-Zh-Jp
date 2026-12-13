@@ -21,7 +21,7 @@ export function DrillPanel({
   answers: Record<string, number>;
   errors: Record<string, number>;
   busy: boolean;
-  record: (key: string, correct: boolean, q: Exercise) => Promise<void>;
+  record: (key: string, correct: boolean, q: Exercise, student: string) => Promise<void>;
   read: (ja: string) => void;
 }) {
   const bank = section.exercises!;
@@ -53,7 +53,7 @@ export function DrillPanel({
     const correct = checkAnswer(recall ? { ...item, choices: undefined } : item, value);
     setSaving(true);
     try {
-      await record(key, correct, item);
+      await record(key, correct, item, value);
       setFeedback({ index: current, text: value, correct });
     } finally {
       setSaving(false);

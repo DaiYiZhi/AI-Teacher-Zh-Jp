@@ -2,6 +2,7 @@
 
 import { useEffect, useState, ReactNode } from 'react';
 import { AccessCodeModal } from '@/components/access-code-modal';
+import { classroomPath } from '@/lib/classroom-path';
 import { useSettingsStore } from '@/lib/store/settings';
 
 export function AccessCodeGuard({ children }: { children: ReactNode }) {
@@ -13,7 +14,7 @@ export function AccessCodeGuard({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/access-code/status')
+    fetch(classroomPath('/api/access-code/status'))
       .then((res) => res.json())
       .then((data) => {
         if (!cancelled) {

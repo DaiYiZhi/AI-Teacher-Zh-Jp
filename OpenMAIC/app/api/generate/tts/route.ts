@@ -31,10 +31,19 @@ import { findUnsafeNetworkTargetError, validatePublicUrlForSSRF } from '@/lib/se
 import { VOXCPM_AUTO_VOICE_ID, VOXCPM_TTS_PROVIDER_ID } from '@/lib/audio/voxcpm';
 import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwen-voice-clone';
 import { isQwenCloneVoice } from '@/lib/audio/constants';
+import {sharedCredential} from '@/lib/server/teacher-credentials';
+import {teacherSpeech} from '@/lib/server/teacher-provider';
+import {z} from 'zod';
 
 const log = createLogger('TTS API');
 
 export const maxDuration = 30;
+const classroomRequest=z.object({
+  teacherVoice:z.enum(['en','partner','zh','ja']),
+  text:z.string().trim().min(1).max(4000),
+  ttsSpeed:z.number().finite().optional(),
+  audioId:z.string().min(1).max(64),
+}).strict();
 
 export async function POST(req: NextRequest) {
   let ttsProviderId: string | undefined;
@@ -42,6 +51,22 @@ export async function POST(req: NextRequest) {
   let audioId: string | undefined;
   try {
     const body = await req.json();
+    if(body?.teacherVoice!==undefined){
+      const parsed=classroomRequest.safeParse(body);
+      if(!parsed.success)return apiError('INVALID_REQUEST',400,'请检查课堂语音参数。');
+      try {
+        const role=parsed.data.teacherVoice;
+        const connection=sharedCredential(req.headers,role==='en'||role==='partner'?'en':'ja','tts');
+        if(connection?.kind!=='tts')return apiError('MISSING_PROVIDER',503,'共享语音未启用，请刷新课堂。');
+        const {text,teacherVoice,ttsSpeed,audioId}=parsed.data;
+        const config=teacherSpeech(connection,teacherVoice,ttsSpeed??1,req.signal);
+        const {audio,format}=await generateTTS(config,text);
+        void recordGenerationUsage({kind:'tts',unit:'character',providerId:config.providerId,modelId:config.modelId,quantity:text.length});
+        return apiSuccess({audioId,base64:Buffer.from(audio).toString('base64'),format});
+      } catch {
+        return apiError('GENERATION_FAILED',502,'课堂语音暂时不可用，请联系老师或切换个人语音。');
+      }
+    }
     const { text, ttsModelId, ttsSpeed, ttsApiKey, ttsBaseUrl, ttsProviderOptions } = body as {
       text: string;
       audioId: string;

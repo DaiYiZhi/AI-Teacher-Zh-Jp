@@ -35,6 +35,41 @@ def wave_bytes(silent=False):
 
 
 class SpeechTests(unittest.TestCase):
+    def test_english_listening_uses_two_voices_and_omits_role_labels(self):
+        kokoro = Mock()
+        kokoro.create.return_value = (np.ones(12000, dtype=np.float32) * 0.2, 24000)
+        with patch.object(engine, "kokoro_core", return_value=kokoro):
+            wav, tag = reference_wav_with_meta("A: Hello!\nB: Hi, Sam.\nA: Good morning.", "en", speed=0.86)
+            self.assertEqual(tag, "kokoro-en")
+            self.assertGreater(len(pcm_audio(wav)), RATE)
+            calls = kokoro.create.call_args_list
+            self.assertEqual([c.args[0] for c in calls], ["Hello!", "Hi, Sam.", "Good morning."])
+            self.assertEqual([c.kwargs["voice"] for c in calls], ["bf_emma", "bm_george", "bf_emma"])
+            self.assertTrue(all(c.kwargs["lang"] == "en-gb" and c.kwargs["speed"] == 0.86 for c in calls))
+        with patch.object(engine, "kokoro_core", return_value=None):
+            with self.assertRaises(ValueError):
+                reference_wav("Good morning.", "en")
+
+    def test_lemonade_uses_english_voice_and_accent_without_rerouting_japanese(self):
+        kokoro = Mock()
+        kokoro.get_voices.return_value = ["af_heart", "am_michael", "bm_george", "bf_emma"]
+        kokoro.create.return_value = (np.ones(12000, dtype=np.float32) * 0.2, 24000)
+        with patch.object(engine, "kokoro_core", return_value=kokoro):
+            wav = engine.synthesize_bilingual_wav("A: Welcome.\nB: Thanks.", voice="af_heart", speed=1.15)
+            self.assertEqual(wav[:4], b"RIFF")
+            self.assertEqual([c.kwargs["voice"] for c in kokoro.create.call_args_list], ["af_heart", "am_michael"])
+            self.assertTrue(all(c.kwargs["lang"] == "en-us" and c.kwargs["speed"] == 1.15
+                                for c in kokoro.create.call_args_list))
+            engine.synthesize_bilingual_wav("Hello.", voice="bm_george")
+            kokoro.create.assert_called_with("Hello.", voice="bm_george", speed=1.0, lang="en-gb")
+            with self.assertRaises(ValueError):
+                engine.synthesize_bilingual_wav("Hello.", voice="af_unknown")
+            with patch.object(engine, "_synth_segment_pcm", return_value=(None, 0)) as segment:
+                engine.synthesize_bilingual_wav("東京へ行きます。", voice="af_heart")
+                languages = [call.args[1] for call in segment.call_args_list]
+                self.assertIn("ja", languages)
+                self.assertNotIn("en", languages)
+
     def test_cancelled_browser_request_closes_without_a_second_response(self):
         handler = Mock()
         handler.end_headers.side_effect = ConnectionAbortedError()

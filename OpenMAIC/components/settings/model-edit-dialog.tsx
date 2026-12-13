@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { classroomPath } from '@/lib/classroom-path';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -70,7 +71,7 @@ export function ModelEditDialog({
     setTestMessage('');
 
     try {
-      const response = await fetch('/api/verify-model', {
+      const response = await fetch(classroomPath('/api/verify-model'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(

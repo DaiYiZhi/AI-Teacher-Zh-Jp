@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { JapaneseClassroom } from '@/components/japanese-classroom/classroom';
 import './classroom.css';
 
@@ -10,5 +11,6 @@ export default async function JapaneseClassroomPage() {
     path.join(process.cwd(), 'public/course-outlines/campus.md'),
     'utf-8',
   );
-  return <JapaneseClassroom sample={sample} />;
+  const shared = (await headers()).get('x-teacher-shared') === '1';
+  return <JapaneseClassroom sample={sample} shared={shared} />;
 }

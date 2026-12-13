@@ -910,8 +910,56 @@
 }
 
 /* --- Bilingual Voice Matcher Modal --- */
-.jp-voice-desk {
-  max-width: 780px;
+.jp-room.jp-voice-desk {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(780px, 96vw);
+  max-width: none;
+  min-height: 0;
+  max-height: 92dvh;
+  padding: 0;
+  background: var(--paper);
+  overflow-y: auto;
+}
+.jp-voice-desk > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 18px 20px 6px;
+}
+.jp-voice-desk > header p {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.jp-voice-desk .jp-desk-tabs {
+  display: flex;
+  gap: 18px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.jp-voice-desk .jp-desk-tabs button {
+  padding: 12px 6px 9px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+}
+.jp-voice-desk .jp-desk-tabs .is-active {
+  color: var(--green);
+  font-weight: 700;
+  border-color: currentColor;
+}
+.jp-voice-desk .jp-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.jp-voice-desk :is(.jp-voice-field, .jp-voice-field select, .jp-ext-card > div, .jp-audition-inputs input) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .jp-voice-body {
   display: flex;
@@ -919,7 +967,8 @@
   gap: 16px;
   padding: 18px 22px 22px;
   overflow-y: auto;
-  max-height: calc(88vh - 125px);
+  min-height: min(190px, 50dvh);
+  overscroll-behavior: contain;
 }
 .jp-voice-label {
   display: inline-flex;
@@ -1402,8 +1451,20 @@
 }
 
 @media (max-width: 640px) {
+  .jp-voice-desk > header,
+  .jp-voice-desk .jp-desk-tabs,
+  .jp-voice-desk .jp-voice-body,
+  .jp-voice-desk .jp-teaching-mode-bar {
+    padding-inline: 12px;
+  }
+  .jp-voice-desk .jp-voice-audition-head {
+    flex-wrap: wrap;
+  }
   .jp-teaching-mode-bar {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jp-teaching-mode-bar button small {
+    display: none;
   }
 }
 

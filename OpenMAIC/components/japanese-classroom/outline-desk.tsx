@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpenCheck, FileUp, Loader2, Sparkles, Zap } from 'lucide-react';
+import { classroomPath } from '@/lib/classroom-path';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { partCount, pacePreparedLesson } from '@/lib/japanese-classroom/hour-lesson';
 import { MAX_OUTLINE, type Lesson, type Plan } from '@/lib/japanese-classroom/lesson';
@@ -469,12 +470,12 @@ export function OutlineDesk({
             />
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span>可编辑示例</span>
-              <a className="underline" href="/course-outlines/campus.md" download="校园里的日语.md">
+              <a className="underline" href={classroomPath('/course-outlines/campus.md')} download="校园里的日语.md">
                 Markdown 大纲
               </a>
               <a
                 className="underline"
-                href="/course-outlines/campus.docx"
+                href={classroomPath('/course-outlines/campus.docx')}
                 download="校园里的日语.docx"
               >
                 Word 大纲

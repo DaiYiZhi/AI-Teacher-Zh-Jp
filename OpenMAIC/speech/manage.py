@@ -1,4 +1,4 @@
-"""Install and launch the local Japanese classroom from this checkout."""
+"""Install and launch the local Japanese or English classroom from this checkout."""
 import argparse
 import ctypes
 import hashlib
@@ -253,7 +253,26 @@ def check():
     subprocess.run([str(PYTHON), "-X", "utf8", str(HERE / "smoke.py")], cwd=ROOT, check=True)
 
 
-def start(open_browser=True):
+def _classroom_ready(local):
+    try:
+        with local.open("http://127.0.0.1:3000/api/server-providers", timeout=3) as response:
+            data = json.load(response)
+        return isinstance(data, dict) and "japanese-local" in (data.get("pronunciation") or {})
+    except (OSError, ValueError):
+        return False
+
+
+def start(open_browser=True, english=False):
+    page = "http://127.0.0.1:3000/" + ("english" if english else "japanese")
+    title = "英语私教" if english else "日语课堂"
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    if open_browser:
+        import webbrowser
+        # A second desktop shortcut should leave an active classroom running.
+        if _port_is_open(3000) and _port_is_open(18765) and _classroom_ready(local):
+            print(f"{title}已就绪 {page}", flush=True)
+            webbrowser.open(page)
+            return
     models_ready = all(valid(MODELS / name, digest) for name, _, digest in FILES)
     if PORTABLE:
         node = ROOT / "runtime" / "node" / "node.exe"
@@ -303,7 +322,6 @@ def start(open_browser=True):
             _assign_to_windows_job(job, clone_proc)
             children.append(clone_proc)
         # System proxies can handle model downloads. Both managed services use loopback.
-        local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         for _ in range(120):
             if speech.poll() is not None:
                 raise RuntimeError("语音服务启动失败，请查看上方错误。若端口 18765 已被占用，请先关闭旧课堂。")
@@ -338,23 +356,17 @@ def start(open_browser=True):
         web = subprocess.Popen(web_command, cwd=web_root, env=env)
         _assign_to_windows_job(job, web)
         children.append(web)
-        page = "http://127.0.0.1:3000/japanese"
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
             if web.poll() is not None or speech.poll() is not None:
                 raise RuntimeError("课堂启动失败，请查看上方错误并确认端口 3000 和 18765 可用。")
-            try:
-                with local.open("http://127.0.0.1:3000/api/server-providers", timeout=3) as response:
-                    if "japanese-local" in json.load(response).get("pronunciation", {}):
-                        break
-            except (OSError, ValueError):
-                pass
+            if _classroom_ready(local):
+                break
             time.sleep(0.5)
         else:
             raise RuntimeError("课堂网页未就绪，请查看上方服务日志。")
-        print(f"日语课堂已就绪：{page}\n保留此窗口。按 Ctrl+C 结束课堂。", flush=True)
+        print(f"{title}已就绪 {page}\n保留此窗口。按 Ctrl+C 结束课堂。", flush=True)
         if open_browser:
-            import webbrowser
             webbrowser.open(page)
         while speech.poll() is None and web.poll() is None:
             time.sleep(0.5)
@@ -374,6 +386,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["setup", "download", "check", "start"])
     parser.add_argument("--no-browser", action="store_true", help="start without opening a browser")
+    parser.add_argument("--english", action="store_true", help="open the English tutor instead of the Japanese classroom")
     args = parser.parse_args()
     command = args.action
     try:
@@ -388,7 +401,7 @@ if __name__ == "__main__":
         elif command == "check":
             check()
         else:
-            start(open_browser=not args.no_browser)
+            start(open_browser=not args.no_browser, english=args.english)
     except KeyboardInterrupt:
         sys.exit(0)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:

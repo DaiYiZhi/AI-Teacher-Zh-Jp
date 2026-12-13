@@ -8,6 +8,7 @@
  */
 
 import { create } from 'zustand';
+import { classroomPath, classroomKey, settingsStorageKey } from '@/lib/classroom-path';
 import { persist } from 'zustand/middleware';
 import type { ProviderId } from '@/lib/ai/providers';
 import type { ProvidersConfig } from '@/lib/types/settings';
@@ -925,6 +926,16 @@ function stripLegacyServerBaseUrl(state: Partial<SettingsState>): void {
   }
 }
 
+const settingsStorage = createKVPersistStorage<Partial<SettingsState>>('account', {
+  onWriteRefused: () => recovery.rehydrate?.(),
+});
+// Start each language from the previous combined KV record only when it has
+// no record yet. All subsequent writes stay scoped to the current document.
+const readSettings = async (name: string) => {
+  const current = await settingsStorage.getItem(name);
+  if (current || name === classroomKey('settings-storage')) return current;
+  return settingsStorage.getItem(classroomKey('settings-storage'));
+};
 export const useSettingsStore = create<SettingsState>()(
   persist(
     (set, get) => {
@@ -1480,7 +1491,7 @@ export const useSettingsStore = create<SettingsState>()(
         // Fetch server-configured providers and merge into local state
         fetchServerProviders: async () => {
           try {
-            const res = await fetch('/api/server-providers');
+            const res = await fetch(classroomPath('/api/server-providers'));
             if (!res.ok) return;
             // Managed providers expose only their allowed model list (LLM/image)
             // and presence (the "managed" flag) — never a base URL. Every
@@ -2016,18 +2027,10 @@ export const useSettingsStore = create<SettingsState>()(
       };
     },
     {
-      name: 'settings-storage',
+      name: settingsStorageKey(),
       // `Partial<SettingsState>` because `migrate` below returns a partial —
       // that is what zustand infers as the persisted shape here.
-      storage: createKVPersistStorage<Partial<SettingsState>>('account', {
-        // One recovery attempt when a write is refused because hydration never
-        // succeeded — the backend may have come back since. Routed through a
-        // variable assigned below rather than naming the store directly: a
-        // self-reference here would make the store's own type circular, and
-        // every `useSettingsStore(s => ...)` selector would silently widen to
-        // `any`.
-        onWriteRefused: () => recovery.rehydrate?.(),
-      }),
+      storage: { ...settingsStorage, getItem: readSettings },
       version: SETTINGS_PERSIST_VERSION,
       // Migrate persisted state
       migrate: (persistedState: unknown, version: number) => {

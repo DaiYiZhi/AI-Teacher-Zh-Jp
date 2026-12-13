@@ -1,0 +1,327 @@
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import * as dbModule from '@/lib/server/teacher-database';
+import { GET, PUT, POST, PATCH, DELETE } from '@/app/api/teacher-admin/keys/route';
+import { GET as activity } from '@/app/ai/teacher/api/activity/route';
+import { sharedCredential, sharedServices } from '@/lib/server/teacher-credentials';
+import { POST as english } from '@/app/api/english-classroom/route';
+import { POST as japanese } from '@/app/api/japanese-classroom/[action]/route';
+import { POST as speak } from '@/app/api/generate/tts/route';
+import { middleware } from '@/middleware';
+import { course } from '@/lib/english-classroom/course';
+import { destroyAudioProviderDispatchersForTests } from '@/lib/server/audio-provider-fetch';
+import { classroomLanguage } from '@/lib/classroom-path';
+
+vi.mock('@/lib/server/usage-storage', () => ({
+  recordUsage: vi.fn(),
+  recordGenerationUsage: vi.fn(),
+}));
+let db: ReturnType<typeof dbModule.openTeacherDatabase>;
+const local = {
+  host: '127.0.0.1:3000',
+  origin: 'http://127.0.0.1:3000',
+  'content-type': 'application/json',
+};
+const shared = { 'x-teacher-shared': '1', 'content-type': 'application/json' };
+const keyUrl = 'http://127.0.0.1:3000/api/teacher-admin/keys';
+function admin(
+  language: string,
+  method = 'GET',
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
+  return new Request(keyUrl + '?language=' + language, {
+    method,
+    headers: { ...local, ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+const config = {
+  kind: 'chat',
+  provider: 'openai',
+  model: 'fixture-model',
+  baseUrl: '',
+  enabled: true,
+} as const;
+const voice = {
+  kind: 'tts',
+  provider: 'openai-tts',
+  model: 'fixture-voice',
+  baseUrl: '',
+  enabled: true,
+  voices: { en: 'alloy', partner: 'echo', zh: 'nova', ja: 'ash' },
+} as const;
+beforeEach(() => {
+  vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');
+  db = dbModule.openTeacherDatabase(':memory:');
+  vi.spyOn(dbModule, 'teacherDatabase').mockReturnValue(db);
+});
+afterEach(() => {
+  db.close();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  destroyAudioProviderDispatchersForTests();
+});
+
+it('treats the dashboard as local only and blocks forged origin or shared-state headers', async () => {
+  for (const headers of [
+    { 'cf-ray': 'test' },
+    { 'x-forwarded-for': '192.0.2.1' },
+    { 'x-teacher-shared': '1' },
+    { host: 'example.org' },
+  ] as Record<string,string>[]) {
+    expect((await GET(admin('en', 'GET', undefined, headers))).status).toBe(404);
+  }
+  expect(
+    (
+      await PUT(
+        admin('en', 'PUT', { config, apiKey: 'test-secret' }, { origin: 'https://other.invalid' }),
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (await middleware(new NextRequest(keyUrl, { headers: { ...local, 'x-teacher-shared': '1' } })))
+      .status,
+  ).toBe(404);
+  expect((await GET(admin('unknown'))).status).toBe(404);
+  expect(classroomLanguage('/ai/teacher/japanese/exercises')).toBe('ja');
+  expect(classroomLanguage('/ai/teacher/english')).toBe('en');
+  expect(classroomLanguage('/teacher-admin')).toBeUndefined();
+  expect(sharedServices('en')).toEqual({});
+});
+
+it('supports four independent settings, redacted output, key rotation, pausing and removing', async () => {
+  for (const language of ['en', 'ja'] as const) {
+    for (const entry of [config, voice]) {
+      const apiKey = 'private-' + language + entry.kind;
+      const response = await PUT(
+        admin(language, 'PUT', {
+          config: { ...entry, model: language + '-' + entry.kind },
+          apiKey,
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).not.toContain('private-');
+    }
+    const meta = await activity(
+      new Request('http://127.0.0.1:3000/ai/teacher/api/activity?language=' + language, {
+        headers: local,
+      }),
+    );
+    expect(meta.headers.get('cache-control')).toContain('no-store');
+    const info = await meta.json();
+    expect(info.services.chat.model).toBe(language + '-chat');
+    expect(info.services.tts.model).toBe(language + '-tts');
+    expect(JSON.stringify(info)).not.toMatch(/apiKey|baseUrl|private-|voices/);
+    expect(await (await GET(admin(language))).text()).not.toContain('private-');
+    expect(sharedCredential(new Headers(shared), language, 'chat')?.apiKey).toBe(
+      'private-' + language + 'chat',
+    );
+    expect(sharedCredential(new Headers(shared), language, 'tts')?.apiKey).toBe(
+      'private-' + language + 'tts',
+    );
+  }
+  expect(sharedCredential(new Headers(local), 'en', 'chat')).toBeUndefined();
+  expect(
+    sharedCredential(new Headers({ ...shared, 'x-teacher-personal': '1' }), 'en', 'chat'),
+  ).toBeUndefined();
+  const original = db.service('en:chat')!;
+  const revision = original.revision;
+  expect(
+    (
+      await PUT(
+        admin('en', 'PUT', {
+          config: { ...config, baseUrl: 'http://127.0.0.1:3099/v1' },
+          revision,
+        }),
+      )
+    ).status,
+  ).toBe(400);
+  expect((await PUT(admin('en', 'PUT', { config, revision }))).status).toBe(200);
+  expect(sharedCredential(new Headers(shared), 'en', 'chat')?.apiKey).toBe('private-enchat');
+  expect((await PUT(admin('en', 'PUT', { config, apiKey: 'new-key', revision }))).status).toBe(409);
+  expect(
+    (
+      await PUT(
+        admin('en', 'PUT', {
+          config,
+          apiKey: 'rotated-key',
+          revision: db.service('en:chat')!.revision,
+        }),
+      )
+    ).status,
+  ).toBe(200);
+  const ref = () => ({ kind: 'chat', revision: db.service('en:chat')!.revision });
+  expect((await PATCH(admin('en', 'PATCH', ref()))).status).toBe(200);
+  expect(sharedServices('en').chat).toBeUndefined();
+  expect(sharedServices('ja').chat).toBeDefined();
+  expect(sharedServices('en').tts).toBeDefined();
+  expect((await PATCH(admin('en', 'PATCH', ref()))).status).toBe(200);
+  expect(sharedCredential(new Headers(shared), 'en', 'chat')?.apiKey).toBe('rotated-key');
+  expect((await DELETE(admin('en', 'DELETE', ref()))).status).toBe(200);
+  expect(db.service('en:chat')).toBeUndefined();
+  expect(sharedCredential(new Headers(shared), 'ja', 'chat')?.apiKey).toBe('private-jachat');
+});
+
+it('persists encrypted credentials and reopens them without exposing them in SQLite', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'teacher-test-'));
+  const filename = join(dir, 'fixture.sqlite');
+  const secret = 'test-value-must-not-appear-in-sqlite';
+  try {
+    const first = dbModule.openTeacherDatabase(filename);
+    first.saveService('ja:chat', config, secret);
+    const revision = first.service('ja:chat')!.revision;
+    first.close();
+    expect(readFileSync(filename).includes(Buffer.from(secret))).toBe(false);
+    const reopened = dbModule.openTeacherDatabase(filename);
+    try {
+      expect(reopened.serviceKey('ja:chat', revision)).toBe(secret);
+      expect(() => reopened.serviceKey('en:chat', revision)).toThrow();
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('routes real SDK requests to separate local chat and audio fixtures, ignoring learner overrides', async () => {
+  const seen: Array<{ path: string; auth?: string; model: string; voice?: string }> = [];
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push({
+      path: req.url!,
+      auth: req.headers.authorization,
+      model: body.model,
+      voice: body.voice,
+    });
+    if (req.url?.endsWith('/audio/speech')) {
+      const wav = Buffer.alloc(64);
+      wav.write('RIFF');
+      wav.writeUInt32LE(56, 4);
+      wav.write('WAVEfmt ', 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(24000, 24);
+      wav.writeUInt32LE(48000, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write('data', 36);
+      wav.writeUInt32LE(20, 40);
+      res.writeHead(200, { 'content-type': 'audio/wav' });
+      res.end(wav);
+      return;
+    }
+    const answer = req.url?.startsWith('/ja/')
+      ? { title: 'テスト', lessons: [{ title: '学校', focus: 'おはよう', anchor: '学校' }] }
+      : { tip: '答得清楚。', example: 'Hello, I am Lin.', followUp: 'And you?', review: false };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'local',
+        object: 'chat.completion',
+        created: 1,
+        model: body.model,
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: JSON.stringify(answer) },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const root = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  try {
+    for (const language of ['en', 'ja']) {
+      const baseUrl = root + '/' + language + '/v1';
+      for (const entry of [config, voice]) {
+        const fixture = {
+          config: { ...entry, baseUrl, model: language + '-' + entry.kind },
+          apiKey: 'secret-' + language + entry.kind,
+        };
+        const res = await POST(admin(language, 'POST', fixture));
+        expect(res.status).toBe(200);
+        expect((await PUT(admin(language, 'PUT', fixture))).status).toBe(200);
+      }
+    }
+    const request = (body: unknown) =>
+      new NextRequest('http://localhost/ai/teacher/api/test', {
+        method: 'POST',
+        headers: {
+          ...shared,
+          'x-base-url': root + '/invalid',
+          'x-model': 'openai:unauthorized',
+          'x-api-key': 'client',
+        },
+        body: JSON.stringify(body),
+      });
+    const coach = await english(
+      request({
+        id: 'first-hello',
+        track: 'Academic',
+        variant: 1,
+        action: 'coach',
+        index: 0,
+        pack: course('Academic')[0].packs[0],
+        history: [],
+        answer: 'Hi, I am Lin.',
+        ask: false,
+      }),
+    );
+    expect(coach.status).toBe(200);
+    expect(await coach.text()).not.toContain('secret-');
+    const plan = await japanese(
+      request({ outline: '学校のあいさつ。学校で先生に「おはよう」と言いましょう。' }),
+      { params: Promise.resolve({ action: 'plan' }) },
+    );
+    expect(plan.status).toBe(200);
+    for (const teacherVoice of ['en', 'partner', 'ja', 'zh']) {
+      const r = await speak(
+        request({ teacherVoice, text: 'Test.', audioId: 'lesson', ttsSpeed: 1 }),
+      );
+      expect(r.status).toBe(200);
+      expect(await r.text()).not.toContain('secret-');
+    }
+    expect(
+      (
+        await speak(
+          request({
+            teacherVoice: 'en',
+            text: 'Hi',
+            audioId: 'test',
+            ttsBaseUrl: root + '/override',
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    expect(seen.slice(4).map((r) => r.model)).toEqual([
+      'en-chat',
+      'ja-chat',
+      'en-tts',
+      'en-tts',
+      'ja-tts',
+      'ja-tts',
+    ]);
+    expect(seen.slice(-4).map((r) => r.voice)).toEqual(['alloy', 'echo', 'ash', 'nova']);
+    for (const request of seen) {
+      const lang = request.model.slice(0, 2);
+      expect(request.path.startsWith('/' + lang + '/v1/')).toBe(true);
+      expect(request.auth).toBe('Bearer secret-' + request.model.replace('-', ''));
+    }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}, 30000);

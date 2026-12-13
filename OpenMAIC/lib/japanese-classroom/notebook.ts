@@ -1,6 +1,7 @@
 'use client';
 
 import Dexie, { liveQuery, type Table } from 'dexie';
+import { classroomKey } from '@/lib/classroom-path';
 import { demoLessons, demoPlan } from './demo';
 import { pacePreparedLesson } from './hour-lesson';
 import type { RecordedTurn, Lesson, Plan, PronunciationRecord } from './lesson';
@@ -41,7 +42,7 @@ let connection: Dexie | undefined;
 
 function db() {
   if (!connection) {
-    connection = new Dexie('OpenMAIC-Japanese-Classroom');
+    connection = new Dexie(classroomKey('OpenMAIC-Japanese-Classroom'));
     connection.version(1).stores({ courses: 'id', lessons: 'id,courseId', position: 'id' });
   }
   return connection as Dexie & {

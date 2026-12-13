@@ -20,8 +20,8 @@ from engine import _find_kokoro_files
 from manage import FILES, HERE, MODELS, ROOT, valid
 
 CACHE = ROOT / ".tools" / "portable-cache"
-OUTPUT = ROOT.parent / "release" / "AI日语课堂-Windows-x64.zip"
-ARCHIVE_ROOT = "日语课堂"
+OUTPUT = ROOT.parent / "release" / "AI-Teacher-Zh-Jp-Windows-x64.zip"
+ARCHIVE_ROOT = "语言课堂"
 PYTHON_ZIP = "python-3.13.9-embed-amd64.zip"
 NODE_ZIP = "node-v24.15.0-win-x64.zip"
 DOWNLOADS = {
@@ -350,7 +350,8 @@ def create_zip(output, vc_redist):
                 [sys.executable, "-X", "utf8", str(bundle / "tools" / "srs.py"), "--root", str(bundle), "sync-docs"],
                 check=True,
             )
-        copy(ROOT / "启动日语课堂.cmd", bundle / "启动日语课堂.cmd")
+        for launcher in ("启动日语课堂.cmd", "启动英语课堂.cmd"):
+            copy(ROOT / launcher, bundle / launcher)
         copy(ROOT / "LICENSE", bundle / "licenses/OpenMAIC-LICENSE.txt")
         for name in DOWNLOADS:
             if not name.endswith(".zip"):
@@ -371,7 +372,8 @@ def create_zip(output, vc_redist):
                     relative = file.relative_to(bundle)
                     if (name.startswith(".env") or name in (".npmrc", ".netrc")
                             or (name.startswith("server-providers") and name.endswith((".yml", ".yaml")))
-                            or relative.parts[:2] in (("web", "data"), ("data", "voice_ref"), ("data", "voice_clone"))
+                            or relative.parts[:2] in (("web", "data"), ("data", "voice_ref"), ("data", "voice_clone"), ("data", "teacher"))
+                            or name.startswith("classroom.sqlite")
                             or (relative.parts[0] == "state" and relative.as_posix() not in
                                 ("state/ledger.json", "state/lessons/README.md"))):
                         raise ValueError(f"Unexpected local configuration or private data in bundle: {relative}")
@@ -393,7 +395,8 @@ if __name__ == "__main__":
         sys.exit("Build this ZIP on Windows x64 with the project's Python 3.13 environment.")
     if not args.use_existing_build:
         node = shutil.which("node") or str(Path(os.environ["ProgramFiles"]) / "nodejs/node.exe")
-        env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", "OPENMAIC_PORTABLE_BUILD": "1"}
+        env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1", "OPENMAIC_PORTABLE_BUILD": "1",
+               "TEACHER_PUBLIC_HOST": "", "TEACHER_ACCESS_ISSUER": "", "TEACHER_ACCESS_AUD": ""}
         subprocess.run([node, "node_modules/typescript/bin/tsc", "-p", "packages/@openmaic/generation/tsconfig.json"], cwd=ROOT, check=True)
         subprocess.run([node, "scripts/assert-vendor-maic-importer.mjs"], cwd=ROOT, check=True)
         subprocess.run([node, "node_modules/next/dist/bin/next", "build", "--webpack"], cwd=ROOT, env=env, check=True)

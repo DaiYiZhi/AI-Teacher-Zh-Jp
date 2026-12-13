@@ -118,18 +118,22 @@ export async function runSrsScript<T>(workspaceRoot: string, args: string[]): Pr
   }
 }
 
-export async function loadWorkspaceCatalog() {
-  const root = resolveCurriculumWorkspaceRoot();
-  if (!root) {
-    return { available: false as const };
-  }
-  const indexRaw = JSON.parse(
+export async function readWorkspaceIndex(root: string) {
+  return JSON.parse(
     await readFile(path.join(root, 'curriculum', 'index.json'), 'utf-8'),
   ) as {
     summary: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
     total_units: number;
     units: WorkspaceUnitSummary[];
   };
+}
+
+export async function loadWorkspaceCatalog() {
+  const root = resolveCurriculumWorkspaceRoot();
+  if (!root) {
+    return { available: false as const };
+  }
+  const indexRaw = await readWorkspaceIndex(root);
 
   const today = new Date().toISOString().slice(0, 10);
   const progress = await runSrsScript<{
@@ -262,17 +266,21 @@ export function buildInstantUnitLesson(
   return makeUnitLesson(unit, part, dueReviews);
 }
 
-export async function loadWorkspaceUnit(unitId: string, part: number = 1) {
-  const root = resolveCurriculumWorkspaceRoot();
-  if (!root) return null;
+export async function readWorkspaceUnitFile(root: string, unitId: string) {
   if (!VALID_UNIT_ID.test(unitId)) return null;
 
   const level = unitId.split('-')[0];
   const unitPath = path.join(root, 'curriculum', level, `${unitId}.json`);
   if (!existsSync(unitPath)) return null;
 
-  const unit = JSON.parse(await readFile(unitPath, 'utf-8')) as WorkspaceUnitFile;
-  if (!Number.isInteger(part) || part < 1 || part > partCount(unit.counts)) return null;
+  return JSON.parse(await readFile(unitPath, 'utf-8')) as WorkspaceUnitFile;
+}
+
+export async function loadWorkspaceUnit(unitId: string, part: number = 1, mode: 'owner' | 'shared' = 'owner') {
+  const root = resolveCurriculumWorkspaceRoot();
+  if (!root) return null;
+  const unit = await readWorkspaceUnitFile(root, unitId);
+  if (!unit || !Number.isInteger(part) || part < 1 || part > partCount(unit.counts)) return null;
   let guideMarkdown = '';
   if (unit.lesson_guide) {
     const guidePath = path.join(root, unit.lesson_guide);
@@ -282,7 +290,7 @@ export async function loadWorkspaceUnit(unitId: string, part: number = 1) {
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  const due = await runSrsScript<{
+  const due = mode === 'shared' ? null : await runSrsScript<{
     selected: {
       grammar: Record<string, unknown>[];
       vocab: Record<string, unknown>[];

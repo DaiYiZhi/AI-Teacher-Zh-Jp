@@ -3,6 +3,8 @@
  * Sends the learner's assessment result and receives the AI teacher's judgement.
  */
 import { getCurrentModelConfig } from '@/lib/utils/model-config';
+import { classroomPath, isSharedClassroom } from '@/lib/classroom-path';
+import { useTeacherDefaults } from '@/lib/teacher-defaults';
 import type { PronunciationAssessmentResult } from './types';
 
 export interface PronunciationFeedback {
@@ -23,12 +25,16 @@ export interface PronunciationFeedbackInput {
 
 /** Use the same configured teacher for planning, conversation and corrections. */
 export function teacherModelHeaders() {
+  const { services, personal } = useTeacherDefaults.getState();
+  if (isSharedClassroom() && services.chat && !personal.chat)
+    return { 'Content-Type': 'application/json' } as Record<string, string>;
   const modelConfig = getCurrentModelConfig();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-model': modelConfig.modelString,
     'x-api-key': modelConfig.apiKey,
   };
+  if (isSharedClassroom() && personal.chat) headers['x-teacher-personal'] = '1';
   if (modelConfig.baseUrl) headers['x-base-url'] = modelConfig.baseUrl;
   if (modelConfig.providerType) headers['x-provider-type'] = modelConfig.providerType;
   return headers;
@@ -38,10 +44,8 @@ export async function requestPronunciationFeedback(
   input: PronunciationFeedbackInput,
 ): Promise<PronunciationFeedback> {
   const timeoutSignal = AbortSignal.timeout(10_000);
-  const signal = input.signal
-    ? AbortSignal.any([input.signal, timeoutSignal])
-    : timeoutSignal;
-  const response = await fetch('/api/pronunciation/feedback', {
+  const signal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal;
+  const response = await fetch(classroomPath('/api/pronunciation/feedback'), {
     method: 'POST',
     headers: teacherModelHeaders(),
     signal,

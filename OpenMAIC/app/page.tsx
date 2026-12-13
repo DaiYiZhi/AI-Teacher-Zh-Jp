@@ -796,10 +796,17 @@ function HomePage() {
         {/* Pronunciation practice authoring */}
         <button
           type="button"
-          onClick={() => router.push('/japanese')}
+          onClick={() => window.location.assign('/japanese')}
           className="rounded-full border px-3 py-1.5 text-sm font-medium hover:bg-muted"
         >
           中日双语课堂
+        </button>
+        <button
+          type="button"
+          onClick={() => window.location.assign('/english')}
+          className="rounded-full border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+        >
+          英语私教
         </button>
         <button
           onClick={() => router.push('/pronunciation/new')}

@@ -1,6 +1,8 @@
 'use client';
 
 import { playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
+import { fetchTTSRecording } from '@/lib/audio/tts-recording';
+import { classroomPath, classroomKey } from '@/lib/classroom-path';
 import {
   DEFAULT_TTS_VOICES,
   TTS_PROVIDERS,
@@ -8,6 +10,7 @@ import {
 } from '@/lib/audio/constants';
 import { getVoxCPMProviderOptions } from '@/lib/audio/voxcpm-voices';
 import { useSettingsStore } from '@/lib/store/settings';
+import { useTeacherDefaults } from '@/lib/teacher-defaults';
 import type { Pair, Section } from './lesson';
 
 export type SpeechLine = { lang: 'ja' | 'zh'; text: string; segmentIndex?: number };
@@ -376,7 +379,7 @@ export async function warmLocalVoices(
       prefs.teachingMode === 'ja_only'
         ? { voice: prefs.jaVoice, jaVoice: prefs.jaVoice }
         : { zhVoice: prefs.zhVoice, jaVoice: prefs.jaVoice };
-    const res = await fetch('/api/japanese-classroom/voices', {
+    const res = await fetch(classroomPath('/api/japanese-classroom/voices'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -458,7 +461,7 @@ function clampSpeed(value: unknown, fallback: number): number {
 export function loadVoicePrefs(): ClassroomVoicePrefs {
   if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
   try {
-    const rawV3 = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
+    const rawV3 = window.localStorage.getItem(classroomKey(VOICE_PREFS_STORAGE_KEY));
     if (rawV3) {
       const parsed = JSON.parse(rawV3) as Partial<ClassroomVoicePrefs>;
       const baseSpeed = clampSpeed(parsed.speed, DEFAULT_VOICE_PREFS.speed);
@@ -500,8 +503,8 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
     // Migrate legacy v2/v1 prefs: preserve explicit cloud TTS or clone:* choices,
     // while upgrading legacy local defaults to flagship Qwen3-1.7B CustomVoice.
     const rawLegacy =
-      window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY_V2) ||
-      window.localStorage.getItem(LEGACY_VOICE_PREFS_KEY_V1);
+      window.localStorage.getItem(classroomKey(LEGACY_VOICE_PREFS_KEY_V2)) ||
+      window.localStorage.getItem(classroomKey(LEGACY_VOICE_PREFS_KEY_V1));
     if (!rawLegacy) return { ...DEFAULT_VOICE_PREFS };
     const parsed = JSON.parse(rawLegacy) as Partial<ClassroomVoicePrefs>;
     const oldZh = typeof parsed.zhVoice === 'string' ? parsed.zhVoice.trim() : '';
@@ -551,7 +554,7 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
 export function saveVoicePrefs(prefs: ClassroomVoicePrefs): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(VOICE_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    window.localStorage.setItem(classroomKey(VOICE_PREFS_STORAGE_KEY), JSON.stringify(prefs));
   } catch {
     // Ignore storage quota errors
   }
@@ -559,7 +562,7 @@ export function saveVoicePrefs(prefs: ClassroomVoicePrefs): void {
 
 export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoicesCatalog> {
   try {
-    const res = await fetch('/api/japanese-classroom/voices', {
+    const res = await fetch(classroomPath('/api/japanese-classroom/voices'), {
       method: 'GET',
       cache: 'no-store',
       signal,
@@ -957,7 +960,7 @@ export async function convertJaKanjiToKana(text: string, signal?: AbortSignal): 
     const reqSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(2_500)])
       : AbortSignal.timeout(2_500);
-    const res = await fetch('/api/japanese-classroom/ja-kana', {
+    const res = await fetch(classroomPath('/api/japanese-classroom/ja-kana'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: inlineResolved }),
@@ -1002,7 +1005,7 @@ async function synthesizeLocalChunk(
       form.set('blendRatio', String(prefs.crossBlend));
     }
   }
-  const res = await fetch('/api/pronunciation/local/reference', {
+  const res = await fetch(classroomPath('/api/pronunciation/local/reference'), {
     method: 'POST',
     body: form,
     signal,
@@ -1074,33 +1077,20 @@ async function synthesizeOpenMAICChunk(
       ? await convertJaKanjiToKana(text, signal)
       : text;
 
-  const body: Record<string, unknown> = {
-    text: spokenText,
-    audioId: `jp-${lang}`,
-    ttsProviderId: providerId,
-    ttsModelId: modelId,
-    ttsVoice: voice,
-    ttsSpeed: speedForLang(prefs, lang) || state.ttsSpeed || 1.0,
-  };
-  if (providerConfig?.apiKey?.trim()) body.ttsApiKey = providerConfig.apiKey;
-  const customBaseUrl = providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl || '';
-  if (customBaseUrl.trim()) body.ttsBaseUrl = customBaseUrl;
-  if (hasProviderOptions) body.ttsProviderOptions = providerOptions;
-
-  const res = await fetch('/api/generate/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  return fetchTTSRecording(
+    {
+      text: spokenText,
+      providerId,
+      modelId,
+      voice,
+      speed: speedForLang(prefs, lang) || state.ttsSpeed || 1.0,
+      apiKey: providerConfig?.apiKey,
+      baseUrl: providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl,
+      providerOptions: hasProviderOptions ? providerOptions : undefined,
+    },
+    `jp-${lang}`,
     signal,
-  });
-  const data = await res.json().catch(() => ({ error: res.statusText }));
-  if (!res.ok || !data.base64) {
-    throw new Error(data.error || `OpenMAIC TTS failed (HTTP ${res.status})`);
-  }
-  const binaryStr = atob(data.base64 as string);
-  const bytes = new Uint8Array(binaryStr.length);
-  for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-  return new Blob([bytes], { type: `audio/${(data.format as string) || 'mp3'}` });
+  );
 }
 
 async function playBlob(blob: Blob, signal: AbortSignal) {
@@ -1503,7 +1493,7 @@ async function speakQwenRealtimeHybrid(
     for (let k = 1; k < Math.min(chunks.length, 1 + maxAhead); k++) ensureQueued(k);
   }
 
-  const res = await fetch('/api/japanese-classroom/qwen-realtime-tts', {
+  const res = await fetch(classroomPath('/api/japanese-classroom/qwen-realtime-tts'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1713,6 +1703,28 @@ export async function speak(
   const prefs = prefsInput || loadVoicePrefs();
   const useExternal = prefs.engine === 'openmaic-tts';
   const parallelOn = prefs.parallelSynthesis !== false;
+  const { services, personal } = useTeacherDefaults.getState();
+  if (services.tts && !personal.tts) {
+    const chunks = speechChunks(lines, {
+      firstChunkMax: 30, maxChunk: 58, minMerge: 10,
+      preserveMixedLang: false, calmTone: prefs.calmTone !== false,
+    });
+    if (!chunks.length) return;
+    await runParallelSpeechQueue(
+      chunks,
+      async ({ text, lang }) => {
+        const spoken = lang === 'ja' && prefs.jaKanjiToKana !== false
+          ? await convertJaKanjiToKana(text, signal) : text;
+        return fetchTTSRecording(
+          { text: spoken, teacherVoice: lang, speed: speedForLang(prefs, lang) },
+          'jp-' + lang, signal,
+        );
+      },
+      { initialParallel: parallelOn ? 4 : 1, maxInflight: parallelOn ? 4 : 1, onChunkStart: callbacks?.onChunkStart },
+      signal,
+    );
+    return;
+  }
 
   if (useExternal) {
     const providerId = useSettingsStore.getState().ttsProviderId;

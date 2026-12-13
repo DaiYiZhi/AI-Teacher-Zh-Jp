@@ -7,16 +7,9 @@ import {
   playBrowserTTSPreview,
 } from '@/lib/audio/browser-tts-preview';
 
-export interface TTSPreviewOptions {
-  text: string;
-  providerId: string;
-  modelId?: string;
-  voice: string;
-  speed: number;
-  apiKey?: string;
-  baseUrl?: string;
-  providerOptions?: unknown;
-}
+import { fetchTTSRecording, type TTSRecordingOptions } from './tts-recording';
+
+export type TTSPreviewOptions = TTSRecordingOptions;
 
 /**
  * Shared hook for TTS preview playback (browser-native and API-based).
@@ -92,38 +85,11 @@ export function useTTSPreview() {
           return;
         }
 
-        // API-based TTS
-        const body: Record<string, unknown> = {
-          text: options.text,
-          audioId: 'preview',
-          ttsProviderId: options.providerId,
-          ttsModelId: options.modelId,
-          ttsVoice: options.voice,
-          ttsSpeed: options.speed,
-        };
-        if (options.apiKey?.trim()) body.ttsApiKey = options.apiKey;
-        if (options.baseUrl?.trim()) body.ttsBaseUrl = options.baseUrl;
-        if (options.providerOptions) body.ttsProviderOptions = options.providerOptions;
-
-        const res = await fetch('/api/generate/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        });
+        const controller = new AbortController();
+        cancelRef.current = () => controller.abort();
+        const blob = await fetchTTSRecording(options, 'preview', controller.signal);
         if (isStale()) return;
-
-        const data = await res.json().catch(() => ({ error: res.statusText }));
-        if (isStale()) return;
-
-        if (!res.ok || !data.base64) {
-          throw new Error(data.error || 'TTS preview failed');
-        }
-
-        // Decode base64 → Blob → Object URL
-        const binaryStr = atob(data.base64);
-        const bytes = new Uint8Array(binaryStr.length);
-        for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
-        const blob = new Blob([bytes], { type: `audio/${data.format || 'mp3'}` });
+        cancelRef.current = null;
 
         if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
         const url = URL.createObjectURL(blob);

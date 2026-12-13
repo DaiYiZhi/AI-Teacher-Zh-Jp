@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
+import { isSharedClassroom } from '@/lib/classroom-path';
 import {
   TTS_PROVIDERS,
   DEFAULT_TTS_VOICES,
@@ -87,12 +88,38 @@ import {
 
 const log = createLogger('TTSSettings');
 
-interface TTSSettingsProps {
-  selectedProviderId: TTSProviderId;
+export interface ClassroomTTS {
+  language: 'en' | 'ja';
+  active: boolean;
+  onChange: (active: boolean) => void;
 }
 
-export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
+interface TTSSettingsProps {
+  selectedProviderId: TTSProviderId;
+  classroom?: ClassroomTTS;
+}
+
+function classroomTTSDescription(classroom: ClassroomTTS, browser: boolean, unavailable: boolean) {
+  if (!classroom.active) {
+    return classroom.language === 'en'
+      ? '当前使用本机 Kokoro。开启后跟随所选服务商。'
+      : '当前使用本机声线。开启后跟随所选服务商。';
+  }
+  if (unavailable) return '请先配置可用的语音服务商。';
+  if (classroom.language === 'ja') return '在「音色语速」中可分别调节中文和日语的声音与语速。';
+  return browser
+    ? '示范使用浏览器英语语音。整卷听力和 WAV 仍使用本机 Kokoro。'
+    : '示范和听力试卷都会将朗读文本发送给当前服务商。入门课稍慢。';
+}
+
+export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps) {
   const { t, locale } = useI18n();
+  const english = classroom?.language === 'en';
+  const browser = selectedProviderId === 'browser-native-tts';
+  const classroomLabel = english ? '英语课堂使用当前 TTS' : '日语课堂使用当前 TTS';
+  const sample = english
+    ? 'Hello, welcome to your English lesson.'
+    : t('settings.ttsTestTextDefault');
 
   const ttsVoice = useSettingsStore((state) => state.ttsVoice);
   const ttsSpeed = useSettingsStore((state) => state.ttsSpeed);
@@ -140,7 +167,7 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
 
   const [showApiKey, setShowApiKey] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [testText, setTestText] = useState(t('settings.ttsTestTextDefault'));
+  const [testText, setTestText] = useState(sample);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
   const { previewing: testingTTS, startPreview, stopPreview } = useTTSPreview();
@@ -158,14 +185,18 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
         : '';
 
   const setDoubaoCompoundKey = (appId: string, accessKey: string) => {
-    const combined = appId && accessKey ? `${appId}:${accessKey}` : appId || accessKey;
+    // Keep the separator while the second field is empty. A bare value is
+    // interpreted as a single plan key and would move the App ID to that field.
+    const combined = appId ? `${appId}:${accessKey}` : accessKey;
     setTTSProviderConfig(selectedProviderId, { apiKey: combined });
   };
+  const incompletePair =
+    isDoubao && !isServerConfigured && !!doubaoAppId && !doubaoAccessKey.trim();
 
   // Keep the sample text in sync with locale changes.
   useEffect(() => {
-    setTestText(t('settings.ttsTestTextDefault'));
-  }, [t]);
+    setTestText(sample);
+  }, [sample]);
 
   // Reset transient UI state when switching providers.
   useEffect(() => {
@@ -186,9 +217,14 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
         selectedProviderId === 'voxcpm-tts'
           ? {
               ...(ttsProvidersConfig[selectedProviderId]?.providerOptions || {}),
-              ...(await getVoxCPMProviderOptions(effectiveVoice, { role: 'teacher', locale })),
+              ...(await getVoxCPMProviderOptions(effectiveVoice, {
+                role: 'teacher',
+                locale: english ? 'en-US' : locale,
+              })),
             }
-          : undefined;
+          : english && selectedProviderId === 'qwen-tts'
+            ? { languageType: 'English' }
+            : undefined;
       await startPreview({
         text: testText,
         providerId: selectedProviderId,
@@ -262,45 +298,53 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
     <div className={cn('space-y-6', isVoxCPM ? 'max-w-5xl' : 'max-w-3xl')}>
       <div className="flex items-center justify-between rounded-lg border border-border/60 bg-background px-3 py-2.5">
         <div className="min-w-0 pr-3">
-          <p className="text-sm font-medium">{t('settings.enableTTS')}</p>
-          <p className="text-[11px] text-muted-foreground">{t('settings.ttsEnabledDescription')}</p>
+          <p className="text-sm font-medium">
+            {classroom ? classroomLabel : t('settings.enableTTS')}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {classroom
+              ? classroomTTSDescription(classroom, browser, providerEnableLocked || incompletePair)
+              : t('settings.ttsEnabledDescription')}
+          </p>
         </div>
         <Switch
-          checked={ttsEnabled}
-          onCheckedChange={setTTSEnabled}
-          aria-label={t('settings.enableTTS')}
+          checked={classroom ? classroom.active : ttsEnabled}
+          onCheckedChange={classroom ? classroom.onChange : setTTSEnabled}
+          aria-label={classroom ? classroomLabel : t('settings.enableTTS')}
         />
       </div>
 
       {/* Browser-native TTS can't produce managed audio files, so the Pro-mode
           timeline's per-line audio (preview / regenerate / bulk voiceover) is
           unavailable on it — surface that when this provider is selected. */}
-      {selectedProviderId === 'browser-native-tts' && (
+      {!classroom && browser && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
           {t('settings.ttsBrowserNativeTimelineNotice')}
         </div>
       )}
 
       {/* Enable / disable this provider for the voice picker and auto-assignment (#665). */}
-      <div className="flex items-center justify-between rounded-lg border border-border/60 bg-background px-3 py-2.5">
-        <div className="min-w-0 pr-3">
-          <p className="text-sm font-medium">{t('settings.ttsProviderEnabledLabel')}</p>
-          <p className="text-[11px] text-muted-foreground">
-            {providerServerDisabled
-              ? t('settings.ttsProviderDisabledByAdmin')
-              : !providerConfigured
-                ? t('settings.ttsProviderUnavailableHint')
-                : t('settings.ttsProviderEnabledHint')}
-          </p>
+      {!classroom && (
+        <div className="flex items-center justify-between rounded-lg border border-border/60 bg-background px-3 py-2.5">
+          <div className="min-w-0 pr-3">
+            <p className="text-sm font-medium">{t('settings.ttsProviderEnabledLabel')}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {providerServerDisabled
+                ? t('settings.ttsProviderDisabledByAdmin')
+                : !providerConfigured
+                  ? t('settings.ttsProviderUnavailableHint')
+                  : t('settings.ttsProviderEnabledHint')}
+            </p>
+          </div>
+          <Switch
+            checked={providerEnabled}
+            disabled={providerEnableLocked}
+            onCheckedChange={(checked) =>
+              setTTSProviderConfig(selectedProviderId, { enabled: checked })
+            }
+          />
         </div>
-        <Switch
-          checked={providerEnabled}
-          disabled={providerEnableLocked}
-          onCheckedChange={(checked) =>
-            setTTSProviderConfig(selectedProviderId, { enabled: checked })
-          }
-        />
-      </div>
+      )}
 
       {/* Server-configured notice */}
       {isServerConfigured && (
@@ -411,20 +455,28 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
           </div>
         ) : (
           <>
-            <div className={cn('grid gap-4', isDoubao ? 'grid-cols-3' : 'grid-cols-2')}>
+            <div
+              className={cn(
+                'grid grid-cols-1 gap-4',
+                isDoubao ? 'md:grid-cols-3' : 'md:grid-cols-2',
+              )}
+            >
               {isDoubao ? (
                 <>
                   <div className="space-y-2">
-                    <Label className="text-sm">{t('settings.doubaoAppId')}</Label>
+                    <Label htmlFor="tts-doubao-app-id" className="text-sm">
+                      {t('settings.doubaoAppId')}
+                    </Label>
                     <div className="relative">
                       <Input
                         name={`tts-app-id-${selectedProviderId}`}
+                        id="tts-doubao-app-id"
                         type={showApiKey ? 'text' : 'password'}
                         autoComplete="new-password"
                         autoCapitalize="none"
                         autoCorrect="off"
                         spellCheck={false}
-                        placeholder={t('settings.enterApiKey')}
+                        placeholder="App ID"
                         value={doubaoAppId}
                         onChange={(e) => setDoubaoCompoundKey(e.target.value, doubaoAccessKey)}
                         className="font-mono text-sm pr-10"
@@ -439,10 +491,13 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
                     </div>
                   </div>
                   <div className="space-y-2">
-                    <Label className="text-sm">{t('settings.doubaoAccessKey')}</Label>
+                    <Label htmlFor="tts-doubao-access-key" className="text-sm">
+                      {t('settings.doubaoAccessKey')}
+                    </Label>
                     <div className="relative">
                       <Input
                         name={`tts-access-key-${selectedProviderId}`}
+                        id="tts-doubao-access-key"
                         type={showApiKey ? 'text' : 'password'}
                         autoComplete="new-password"
                         autoCapitalize="none"
@@ -523,7 +578,9 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
             )}
             {isDoubao && (
               <p className="text-[11px] text-muted-foreground">
-                支持新版控制台单 API Key（左侧 App ID 留空，直接填入右侧 Access Key）或经典 App ID + Access Key 双凭证。
+                {incompletePair
+                  ? '已填写 App ID，请继续填写 Access Key。'
+                  : '使用单个 API Key 时，留空 App ID，将密钥填入 Access Key。使用双凭据时，两项都要填写。'}
               </p>
             )}
           </>
@@ -547,10 +604,7 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
                     !effectiveVoice.startsWith('S_')
                   ) {
                     setTTSVoice(DEFAULT_DOUBAO_3_VOICE);
-                  } else if (
-                    nextModel === DOUBAO_TTS_2_MODEL &&
-                    /_v3_/i.test(effectiveVoice)
-                  ) {
+                  } else if (nextModel === DOUBAO_TTS_2_MODEL && /_v3_/i.test(effectiveVoice)) {
                     setTTSVoice(DEFAULT_TTS_VOICES['doubao-tts']);
                   }
                 }}
@@ -583,7 +637,10 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
                   if (val === '__custom__') return;
                   setTTSVoice(val);
                   setTTSProviderConfig('doubao-tts', {
-                    modelId: resolveDoubaoResourceId(val, ttsProvidersConfig['doubao-tts']?.modelId),
+                    modelId: resolveDoubaoResourceId(
+                      val,
+                      ttsProvidersConfig['doubao-tts']?.modelId,
+                    ),
                   });
                 }}
               >
@@ -649,9 +706,7 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
                   <SelectItem value={QWEN_TTS_REALTIME_MODEL}>
                     Qwen3 TTS Flash Realtime（实时流式 ~380ms · 推荐）
                   </SelectItem>
-                  <SelectItem value="qwen3-tts-flash">
-                    Qwen3 TTS Flash（标准 HTTP）
-                  </SelectItem>
+                  <SelectItem value="qwen3-tts-flash">Qwen3 TTS Flash（标准 HTTP）</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -685,14 +740,39 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
             </div>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            支持百炼新版 <code>sk-ws-...</code> 与经典 <code>sk-...</code> 密钥（北京地域默认即可）。推荐选「实时流式」搭配 <code>Serena</code> / <code>Ono Anna</code> / <code>Cherry</code>，首音延迟仅 ~380ms。
+            支持百炼新版 <code>sk-ws-...</code> 与经典 <code>sk-...</code>{' '}
+            密钥（北京地域默认即可）。推荐选「实时流式」搭配 <code>Serena</code> /{' '}
+            <code>Ono Anna</code> / <code>Cherry</code>，首音延迟仅 ~380ms。
           </p>
         </div>
       )}
 
+      {classroom && !isDoubao && selectedProviderId !== 'qwen-tts' && !browser && !isVoxCPM && (
+        <label className="block space-y-2">
+          <span>{t('settings.ttsVoice')}</span>
+          <select
+            className="w-full rounded-md border bg-background p-2"
+            value={effectiveVoice}
+            onChange={(e) => setTTSVoice(e.target.value)}
+          >
+            {!(providerConfig?.customVoices ?? ttsProvider?.voices)?.some(
+              (v) => v.id === effectiveVoice,
+            ) && <option value={effectiveVoice}>{effectiveVoice}</option>}
+            {(providerConfig?.customVoices ?? ttsProvider?.voices)?.map((voice) => (
+              <option key={voice.id} value={voice.id}>
+                {voice.name}
+                {'language' in voice && ` · ${voice.language}`}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label className="text-sm">{t('settings.ttsSpeed')}</Label>
+          <Label className="text-sm">
+            {classroom?.language === 'ja' ? '试听语速' : t('settings.ttsSpeed')}
+          </Label>
           <span className="text-xs text-muted-foreground">
             {cloneSpeedDisabled ? '1×' : `${ttsSpeed.toFixed(2)}×`}
           </span>
@@ -727,6 +807,8 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
             onClick={handleTestTTS}
             disabled={
               testingTTS ||
+              incompletePair ||
+              providerServerDisabled ||
               !testText.trim() ||
               (requiresApiKey &&
                 !ttsProvidersConfig[selectedProviderId]?.apiKey?.trim() &&
@@ -784,8 +866,8 @@ export function TTSSettings({ selectedProviderId }: TTSSettingsProps) {
         </div>
       )}
 
-      {selectedProviderId === 'voxcpm-tts' && <VoxCPMVoiceManager />}
-      {selectedProviderId === 'qwen-tts' && <QwenVoiceCloneManager />}
+      {!isSharedClassroom() && selectedProviderId === 'voxcpm-tts' && <VoxCPMVoiceManager />}
+      {!isSharedClassroom() && selectedProviderId === 'qwen-tts' && <QwenVoiceCloneManager />}
 
       {/* Custom Voice List Management */}
       {isCustom && (

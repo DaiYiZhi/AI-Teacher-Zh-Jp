@@ -6,7 +6,7 @@ function writeAscii(view: DataView, offset: number, value: string): void {
   }
 }
 
-function audioBufferToMonoWav(audioBuffer: AudioBuffer): ArrayBuffer {
+export function audioBufferToMonoWav(audioBuffer: AudioBuffer): ArrayBuffer {
   const sampleRate = audioBuffer.sampleRate;
   const sampleCount = audioBuffer.length;
   const dataSize = sampleCount * 2;

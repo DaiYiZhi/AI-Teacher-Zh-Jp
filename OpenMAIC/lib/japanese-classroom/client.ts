@@ -1,7 +1,9 @@
 'use client';
 
 import { teacherModelHeaders } from '@/lib/pronunciation/feedback';
-import { recordWav } from '@/lib/pronunciation/local-client';
+import { classroomPath, isSharedClassroom } from '@/lib/classroom-path';
+import type { PronunciationAssessmentResult } from '@/lib/pronunciation/types';
+import { assessLocally, recordWav } from '@/lib/pronunciation/local-client';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { DueReviewHint, Lesson, SrsSignal } from './lesson';
 import { getActiveClassroomThinkingConfig } from './thinking';
@@ -13,7 +15,7 @@ export interface TeacherTimingMeta {
 }
 
 export async function askTeacher<T>(
-  action: 'plan' | 'lesson' | 'turn',
+  action: 'plan' | 'lesson' | 'turn' | 'lecture',
   input: unknown,
   signal: AbortSignal,
   opts?: {
@@ -21,16 +23,25 @@ export async function askTeacher<T>(
     onTiming?: (timing: TeacherTimingMeta) => void;
   },
 ): Promise<T> {
-  const effectiveThinking =
-    opts && 'thinkingConfig' in opts ? opts.thinkingConfig : getActiveClassroomThinkingConfig();
+  const localPaper = action === 'lecture' && (input as { engine?: string })?.engine === 'local';
+  const effectiveThinking = localPaper
+    ? undefined
+    : opts && 'thinkingConfig' in opts
+      ? opts.thinkingConfig
+      : getActiveClassroomThinkingConfig();
   const payload =
     effectiveThinking && input && typeof input === 'object' && !Array.isArray(input)
       ? { ...(input as Record<string, unknown>), thinkingConfig: effectiveThinking }
       : input;
 
-  const res = await fetch(`/api/japanese-classroom/${action}`, {
+  const res = await fetch(classroomPath(`/api/japanese-classroom/${action}`), {
     method: 'POST',
-    headers: teacherModelHeaders(),
+    headers: localPaper
+      ? { 'Content-Type': 'application/json' }
+      : {
+          ...teacherModelHeaders(),
+          ...(action === 'lecture' && { 'x-teacher-engine': 'ai' }),
+        },
     body: JSON.stringify(payload),
     signal,
   });
@@ -42,7 +53,24 @@ export async function askTeacher<T>(
   return data.result;
 }
 
-export type ClassroomAsrLanguage = 'zhja' | 'ja' | 'zh';
+export type ClassroomAsrLanguage = 'zhja' | 'ja' | 'zh' | 'en';
+
+export async function assessClassroomReading(...args: Parameters<typeof assessLocally>) {
+  if (!isSharedClassroom()) return assessLocally(...args);
+  const [text, signal, onRecording] = args;
+  const body = new FormData();
+  body.set('referenceText', text);
+  body.set('audio', await recordWav(signal, onRecording), 'reading.wav');
+  const res = await fetch(classroomPath('/api/pronunciation/local/assess'), {
+    method: 'POST',
+    body,
+    signal,
+  });
+  const result: PronunciationAssessmentResult = await res.json();
+  if (!res.ok || !result.phoneComparison || !Number.isFinite(result.scores?.pronScore))
+    throw new Error('未能完成跟读评估，请稍后重试。');
+  return result;
+}
 
 export async function takeDictation(
   signal: AbortSignal,
@@ -55,7 +83,11 @@ export async function takeDictation(
   form.set('providerId', 'funasr-asr');
   form.set('modelId', 'sensevoice');
   form.set('language', language);
-  const res = await fetch('/api/transcription', { method: 'POST', body: form, signal });
+  const res = await fetch(classroomPath('/api/transcription'), {
+    method: 'POST',
+    body: form,
+    signal,
+  });
   const data = await res.json();
   if (!res.ok || typeof data.text !== 'string' || !data.text.trim())
     throw new Error(data.error || '没有听清这句话，请重说或打字。');
@@ -103,7 +135,9 @@ export interface WorkspaceCatalog {
 }
 
 export async function fetchWorkspaceCatalog(signal?: AbortSignal): Promise<WorkspaceCatalog> {
-  const res = await fetch('/api/japanese-classroom/workspace?mode=catalog', { signal });
+  const res = await fetch(classroomPath('/api/japanese-classroom/workspace?mode=catalog'), {
+    signal,
+  });
   if (!res.ok) return { available: false };
   const data = await res.json();
   return data;
@@ -120,7 +154,9 @@ export async function fetchWorkspaceUnit(
   instantLesson: Lesson;
 }> {
   const res = await fetch(
-    `/api/japanese-classroom/workspace?mode=unit&unitId=${encodeURIComponent(unitId)}&part=${part}`,
+    classroomPath(
+      `/api/japanese-classroom/workspace?mode=unit&unitId=${encodeURIComponent(unitId)}&part=${part}`,
+    ),
     { signal },
   );
   const data = await res.json();
@@ -147,7 +183,7 @@ export async function archiveLessonToSrs(
   logPath: string;
   events: { id: string; event: string; next_review: string; weak: boolean }[];
 }> {
-  const res = await fetch('/api/japanese-classroom/workspace', {
+  const res = await fetch(classroomPath('/api/japanese-classroom/workspace'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'archive', ...payload }),

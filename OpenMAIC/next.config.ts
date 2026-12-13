@@ -1,6 +1,22 @@
 import type { NextConfig } from 'next';
+import { classroomMount, classroomRewrites } from './lib/classroom-path';
+
+const teacherHost = process.env.TEACHER_PUBLIC_HOST?.trim();
 
 const nextConfig: NextConfig = {
+  ...(teacherHost && {
+    assetPrefix: classroomMount,
+    devIndicators: false,
+    allowedDevOrigins: [teacherHost],
+    async rewrites() {
+      return classroomRewrites();
+    },
+    async redirects() {
+      return [
+        { source: classroomMount, destination: classroomMount + '/english', permanent: false },
+      ];
+    },
+  }),
   output: process.env.VERCEL ? undefined : 'standalone',
   ...(process.env.OPENMAIC_PORTABLE_BUILD === '1' && {
     outputFileTracingExcludes: {

@@ -17,6 +17,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Eye,
   EyeOff,
@@ -42,9 +43,11 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { assessLocally } from '@/lib/pronunciation/local-client';
+import { classroomMount, classroomPath, classroomKey, isSharedClassroom } from '@/lib/classroom-path';
+import { recordActivity } from '@/lib/teacher-activity';
 import {
   archiveLessonToSrs,
+  assessClassroomReading,
   askTeacher,
   fetchWorkspaceCatalog,
   fetchWorkspaceUnit,
@@ -104,6 +107,7 @@ import {
   type SubtitleSegment,
 } from '@/lib/japanese-classroom/voice';
 import { useSettingsStore } from '@/lib/store/settings';
+import {useTeacherService} from '@/lib/teacher-defaults';
 import type { ProviderId } from '@/lib/ai/providers';
 import { PHASE_NAMES } from '@/lib/japanese-classroom/hour-lesson';
 import { earnsTask, studyState, totalSeconds, required, taskCount } from '@/lib/japanese-classroom/study';
@@ -178,7 +182,7 @@ function loadDailyState(): StoredDailyState {
     return { lastDate: '', warmupDoneDate: '', classesTodayCount: 0, lastClassNote: '' };
   }
   try {
-    const raw = window.localStorage.getItem(DAILY_CONTEXT_STORAGE_KEY);
+    const raw = window.localStorage.getItem(classroomKey(DAILY_CONTEXT_STORAGE_KEY));
     if (!raw) return { lastDate: '', warmupDoneDate: '', classesTodayCount: 0, lastClassNote: '' };
     const parsed = JSON.parse(raw) as Partial<StoredDailyState>;
     return {
@@ -195,7 +199,7 @@ function loadDailyState(): StoredDailyState {
 function saveDailyState(next: StoredDailyState): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(DAILY_CONTEXT_STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(classroomKey(DAILY_CONTEXT_STORAGE_KEY), JSON.stringify(next));
   } catch {
     // Ignore storage quota errors
   }
@@ -236,7 +240,7 @@ interface LiveUtterance {
   studentEcho?: string;
 }
 
-export function JapaneseClassroom({ sample }: { sample: string }) {
+export function JapaneseClassroom({ sample, shared = false }: { sample: string; shared?: boolean }) {
   const [current, setCurrent] = useState<Classroom | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceCatalog | null>(null);
   const [error, setError] = useState('');
@@ -254,6 +258,8 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   );
 
   const activeProviderId = useSettingsStore((s) => s.providerId);
+  const teacherChat=useTeacherService('chat');
+  const teacherVoice=useTeacherService('tts');
   const activeModelId = useSettingsStore((s) => s.modelId);
   const providersConfig = useSettingsStore((s) => s.providersConfig);
   const setActiveModel = useSettingsStore((s) => s.setModel);
@@ -295,7 +301,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
   // Proactively warm the selected local GPU TTS engine on Lobby load or voice switch so the first
   // teacher utterance starts immediately without cold-start waiting.
   useEffect(() => {
-    if (!prefsLoaded || !local || voicePrefs.engine !== 'local' || localHeavyConflict) {
+    if (teacherVoice || !prefsLoaded || !local || voicePrefs.engine !== 'local' || localHeavyConflict) {
       return;
     }
     const ctl = new AbortController();
@@ -359,6 +365,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
     prefsLoaded,
     local,
     voicePrefs.engine,
+    teacherVoice,
     voicePrefs.teachingMode,
     voicePrefs.zhVoice,
     voicePrefs.jaVoice,
@@ -407,7 +414,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
       })
       .catch(() => {});
 
-    void fetch('/api/server-providers', { signal: ctl.signal })
+    void fetch(classroomPath('/api/server-providers'), { signal: ctl.signal })
       .then((r) => r.json())
       .then((v) => {
         if (live) {
@@ -454,6 +461,10 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
             <span>一对一日语私教</span>
           </div>
           <nav aria-label="课堂设置">
+            <a className="jp-plain" href={(shared ? classroomMount : '') + '/english'}>
+              <Languages size={15} /> 英语私教
+            </a>
+            {!shared && <a className="jp-plain" href="/teacher-admin">课堂管理</a>}
             {workspace?.available && !current?.record.material.part && (
               <button
                 type="button"
@@ -465,7 +476,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
             )}
             <button type="button" onClick={() => setPanel('outline')} disabled={!current}>
               <FileText size={15} />
-              选课 / SRS
+              {shared ? '选课' : '选课 / SRS'}
             </button>
             <button
               type="button"
@@ -489,7 +500,7 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
               <Sliders size={15} />
               音色语速
             </button>
-            {readyLlmGroups.length > 0 && (
+            {!teacherChat && readyLlmGroups.length > 0 && (
               <>
                 <select
                   className="jp-llm-select"
@@ -629,6 +640,12 @@ export function JapaneseClassroom({ sample }: { sample: string }) {
         <ModelSettings
           open
           initialSection={settingsOverModal || 'providers'}
+          classroomTTS={{
+            language: 'ja',
+            active: voicePrefs.engine === 'openmaic-tts',
+            onChange: (active) =>
+              updateVoicePrefs({ ...voicePrefs, engine: active ? 'openmaic-tts' : 'local' }),
+          }}
           onOpenChange={(open) => {
             if (!open) {
               if (settingsOverModal !== null) setSettingsOverModal(null);
@@ -667,6 +684,21 @@ function LiveCallRoom({
   refreshWorkspace: () => void;
 }) {
   const { material } = record;
+  const lectureLink = workspace?.available && (
+    <Link
+      className="jp-plain"
+      prefetch={false}
+      href={{
+        pathname: classroomPath('/japanese/exercises'),
+        query: material.unitId && material.part
+          ? { unitId: material.unitId, part: material.part }
+          : { unitId: workspace.currentUnit, part: workspace.currentPart },
+      }}
+    >
+      <ClipboardList size={16} />
+      大课习题
+    </Link>
+  );
   const readingLevel = (material.level || material.unitId || '').toUpperCase().match(/N[1-5]/)?.[0]
     ?? (course.id.startsWith('campus-ja-zh-') ? 'N5' : 'other');
   const inlineReadings = readingLevel === 'N5' || readingLevel === 'N4';
@@ -882,6 +914,13 @@ function LiveCallRoom({
         ? defaultFocusCardForSection(sec, nextItem % sec.examples.length)
         : proposed;
 
+      if (studentTextForHistory && eventType !== 'quiz_answer') {
+        recordActivity({
+          language:'ja',kind:'chat',title:material.title+' · '+sec.title,
+          items:[{prompt:[sec.question.ja,sec.question.zh].join(' '),student:studentTextForHistory,
+            teacher:[response.ja,response.zh,response.correction].filter(Boolean).join('\n'),correct:null}],
+        });
+      }
       await updateLesson(record.id, (v) => {
         if (studentTextForHistory) {
           v.turns.push({
@@ -1398,7 +1437,7 @@ function LiveCallRoom({
 
     void (async () => {
       try {
-        const result = await assessLocally(targetJa, ctl.signal, (stop) => {
+        const result = await assessClassroomReading(targetJa, ctl.signal, (stop) => {
           registerStop(ctl.signal, stop);
           if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
             setBusy('scoring');
@@ -1579,6 +1618,12 @@ function LiveCallRoom({
       if (!block.check || busy) return;
       const choiceText = block.check.choices[index];
       const isRight = index === block.check.correct;
+      recordActivity({
+        language:'ja',kind:'answer',title:block.title,
+        items:[{prompt:[block.question.ja,block.question.zh].join(' '),student:choiceText,
+          teacher:[block.check.feedback.ja,block.check.feedback.zh].join('\n'),
+          correct:isRight,expected:block.check.choices[block.check.correct]}],
+      });
       void saveRecord((v) => {
         v.answers[String(step)] = index;
         v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(step)]: true };
@@ -1602,7 +1647,7 @@ function LiveCallRoom({
         }),
       });
     },
-    [block.check, busy, callTeacherEvent, isJaOnly, liveCard, saveRecord, step],
+    [block.check, block.question, block.title, busy, callTeacherEvent, isJaOnly, liveCard, saveRecord, step],
   );
 
   const handleTextSubmit = (e: FormEvent) => {
@@ -1952,7 +1997,7 @@ function LiveCallRoom({
                   进入 2 分钟微补救（第 {(record.remediationRounds ?? 0) + 1}/2 轮）
                 </button>
               )}
-              {workspace?.available && (!guided || (gateEval.decision !== 'HOLD' && !record.archivedAt)) && (
+              {!isSharedClassroom() && workspace?.available && (!guided || (gateEval.decision !== 'HOLD' && !record.archivedAt)) && (
                 <button
                   type="button"
                   className={gateEval.decision === 'HOLD' ? '' : 'jp-primary'}
@@ -1981,6 +2026,7 @@ function LiveCallRoom({
               <button type="button" onClick={outline}>
                 选择课程 <ArrowRight size={15} />
               </button>
+              {lectureLink}
             </div>
           </section>
         ) : !inCall ? (
@@ -2055,6 +2101,7 @@ function LiveCallRoom({
                   ? '继续一对一上课'
                   : '开始一对一上课'}
               </button>
+              {lectureLink}
               {dailyState.warmupDoneDate !== getLocalTodayString() && (
                 <button
                   type="button"
@@ -2233,8 +2280,13 @@ function LiveCallRoom({
             {block.exercises ? <div className="jp-focus-card is-quiz">
               <DrillPanel key={step} section={block} step={step} answers={record.answers} errors={record.errors || {}}
                 busy={!!busy} read={ja=>play([{lang:'ja',text:ja}])}
-                record={async (key, correct, q) => {
+                record={async (key, correct, q, student) => {
                   stopVoice();
+                  recordActivity({
+                    language:'ja',kind:'answer',title:material.title+' · '+block.title,
+                    items:[{prompt:[q.prompt.ja,q.prompt.zh].join(' '),student,
+                      expected:q.accept.join(' / '),correct,teacher:q.explanation}],
+                  });
                   await saveRecord(v=>{
                     v.answers[key] = correct ? 1 : 0;
                     if (!correct) {
@@ -2920,9 +2972,9 @@ function LiveCallRoom({
                 )}
               </section>
 
-              <Link className="jp-other" href="/pronunciation/new">
+              {!isSharedClassroom() && <Link className="jp-other" href="/pronunciation/new">
                 <Headphones size={14} /> 单独打开音素发音实验室
-              </Link>
+              </Link>}
             </div>
           </aside>
         </div>

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { classroomPath, isSharedClassroom } from '@/lib/classroom-path';
+import { setPersonal, useTeacherDefaults } from '@/lib/teacher-defaults';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import {
   AlertDialog,
@@ -48,7 +50,7 @@ import type { ImageProviderId } from '@/lib/media/types';
 import { VideoSettings } from './video-settings';
 import { VIDEO_PROVIDERS } from '@/lib/media/video-providers';
 import type { VideoProviderId } from '@/lib/media/types';
-import { TTSSettings } from './tts-settings';
+import { TTSSettings, type ClassroomTTS } from './tts-settings';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import type { TTSProviderId } from '@/lib/audio/types';
 import { ASRSettings } from './asr-settings';
@@ -101,7 +103,7 @@ function ProviderListColumn<T extends string>({
           >
             {provider.icon ? (
               <img
-                src={provider.icon}
+                src={classroomPath(provider.icon)}
                 alt={provider.name}
                 className={cn(
                   'w-5 h-5 rounded',
@@ -199,10 +201,18 @@ interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialSection?: SettingsSection;
+  classroomTTS?: ClassroomTTS;
 }
 
-export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsDialogProps) {
+export function SettingsDialog({
+  open,
+  onOpenChange,
+  initialSection,
+  classroomTTS,
+}: SettingsDialogProps) {
   const { t } = useI18n();
+  const shared = isSharedClassroom();
+  const classroom = shared || !!classroomTTS;
 
   // Get settings from store
   const providerId = useSettingsStore((state) => state.providerId);
@@ -228,7 +238,12 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
   const setASRProvider = useSettingsStore((state) => state.setASRProvider);
 
   // Navigation
-  const [activeSection, setActiveSection] = useState<SettingsSection>('providers');
+  const [activeSection, setActiveSection] = useState<SettingsSection>(
+    initialSection ?? 'providers',
+  );
+  const serviceKind = activeSection === 'tts' ? 'tts' : 'chat';
+  const defaults = useTeacherDefaults();
+  const teacherService = shared ? defaults.services[serviceKind] : undefined;
   const [selectedProviderId, setSelectedProviderId] = useState<ProviderId>(
     () =>
       (providerId && providersConfig[providerId]
@@ -550,16 +565,20 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
     isServerConfigured: config.isServerConfigured,
   }));
 
-  // Sections that show a provider list column
-  const _hasProviderList = [
-    'providers',
-    'pdf',
-    'web-search',
-    'image',
-    'video',
-    'tts',
-    'asr',
-  ].includes(activeSection);
+  const speechProviders = [
+    ...Object.values(TTS_PROVIDERS).map((p) => ({
+      id: p.id,
+      name: getTTSProviderName(p.id, t),
+      icon: p.icon,
+    })),
+    ...Object.entries(ttsProvidersConfig)
+      .filter(([id]) => isCustomTTSProvider(id))
+      .map(([id, cfg]) => ({
+        id: id as TTSProviderId,
+        name: cfg.customName || id,
+        icon: undefined,
+      })),
+  ];
 
   // Get header content based on section
   const getHeaderContent = () => {
@@ -581,7 +600,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
             <>
               {selectedProvider.icon ? (
                 <img
-                  src={selectedProvider.icon}
+                  src={classroomPath(selectedProvider.icon)}
                   alt={selectedProvider.name}
                   className={cn(
                     'w-8 h-8 rounded',
@@ -705,7 +724,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
           <>
             {ttsIcon ? (
               <img
-                src={ttsIcon}
+                src={classroomPath(ttsIcon)}
                 alt=""
                 className="w-8 h-8 rounded"
                 onError={(e) => {
@@ -746,12 +765,101 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[85vh] p-0 gap-0 block" showCloseButton={false}>
+      <DialogContent
+        className={cn(
+          'h-[85vh] p-0 gap-0 flex flex-col',
+          classroom && 'max-lg:max-w-[96vw] max-lg:h-[92dvh]',
+        )}
+        showCloseButton={false}
+      >
         <DialogTitle className="sr-only">{t('settings.title')}</DialogTitle>
         <DialogDescription className="sr-only">{t('settings.description')}</DialogDescription>
-        <div className="flex h-full overflow-hidden">
+        {classroom && (
+          <nav
+            aria-label="课堂设置分类"
+            className={cn('flex flex-wrap items-center gap-2 border-b p-3', !shared && 'lg:hidden')}
+          >
+            <Button
+              size="sm"
+              variant={activeSection === 'providers' ? 'default' : 'ghost'}
+              aria-pressed={activeSection === 'providers'}
+              onClick={() => setActiveSection('providers')}
+            >
+              <Box /> 对话模型
+            </Button>
+            <Button
+              size="sm"
+              variant={activeSection === 'tts' ? 'default' : 'ghost'}
+              aria-pressed={activeSection === 'tts'}
+              onClick={() => setActiveSection('tts')}
+            >
+              <Volume2 /> TTS 设置
+            </Button>
+            {teacherService && (
+              <div className="flex items-center flex-wrap gap-2 text-xs">
+                <span className="break-all">
+                  {defaults.personal[serviceKind]
+                    ? '已选个人设置'
+                    : '正在使用课堂提供的 ' +
+                      (teacherService.model || teacherService.provider) +
+                      '，无需填写密钥。'}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPersonal(serviceKind, !defaults.personal[serviceKind])}
+                >
+                  {defaults.personal[serviceKind] ? '改用课堂配置' : '改用个人设置'}
+                </Button>
+              </div>
+            )}
+            <div className="flex w-full items-center gap-2 md:hidden">
+              <select
+                aria-label={activeSection === 'tts' ? 'TTS 服务商' : '对话模型服务商'}
+                className="min-w-0 flex-1 rounded-md border bg-background p-2"
+                value={activeSection === 'tts' ? ttsProviderId : selectedProviderId}
+                onChange={(e) =>
+                  activeSection === 'tts'
+                    ? setTTSProvider(e.target.value as TTSProviderId)
+                    : handleProviderSelect(e.target.value as ProviderId)
+                }
+              >
+                {(activeSection === 'tts' ? speechProviders : allProviders).map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="icon"
+                variant="outline"
+                aria-label={t('settings.addProviderButton')}
+                onClick={() =>
+                  activeSection === 'tts'
+                    ? setShowAddTTSProviderDialog(true)
+                    : setShowAddProviderDialog(true)
+                }
+              >
+                <Plus />
+              </Button>
+            </div>
+          </nav>
+        )}
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 overflow-hidden',
+            classroom && 'max-md:[&>.flex-shrink-0]:hidden',
+          )}
+        >
           {/* Left Sidebar - Navigation */}
-          <div className="flex-shrink-0 bg-muted/30 p-3 space-y-1" style={{ width: sidebarWidth }}>
+          <div
+            hidden={shared}
+            className={cn(
+              'flex-shrink-0 bg-muted/30 p-3 space-y-1 overflow-y-auto',
+              classroom && 'max-lg:hidden',
+            )}
+            style={{ width: sidebarWidth }}
+          >
             <button
               onClick={() => setActiveSection('token-plan')}
               className={cn(
@@ -886,7 +994,11 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
           {/* Sidebar resize handle */}
           <div
             onMouseDown={(e) => handleResizeStart(e, 'sidebar')}
-            className="flex-shrink-0 w-[5px] cursor-col-resize group flex justify-center"
+            className={cn(
+              'flex-shrink-0 w-[5px] cursor-col-resize group justify-center',
+              shared ? 'hidden' : 'flex',
+              classroom && 'max-lg:hidden',
+            )}
           >
             <div className="w-px h-full bg-border group-hover:bg-primary/50 transition-colors" />
           </div>
@@ -1001,20 +1113,7 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
           {activeSection === 'tts' && (
             <>
               <ProviderListColumn
-                providers={[
-                  ...Object.values(TTS_PROVIDERS).map((p) => ({
-                    id: p.id,
-                    name: getTTSProviderName(p.id, t),
-                    icon: p.icon,
-                  })),
-                  ...Object.entries(ttsProvidersConfig)
-                    .filter(([id]) => isCustomTTSProvider(id))
-                    .map(([id, cfg]) => ({
-                      id: id as TTSProviderId,
-                      name: cfg.customName || id,
-                      icon: undefined,
-                    })),
-                ]}
+                providers={speechProviders}
                 configs={ttsProvidersConfig}
                 selectedId={ttsProviderId}
                 onSelect={setTTSProvider}
@@ -1089,6 +1188,11 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
 
             {/* Content */}
             <div className="flex-1 overflow-y-auto p-5">
+              {teacherService && !defaults.personal[serviceKind] && (
+                <p className="mb-4 rounded-lg bg-muted p-3 text-sm">
+                  以下是你的个人设置。切换至个人设置后，它们才会用于本课。
+                </p>
+              )}
               {activeSection === 'general' && <GeneralSettings />}
 
               {activeSection === 'skills' && <SkillSettings />}
@@ -1130,7 +1234,9 @@ export function SettingsDialog({ open, onOpenChange, initialSection }: SettingsD
               {activeSection === 'video' && (
                 <VideoSettings selectedProviderId={selectedVideoProviderId} />
               )}
-              {activeSection === 'tts' && <TTSSettings selectedProviderId={ttsProviderId} />}
+              {activeSection === 'tts' && (
+                <TTSSettings selectedProviderId={ttsProviderId} classroom={classroomTTS} />
+              )}
               {activeSection === 'asr' && <ASRSettings selectedProviderId={asrProviderId} />}
             </div>
 

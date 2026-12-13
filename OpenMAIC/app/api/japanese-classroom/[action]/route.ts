@@ -1,9 +1,14 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { parseJsonResponse } from '@openmaic/generation';
-import { callLLM } from '@/lib/ai/llm';
-import { resolveModelFromRequest } from '@/lib/server/resolve-model';
+import { teach } from '@/lib/server/classroom-model';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
+import { lectureConfig, type LecturePaper } from '@/lib/japanese-classroom/lecture-exercises';
+import { lecturePrompt, lectureResponse, planLectureAI } from '@/lib/japanese-classroom/lecture-ai';
+import {
+  lectureCache,
+  lectureCatalog,
+  loadLecture,
+} from '@/lib/japanese-classroom/lecture-workspace';
 import {
   anchorsMatch,
   classTurn,
@@ -102,21 +107,6 @@ const jaOnlyTurnAddendum =
   '\n- 3) 即使学生用中文提问、卡壳求助，或者在破冰闲聊、点评发音、拆解生词时，你也先完全理解学生的中文，然后**依然用极简单的日语开口回答（`ja` + `segments`）**，并在 `segments[i].zh` 和 `zh` 中给出准确完整的实时中文对照翻译（如果需要补充 1 条简洁中文语法/发音提示，可放在 `correction` 字段，界面仅作文字卡片展示、不会念出中文）。' +
   '\n- 4) 保持 `speakOrder: "ja_first"`；破冰问候也用简单日语（如「こんにちは。今日も来てくれてありがとうございます。今日は何か面白いことがありましたか。中国語で話しても大丈夫ですよ。」）并配逐句中文 `segments`。';
 
-function formatZodError(err: z.ZodError): string {
-  return err.issues
-    .slice(0, 4)
-    .map((issue) => `${issue.path.join('.') || 'root'}: ${issue.message}`)
-    .join('; ');
-}
-
-const THINKING_PARAM_ERROR_RE =
-  /(reasoning_effort|reasoning|thinking_budget|thinkingBudget|thinkingLevel|enable_thinking|thinking.*not.*support|unsupported.*thinking|unknown field|unrecognized|extra_forbidden|invalid.*reasoning|始终思考|不支持关闭思考)/i;
-
-function isThinkingParamRejection(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return THINKING_PARAM_ERROR_RE.test(msg);
-}
-
 function buildSlimTurnPromptInput(data: z.infer<typeof turnInput>) {
   const compactSections = data.lesson.sections.map((sec, idx) =>
     idx === data.step
@@ -145,113 +135,48 @@ function buildSlimTurnPromptInput(data: z.infer<typeof turnInput>) {
   };
 }
 
-async function callWithThinkingFallback(
-  params: Parameters<typeof callLLM>[0],
-  source: string,
-  initialThinking: Awaited<ReturnType<typeof resolveModelFromRequest>>['thinkingConfig'],
-) {
-  let activeThinking = initialThinking;
+async function makeLecture(req: NextRequest, body: unknown) {
+  const { engine, ...config } = lectureConfig
+    .extend({ engine: z.enum(['ai', 'local']) })
+    .parse(body);
+  const catalog = await lectureCatalog();
+  if (!catalog) return apiError('NOT_FOUND', 404, '找不到 JLPT 课库。');
+  const { paper, units } = await loadLecture(catalog.root, catalog.units, config);
+  const result = (value: LecturePaper, notice = '') =>
+    apiSuccess({ result: { paper: value, notice } });
+  if (engine === 'local') return result(paper);
+  const plan = planLectureAI(paper, catalog.units, units);
+  const cache = lectureCache(paper, plan);
+  const saved = await cache.read();
+  if (saved) return result(saved, '已载入同一卷号的 AI 习题。');
   try {
-    const answer = await callLLM(params, source, undefined, activeThinking);
-    return { answer, effectiveThinking: activeThinking };
-  } catch (err) {
-    if (!activeThinking || !isThinkingParamRejection(err)) throw err;
-    // Forced-thinking models (e.g. o3 / gemini-2.5-pro / glm-5.3 via relay) may reject
-    // disabled/'none' thinking; try the lightest enabled level once before dropping entirely.
-    if (activeThinking.mode === 'disabled' || activeThinking.enabled === false) {
-      const lightest = {
-        mode: 'enabled' as const,
-        enabled: true,
-        effort: 'low' as const,
-        level: 'low' as const,
-        budgetTokens: 128,
-      };
-      try {
-        const answer = await callLLM(params, source, undefined, lightest);
-        return { answer, effectiveThinking: lightest };
-      } catch (err2) {
-        if (!isThinkingParamRejection(err2)) throw err2;
+    const response = await teach(
+      req,
+      body,
+      'scene-content',
+      lecturePrompt,
+      plan,
+      lectureResponse(paper, plan),
+    );
+    if (response.ok) {
+      const generated: LecturePaper = (await response.json()).result;
+      if (generated.aiCount) {
+        const stored = await cache.save(generated);
+        return stored ? result(stored) : result(generated, '本次试卷未能保存，请打印留存。');
       }
     }
-    // Non-reasoning model on a strict relay: retry cleanly without any thinking param.
-    activeThinking = undefined;
-    const answer = await callLLM(params, source, undefined, undefined);
-    return { answer, effectiveThinking: undefined };
+    return result(paper, 'AI 返回的题目未通过范围或格式检查，已改用本地卷。');
+  } catch (error) {
+    if (req.signal.aborted) throw error;
+    return result(paper, '教学模型暂时不可用，已改用本地卷。可在课堂的「模型设置」中检查连接。');
   }
-}
-
-async function teach<T>(
-  req: NextRequest,
-  rawBody: unknown,
-  stage: 'scene-outlines-stream' | 'scene-content' | 'chat-adapter',
-  system: string,
-  input: unknown,
-  schema: z.ZodType<T>,
-  valid: (result: T) => boolean = () => true,
-  invalidHint = '请检查必填字段和原文引用。',
-) {
-  // Pass rawBody (NOT Zod-stripped input) so client `thinkingConfig` reaches resolveModelFromRequest!
-  const { model, thinkingConfig } = await resolveModelFromRequest(req, rawBody, stage);
-  const prompt = JSON.stringify(input);
-  let lastReason = '';
-  let activeThinking = thinkingConfig;
-  const startedAt = Date.now();
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const { answer, effectiveThinking } = await callWithThinkingFallback(
-      {
-        model,
-        system,
-        prompt: attempt
-          ? `${prompt}\n\n上次输出的 JSON 校验未通过（原因：${lastReason || invalidHint}）。请严格输出完整、合法且符合字段长度与结构要求的纯 JSON 对象。`
-          : prompt,
-        abortSignal: req.signal,
-      },
-      `japanese-classroom-${stage}`,
-      activeThinking,
-    );
-    activeThinking = effectiveThinking;
-
-    let rawJson: unknown;
-    try {
-      rawJson = parseJsonResponse(answer.text);
-    } catch (parseErr) {
-      lastReason = parseErr instanceof Error ? parseErr.message : '无法解析为合法 JSON';
-      continue;
-    }
-
-    const parsed = schema.safeParse(rawJson);
-    if (!parsed.success) {
-      lastReason = formatZodError(parsed.error);
-      continue;
-    }
-    if (!valid(parsed.data)) {
-      lastReason = invalidHint;
-      continue;
-    }
-    const llmMs = Date.now() - startedAt;
-    const thinkingMode = activeThinking
-      ? activeThinking.mode === 'disabled' || activeThinking.enabled === false
-        ? 'off'
-        : (activeThinking.effort ?? activeThinking.level ?? activeThinking.mode ?? 'on')
-      : 'default';
-    return apiSuccess({
-      result: parsed.data,
-      timing: { llmMs, attempts: attempt + 1, thinkingMode },
-    });
-  }
-
-  return apiError(
-    'PARSE_FAILED',
-    502,
-    `教学模型返回的内容未通过结构校验（${lastReason || '格式不完整'}）。原大纲已保留，请重试或切换更稳定的对话模型。`,
-  );
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
   const body = await req.json().catch(() => null);
   try {
+    if (action === 'lecture') return await makeLecture(req, body);
     if (action === 'plan') {
       const data = planInput.parse(body);
       return await teach(
@@ -296,6 +221,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
     }
     return apiError('NOT_FOUND', 404, '未知的课堂操作。');
   } catch (error) {
+    if (action === 'lecture') {
+      if (error instanceof z.ZodError || error instanceof RangeError) {
+        return apiError('INVALID_REQUEST', 400, '请检查出卷方式、单元、课次、题量和卷号。');
+      }
+      return apiError('GENERATION_FAILED', 500, '未能生成试卷，请检查所选单元的课程文件。');
+    }
     if (error instanceof z.ZodError) {
       return apiError('INVALID_REQUEST', 400, '请检查大纲、课次或提问长度。');
     }
