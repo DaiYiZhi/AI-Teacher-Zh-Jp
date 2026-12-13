@@ -1,5 +1,9 @@
 import io
 import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
 from http.client import HTTPConnection
 from http.server import HTTPServer
 import threading
@@ -35,6 +39,24 @@ def wave_bytes(silent=False):
 
 
 class SpeechTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows eSpeak path handling")
+    def test_espeak_uses_ascii_relative_bundled_dictionary_under_unicode_root(self):
+        root = Path("D:/学习/语言课堂")
+        data = root / "runtime" / "espeak-ng-data"
+        class FakeAPI:
+            @staticmethod
+            def _data_path_argument(path, version, tmp):
+                return str(path).encode()
+
+        modules = {
+            "espeakng_loader": SimpleNamespace(get_data_path=lambda: str(data)),
+            "phonemizer.backend.espeak.api": SimpleNamespace(EspeakAPI=FakeAPI),
+        }
+        with patch.dict(sys.modules, modules), patch.object(Path, "cwd", return_value=root):
+            engine._configure_espeak_paths()
+            self.assertEqual(FakeAPI._data_path_argument(data, (1, 51)), b"runtime\\espeak-ng-data")
+            self.assertEqual(FakeAPI._data_path_argument("D:/other", (1, 51)), b"D:/other")
+
     def test_english_listening_uses_two_voices_and_omits_role_labels(self):
         kokoro = Mock()
         kokoro.create.return_value = (np.ones(12000, dtype=np.float32) * 0.2, 24000)

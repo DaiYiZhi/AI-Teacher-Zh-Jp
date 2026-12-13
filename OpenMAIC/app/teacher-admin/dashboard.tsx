@@ -301,7 +301,7 @@ export function Dashboard() {
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        {keys && <TeacherKeys close={() => showKeys(false)} />}
+        {keys && <TeacherKeys sharing={!!host} close={() => showKeys(false)} />}
         <div className={s.stats}>
           {(
             [
@@ -318,7 +318,7 @@ export function Dashboard() {
             </div>
           ))}
         </div>
-        {(share || (!users.length && ready)) && <Share host={host} />}
+        {host && (share || (!users.length && ready)) && <Share host={host} />}
         <div className={s.grid}>
           <aside>
             <h2>

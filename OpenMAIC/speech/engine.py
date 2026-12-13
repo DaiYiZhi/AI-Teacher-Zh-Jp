@@ -152,6 +152,29 @@ def _ensure_kokoro_site_packages():
                 sys.path.append(text_path)
 
 
+def _configure_espeak_paths():
+    """Keep the Windows eSpeak DLL's narrow path relative to the classroom root."""
+    if os.name != "nt":
+        return
+    import espeakng_loader
+
+    # Phonemizer resolves its public data_path override to an absolute path.
+    # At the DLL boundary, restore the ASCII relative spelling for our bundled
+    # dictionary. A bad path can cause espeak_Initialize to exit the process.
+    data = Path(espeakng_loader.get_data_path()).resolve()
+    relative = native_path(data)
+    if relative == str(data):
+        return
+    from phonemizer.backend.espeak.api import EspeakAPI
+    original = EspeakAPI._data_path_argument
+
+    def dictionary_path(path, version, tempdir=None):
+        target = relative if Path(path).resolve() == data else path
+        return original(target, version, tempdir)
+
+    EspeakAPI._data_path_argument = staticmethod(dictionary_path)
+
+
 @lru_cache(maxsize=1)
 def kokoro_core():
     """Lazy-load shared Kokoro-82M ONNX runtime (supports ZH, JA, EN, and cross-lingual blending)."""
@@ -161,6 +184,7 @@ def kokoro_core():
     _ensure_kokoro_site_packages()
     try:
         from kokoro_onnx import Kokoro
+        _configure_espeak_paths()
         return Kokoro(native_path(model_path), native_path(voices_path))
     except Exception as exc:
         print(f"Kokoro ONNX unavailable: {exc}", file=sys.stderr, flush=True)

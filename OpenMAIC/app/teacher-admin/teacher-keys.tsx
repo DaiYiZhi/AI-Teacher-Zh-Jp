@@ -371,7 +371,7 @@ function LanguageServices({ language }: { language: ClassroomLanguage }) {
   );
 }
 
-export function TeacherKeys({ close }: { close: () => void }) {
+export function TeacherKeys({ close, sharing }: { close: () => void; sharing: boolean }) {
   const [language, select] = useState<ClassroomLanguage>('en');
   return (
     <section className={s.keys} id="shared-keys">
@@ -395,13 +395,17 @@ export function TeacherKeys({ close }: { close: () => void }) {
           </button>
         ))}
         <small>两门课分别保存，互不影响。</small>
-        <a
-          href={'/ai/teacher/' + (language === 'en' ? 'english' : 'japanese')}
-          target="_blank"
-          rel="noreferrer"
-        >
-          预览学员课堂 ↗
-        </a>
+        {sharing ? (
+          <a
+            href={'/ai/teacher/' + (language === 'en' ? 'english' : 'japanese')}
+            target="_blank"
+            rel="noreferrer"
+          >
+            预览学员课堂 ↗
+          </a>
+        ) : (
+          <small>本机未启用分享。个人学习请在课堂内设置模型和 TTS。</small>
+        )}
       </div>
       {(['en', 'ja'] as const).map((id) => (
         <div key={id} hidden={language !== id}>
