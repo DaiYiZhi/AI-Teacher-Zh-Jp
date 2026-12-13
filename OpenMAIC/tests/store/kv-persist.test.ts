@@ -33,7 +33,7 @@ import {
  * the notice it does or does not cancel on the next.
  */
 const flushTasks = async () => {
-  for (let i = 0; i < 12; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  await vi.advanceTimersByTimeAsync(12);
 };
 
 /**
@@ -164,6 +164,9 @@ let health: PersistHealthEvent[] = [];
 const problems = () => health.filter((e) => e.status !== 'recovered').map((e) => e.name);
 
 beforeEach(() => {
+  // A real 250/1000 ms retry can fire in a later test and notify that
+  // test's new subscriber. Give every case its own clock and retry queue.
+  vi.useFakeTimers();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   resetPersistHealth();
@@ -173,6 +176,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetPersistHealth();
+  vi.clearAllTimers();
+  vi.useRealTimers();
 });
 
 describe('createKVPersistStorage — round trip', () => {
@@ -704,7 +709,7 @@ describe('createKVPersistStorage — recovery is bounded and re-armable', () => 
     await persist.getItem(NAME);
     h.kv.failSet = true;
     await persist.setItem(NAME, { state: { nickname: 'edited' }, version: 4 });
-    for (let i = 0; i < 40; i++) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await vi.advanceTimersByTimeAsync(40);
 
     // Exactly the budget: not "a few", and emphatically not one per lap.
     expect(attempts).toHaveLength(3);
