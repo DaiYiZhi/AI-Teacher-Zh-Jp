@@ -247,7 +247,7 @@ def ja_tts_backend():
 
 
 def _fetch_clone_voices():
-    """Query the local GPU speech sidecar (Qwen3-1.7B / CosyVoice 3 / Fish S1-mini / F5-TTS / Kokoro / Clone)."""
+    """Query the local GPU speech sidecar (SBV2 / Fish S2-Pro Q6_K / Fish S1-mini / F5-TTS / Kokoro FP16)."""
     try:
         with _LOCAL_OPENER.open(f"{VOICE_CLONE_URL}/v1/voices", timeout=1.2) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -258,14 +258,13 @@ def _fetch_clone_voices():
                     "activeHeavyEngine": str(data.get("activeHeavyEngine") or ""),
                     "warmingEngine": str(data.get("warmingEngine") or ""),
                     "kokoroGpu": bool(data.get("kokoroGpu")),
-                    "qwen17bReady": bool(data.get("qwen17bReady")),
-                    "qwen17bWarmed": bool(data.get("qwen17bWarmed")),
-                    "qwen17bZhVoices": list(data.get("qwen17bZhVoices") or []),
-                    "qwen17bJaVoices": list(data.get("qwen17bJaVoices") or []),
-                    "cosy3Ready": bool(data.get("cosy3Ready")),
-                    "cosy3Warmed": bool(data.get("cosy3Warmed")),
-                    "cosy3ZhVoices": list(data.get("cosy3ZhVoices") or []),
-                    "cosy3JaVoices": list(data.get("cosy3JaVoices") or []),
+                    "sbv2Ready": bool(data.get("sbv2Ready")),
+                    "sbv2Warmed": bool(data.get("sbv2Warmed")),
+                    "sbv2JaVoices": list(data.get("sbv2JaVoices") or []),
+                    "s2proReady": bool(data.get("s2proReady")),
+                    "s2proWarmed": bool(data.get("s2proWarmed")),
+                    "s2proZhVoices": list(data.get("s2proZhVoices") or []),
+                    "s2proJaVoices": list(data.get("s2proJaVoices") or []),
                     "fishReady": bool(data.get("fishReady")),
                     "fishWarmed": bool(data.get("fishWarmed")),
                     "fishZhVoices": list(data.get("fishZhVoices") or []),
@@ -273,8 +272,6 @@ def _fetch_clone_voices():
                     "f5Ready": bool(data.get("f5Ready")),
                     "f5Warmed": bool(data.get("f5Warmed")),
                     "f5Voices": list(data.get("f5Voices") or []),
-                    "cloneWarmed": bool(data.get("cloneWarmed")),
-                    "voices": list(data.get("voices") or []),
                 }
     except Exception:
         pass
@@ -284,14 +281,13 @@ def _fetch_clone_voices():
         "activeHeavyEngine": "",
         "warmingEngine": "",
         "kokoroGpu": False,
-        "qwen17bReady": False,
-        "qwen17bWarmed": False,
-        "qwen17bZhVoices": [],
-        "qwen17bJaVoices": [],
-        "cosy3Ready": False,
-        "cosy3Warmed": False,
-        "cosy3ZhVoices": [],
-        "cosy3JaVoices": [],
+        "sbv2Ready": False,
+        "sbv2Warmed": False,
+        "sbv2JaVoices": [],
+        "s2proReady": False,
+        "s2proWarmed": False,
+        "s2proZhVoices": [],
+        "s2proJaVoices": [],
         "fishReady": False,
         "fishWarmed": False,
         "fishZhVoices": [],
@@ -299,8 +295,6 @@ def _fetch_clone_voices():
         "f5Ready": False,
         "f5Warmed": False,
         "f5Voices": [],
-        "cloneWarmed": False,
-        "voices": [],
     }
 
 
@@ -394,21 +388,21 @@ def _synth_f5_zh(text, voice_id, speed=1.0):
     return _synth_gpu_sidecar("/v1/f5", {"text": text, "voice": voice_id, "speed": float(speed or 1.0)}, timeout=60)
 
 
-def _synth_qwen17b(text, language, voice_id, tone="calm", speed=1.0):
-    """Synthesize calm/expressive studio ZH/JA via local RTX Qwen3-TTS-1.7B-CustomVoice sidecar."""
+def _synth_sbv2(text, voice_id, tone="calm", speed=1.0):
+    """Synthesize 44.1 kHz native pitch-accent Japanese via local RTX Style-Bert-VITS2 sidecar."""
     return _synth_gpu_sidecar(
-        "/v1/qwen17b",
-        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm", "speed": float(speed or 1.0)},
-        timeout=75,
+        "/v1/sbv2",
+        {"text": text, "voice": voice_id, "tone": tone or "calm", "speed": float(speed or 1.0)},
+        timeout=60,
     )
 
 
-def _synth_cosy3(text, language, voice_id, speed=1.0):
-    """Synthesize natural ZH/JA via local RTX Fun-CosyVoice3-0.5B sidecar."""
+def _synth_s2pro(text, language, voice_id, tone="calm", speed=1.0):
+    """Synthesize 44.1 kHz ZH/JA via local RTX Fish Audio S2-Pro Q6_K GGUF sidecar."""
     return _synth_gpu_sidecar(
-        "/v1/cosy3",
-        {"text": text, "language": language, "voice": voice_id, "speed": float(speed or 1.0)},
-        timeout=75,
+        "/v1/s2pro",
+        {"text": text, "language": language, "voice": voice_id, "tone": tone or "calm", "speed": float(speed or 1.0)},
+        timeout=95,
     )
 
 
@@ -421,17 +415,8 @@ def _synth_fish(text, language, voice_id, tone="calm", speed=1.0):
     )
 
 
-def _synth_voice_clone(text, language, voice_id, speed=1.0):
-    """Synthesize text via the local RTX Qwen3-TTS voice-cloning server."""
-    return _synth_gpu_sidecar(
-        "/v1/clone",
-        {"text": text, "language": language, "voice": voice_id, "speed": float(speed or 1.0)},
-        timeout=60,
-    )
-
-
 def list_local_voices():
-    """Return available offline ZH, JA, and local GPU flagship/cloned voices for classroom voice matching."""
+    """Return available offline ZH, JA, and local GPU voices (SBV2 + Fish S2-Pro Q6_K + Fish S1-mini + F5-TTS + Kokoro)."""
     with _KOKORO_LOCK:
         kokoro = kokoro_core()
         ja_ready = kokoro is not None and kokoro_ja_g2p() is not None
@@ -439,16 +424,14 @@ def list_local_voices():
         available_kokoro = set(kokoro.get_voices()) if kokoro is not None else set()
 
     clone_info = _fetch_clone_voices()
-    cloned_voices = clone_info["voices"]
-    qwen17b_zh = clone_info["qwen17bZhVoices"]
-    qwen17b_ja = clone_info["qwen17bJaVoices"]
-    cosy3_zh = clone_info["cosy3ZhVoices"]
-    cosy3_ja = clone_info["cosy3JaVoices"]
+    sbv2_ja = clone_info["sbv2JaVoices"]
+    s2pro_zh = clone_info["s2proZhVoices"]
+    s2pro_ja = clone_info["s2proJaVoices"]
     fish_zh = clone_info["fishZhVoices"]
     fish_ja = clone_info["fishJaVoices"]
     f5_voices = clone_info["f5Voices"]
 
-    zh_voices = list(qwen17b_zh) + list(cosy3_zh) + list(fish_zh) + list(f5_voices)
+    zh_voices = list(s2pro_zh) + list(fish_zh) + list(f5_voices)
     zh_meta = [
         ("zf_xiaoxiao", "晓晓 (Kokoro 女 · 标准普通话)", "female"),
         ("zf_xiaoyi", "晓伊 (Kokoro 女 · 温柔普通话)", "female"),
@@ -472,7 +455,7 @@ def list_local_voices():
         ("jf_tebukuro", "Tebukuro (Kokoro 女 · 温润沉稳)", "female"),
         ("jm_kumo", "Kumo (Kokoro 男 · 沉稳清晰)", "male"),
     ]
-    ja_voices = list(qwen17b_ja) + list(cosy3_ja) + list(fish_ja)
+    ja_voices = list(sbv2_ja) + list(s2pro_ja) + list(fish_ja)
     if ja_ready:
         for vid, label, gender in ja_meta:
             if vid in available_kokoro:
@@ -480,36 +463,37 @@ def list_local_voices():
     ja_voices.append({"id": "openjtalk", "name": "OpenJTalk Mei (旧版机械音对比)", "engine": "openjtalk", "gender": "female", "blendable": False})
 
     default_zh = (
-        qwen17b_zh[0]["id"]
-        if clone_info["qwen17bReady"] and qwen17b_zh
+        f5_voices[0]["id"]
+        if clone_info["sbv2Ready"] and clone_info["f5Ready"] and f5_voices
+        else fish_zh[0]["id"]
+        if clone_info["fishReady"] and fish_zh
         else f5_voices[0]["id"]
         if clone_info["f5Ready"] and f5_voices
         else ("zf_xiaoxiao" if zh_ready else DEFAULT_ZH_VOICE)
     )
-    qwen17b_ja_ids = {v.get("id") for v in qwen17b_ja}
     default_ja = (
-        "qwen17b:Ono_Anna"
-        if clone_info["qwen17bReady"] and "qwen17b:Ono_Anna" in qwen17b_ja_ids
-        else (qwen17b_ja[0]["id"] if clone_info["qwen17bReady"] and qwen17b_ja else _resolve_ja_voice())
+        sbv2_ja[0]["id"]
+        if clone_info["sbv2Ready"] and sbv2_ja
+        else fish_ja[0]["id"]
+        if clone_info["fishReady"] and fish_ja
+        else _resolve_ja_voice()
     )
     return {
         "kokoroReady": ja_ready,
         "kokoroZhReady": zh_ready,
         "kokoroGpu": clone_info["kokoroGpu"],
-        "qwen17bReady": bool(clone_info.get("qwen17bReady")),
-        "qwen17bWarmed": bool(clone_info.get("qwen17bWarmed")),
-        "cosy3Ready": bool(clone_info.get("cosy3Ready")),
-        "cosy3Warmed": bool(clone_info.get("cosy3Warmed")),
+        "sbv2Ready": bool(clone_info.get("sbv2Ready")),
+        "sbv2Warmed": bool(clone_info.get("sbv2Warmed")),
+        "s2proReady": bool(clone_info.get("s2proReady")),
+        "s2proWarmed": bool(clone_info.get("s2proWarmed")),
         "fishReady": bool(clone_info.get("fishReady")),
         "fishWarmed": bool(clone_info.get("fishWarmed")),
         "f5Ready": bool(clone_info.get("f5Ready")),
         "f5Warmed": bool(clone_info.get("f5Warmed")),
         "cloneReady": bool(clone_info.get("ready")),
-        "cloneWarmed": bool(clone_info.get("cloneWarmed")),
         "cloneGpu": str(clone_info.get("gpu") or ""),
         "activeHeavyEngine": str(clone_info.get("activeHeavyEngine") or ""),
         "warmingEngine": str(clone_info.get("warmingEngine") or ""),
-        "clonedVoices": cloned_voices,
         "defaultZhVoice": default_zh,
         "defaultJaVoice": default_ja,
         "zhVoices": zh_voices,
@@ -839,24 +823,16 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
         if not cleaned or not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
         effective_zh = req_voice_lower or DEFAULT_ZH_VOICE.strip().lower()
-        if effective_zh.startswith(("qwen17b:", "clone:")) and re.fullmatch(r"[一-鿿]", cleaned):
+        if effective_zh.startswith(("fish:", "s2pro:")) and re.fullmatch(r"[一-鿿]", cleaned):
             effective_zh = "zf_xiaoxiao"
         zh_vid = req_voice or DEFAULT_ZH_VOICE.strip()
-        if effective_zh.startswith("qwen17b:"):
+        if effective_zh.startswith("s2pro:"):
             try:
-                pcm, rate = _synth_qwen17b(cleaned, "zh", zh_vid, tone=tone, speed=spd)
+                pcm, rate = _synth_s2pro(cleaned, "zh", zh_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
-                    return _normalize_pcm_rms(pcm), rate, f"qwen3-17b:{zh_vid}"
+                    return _normalize_pcm_rms(pcm), rate, f"fish-s2:{zh_vid}"
             except Exception as exc:
-                print(f"Qwen3-1.7B ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
-                effective_zh = "zf_xiaoxiao"
-        elif effective_zh.startswith("cosy3:"):
-            try:
-                pcm, rate = _synth_cosy3(cleaned, "zh", zh_vid, speed=spd)
-                if pcm is not None and len(pcm) > 0 and rate > 0:
-                    return _normalize_pcm_rms(pcm), rate, f"cosyvoice3:{zh_vid}"
-            except Exception as exc:
-                print(f"CosyVoice 3 ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
+                print(f"Fish S2-Pro ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
                 effective_zh = "zf_xiaoxiao"
         elif effective_zh.startswith("fish:"):
             try:
@@ -874,9 +850,6 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
             except Exception as exc:
                 print(f"F5-TTS ZH synth failed, falling back to Kokoro/MeloTTS: {exc}", file=sys.stderr, flush=True)
                 effective_zh = "zf_xiaoxiao"
-        elif effective_zh.startswith("clone:"):
-            pcm, rate = _synth_voice_clone(cleaned, "zh", zh_vid, speed=spd)
-            return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{zh_vid}"
         if effective_zh and effective_zh != "melo_zh":
             try:
                 audio, rate = _synth_kokoro(
@@ -902,30 +875,32 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
             return None, 0, "silent"
         return _normalize_pcm_rms(np.asarray(samples, dtype=np.float32) * 32767.0), rate, "melo-zh"
     if language == "ja":
-        cleaned = _normalize_ja_tts(text, kanji_to_kana=kanji_to_kana)
+        effective_ja = req_voice_lower or DEFAULT_JA_VOICE.strip().lower()
+        # Native Japanese Style-Bert-VITS2 uses Japanese DeBERTa + OpenJTalk pitch-accent on original Kanji+Kana;
+        # keep Kanji intact (strip inline furigana annotations only) so homophone pitch accents stay 100% accurate.
+        use_k2k = False if effective_ja.startswith("sbv2:") else kanji_to_kana
+        cleaned = _normalize_ja_tts(text, kanji_to_kana=use_k2k)
         if not cleaned or not re.search(r"[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
-        effective_ja = req_voice_lower or DEFAULT_JA_VOICE.strip().lower()
-        # Generative voices can continue a lone particle such as を for several seconds.
-        # Keep its exact sound and avoid guessing the rest of an unfinished sentence.
-        if effective_ja.startswith(("qwen17b:", "clone:")) and re.fullmatch(r"[ぁ-ゖァ-ヶ][。！？!?]*", cleaned):
+        # Generative autoregressive voices can continue a lone particle such as を for several seconds.
+        if effective_ja.startswith(("fish:", "s2pro:")) and re.fullmatch(r"[ぁ-ゖァ-ヶ][。！？!?]*", cleaned):
             effective_ja = "jf_alpha"
         ja_vid = req_voice or DEFAULT_JA_VOICE.strip()
-        if effective_ja.startswith("qwen17b:"):
+        if effective_ja.startswith("sbv2:"):
             try:
-                pcm, rate = _synth_qwen17b(cleaned, "ja", ja_vid, tone=tone, speed=spd)
+                pcm, rate = _synth_sbv2(cleaned, ja_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
-                    return _normalize_pcm_rms(pcm), rate, f"qwen3-17b:{ja_vid}"
+                    return _normalize_pcm_rms(pcm), rate, f"sbv2:{ja_vid}"
             except Exception as exc:
-                print(f"Qwen3-1.7B JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
+                print(f"Style-Bert-VITS2 JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
                 effective_ja = _resolve_ja_voice()
-        elif effective_ja.startswith("cosy3:"):
+        elif effective_ja.startswith("s2pro:"):
             try:
-                pcm, rate = _synth_cosy3(cleaned, "ja", ja_vid, speed=spd)
+                pcm, rate = _synth_s2pro(cleaned, "ja", ja_vid, tone=tone, speed=spd)
                 if pcm is not None and len(pcm) > 0 and rate > 0:
-                    return _normalize_pcm_rms(pcm), rate, f"cosyvoice3:{ja_vid}"
+                    return _normalize_pcm_rms(pcm), rate, f"fish-s2:{ja_vid}"
             except Exception as exc:
-                print(f"CosyVoice 3 JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
+                print(f"Fish S2-Pro JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
                 effective_ja = _resolve_ja_voice()
         elif effective_ja.startswith("fish:"):
             try:
@@ -935,9 +910,6 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
             except Exception as exc:
                 print(f"Fish S1-mini JA synth failed, falling back to Kokoro/OpenJTalk: {exc}", file=sys.stderr, flush=True)
                 effective_ja = _resolve_ja_voice()
-        elif effective_ja.startswith("clone:"):
-            pcm, rate = _synth_voice_clone(cleaned, "ja", ja_vid, speed=spd)
-            return _normalize_pcm_rms(pcm), rate, f"qwen3-clone:{ja_vid}"
         if effective_ja != "openjtalk":
             # Prefer Kokoro-82M neural Japanese voice; fall back cleanly to OpenJTalk if unavailable.
             try:

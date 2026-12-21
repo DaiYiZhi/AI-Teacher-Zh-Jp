@@ -1,24 +1,28 @@
 """Flagship RTX GPU neural TTS engines with an exclusive VRAM slot for 8 GB GPUs.
 
-Engines managed here (all running inside data/voice_clone/env on CUDA):
-  - Qwen3CustomVoiceEngine (`qwen17b:*`): Qwen3-TTS-12Hz-1.7B-CustomVoice via FasterQwen3TTS CUDA Graphs
-  - CosyVoice3Engine (`cosy3:*`): Fun-CosyVoice3-0.5B-2512 (ZH + katakana-normalized JA + cloning)
-  - FishS1MiniEngine (`fish:*`): Fish Audio OpenAudio S1-mini (44.1 kHz expressive ZH/JA + cloning)
+Engines managed here (running on CUDA):
+  - StyleBertVits2Engine (`sbv2:*`): Native Japanese 44.1 kHz JP-Extra VITS + DeBERTa pitch-accent (~2.0 GB VRAM)
+  - FishS2ProEngine (`s2pro:*`): Fish Audio S2-Pro Q6_K GGUF via llama-server `/tts` (44.1 kHz, ~5.4 GB VRAM)
+  - FishS1MiniEngine (`fish:*`): Fish Audio OpenAudio S1-mini (44.1 kHz expressive ZH/JA + cloning, ~3.5 GB VRAM)
 
-Only ONE heavy PyTorch model occupies the GPU at a time via `HeavyGpuManager`, cleanly unloading
-any previous heavy engine before loading another so 8 GB cards (e.g. RTX 5060) never OOM or spill
-to slow WDDM shared memory.
+`HeavyGpuManager` guarantees at most one heavy engine occupies GPU VRAM at a time so 8 GB cards
+(e.g. RTX 5060 Laptop) never OOM or spill into slow shared system memory.
 """
 from __future__ import annotations
 
+import atexit
+import base64
 import gc
-import logging
+import io
+import json
 import math
 import os
-import re
+import subprocess
 import sys
 import threading
-import types
+import time
+import urllib.request
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -29,52 +33,35 @@ WORKSPACE_ROOT = HERE.parents[1]
 MODELS_ROOT = WORKSPACE_ROOT / "data" / "voice_clone" / "models"
 REPOS_ROOT = WORKSPACE_ROOT / "data" / "voice_clone" / "repos"
 
-QWEN17B_DIR = Path(os.getenv("QWEN3_17B_MODEL_DIR", str(MODELS_ROOT / "Qwen3-TTS-12Hz-1.7B-CustomVoice")))
-COSY3_DIR = Path(os.getenv("COSYVOICE3_MODEL_DIR", str(MODELS_ROOT / "Fun-CosyVoice3-0.5B")))
-COSY_REPO = Path(os.getenv("COSYVOICE_REPO_DIR", str(REPOS_ROOT / "CosyVoice")))
 FISH_DIR = Path(os.getenv("FISH_S1_MODEL_DIR", str(MODELS_ROOT / "openaudio-s1-mini")))
 FISH_REPO = Path(os.getenv("FISH_SPEECH_REPO_DIR", str(REPOS_ROOT / "fish-speech")))
+SBV2_ROOT = Path(os.getenv("SBV2_MODEL_DIR", str(MODELS_ROOT / "style-bert-vits2")))
+SBV2_BERT_DIR = SBV2_ROOT / "bert" / "deberta-v2-large-japanese-char-wwm"
+SBV2_VOICES_DIR = SBV2_ROOT / "voices"
+S2PRO_DIR = Path(os.getenv("S2PRO_GGUF_DIR", str(MODELS_ROOT / "s2-pro-gguf")))
+LLAMA_CPP_DIR = Path(os.getenv("LLAMA_CPP_DIR", str(WORKSPACE_ROOT / "data" / "voice_clone" / "llama-cpp")))
+S2PRO_PORT = int(os.getenv("S2PRO_SERVER_PORT", "18767"))
+_LOCAL_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-QWEN17B_SPEAKER_META = [
-    ("Serena", "Serena (Qwen3-1.7B 女 · 温柔知性 · 中日双语)", "female", True, True),
-    ("Vivian", "Vivian (Qwen3-1.7B 女 · 明快清晰 · 中日双语)", "female", True, True),
-    ("Ono_Anna", "小野杏 Ono_Anna (Qwen3-1.7B 女 · 原生东京日语)", "female", False, True),
-    ("Uncle_Fu", "Uncle_Fu (Qwen3-1.7B 男 · 沉稳磁性 · 中日双语)", "male", True, True),
-    ("Dylan", "Dylan (Qwen3-1.7B 男 · 标准北京 · 中日双语)", "male", True, True),
-    ("Eric", "Eric (Qwen3-1.7B 男 · 轻松自然 · 中日双语)", "male", True, True),
-]
-
-QWEN17B_INSTRUCT_CALM = {
-    ("Serena", "Chinese"): "语调平淡克制、自然平和，不夸张、不带播音腔，像面对面轻声聊天讲解",
-    ("Serena", "Japanese"): "落ち着いた平坦で自然な口調で、大げさにせず淡々と分かりやすく話す",
-    ("Vivian", "Chinese"): "语调平和清晰、克制自然，不激动不夸张，像日常安静讲解",
-    ("Vivian", "Japanese"): "落ち着いた平坦なトーンで、自然にわかりやすく話す",
-    ("Ono_Anna", "Japanese"): "落ち着いた平坦で自然な日本語で、感情を誇張せず淡々と話す",
-    ("Uncle_Fu", "Chinese"): "用低沉平稳、语调平淡克制的日常口吻慢慢讲解，不夸张",
-    ("Uncle_Fu", "Japanese"): "低く落ち着いた平坦な口調で、大げさにせず静かに話す",
-    ("Dylan", "Chinese"): "用平实自然、语调平缓克制的标准普通话讲解，不夸张",
-    ("Dylan", "Japanese"): "落ち着いた平坦で自然なトーンで淡々と話す",
-    ("Eric", "Chinese"): "语调平稳自然、克制平淡，像平时轻松平淡地聊天讲解",
-    ("Eric", "Japanese"): "落ち着いた平坦で自然な口調で静かに話す",
-}
-
-QWEN17B_INSTRUCT_EXPRESSIVE = {
-    ("Serena", "Chinese"): "用温柔耐心、清晰自然的老师口吻讲解",
-    ("Serena", "Japanese"): "自然で優しく聞き取りやすい口調で話す",
-    ("Vivian", "Chinese"): "用明快清晰、轻松友好的老师口吻讲解",
-    ("Vivian", "Japanese"): "明るくはっきりと自然な口調で話す",
-    ("Ono_Anna", "Japanese"): "自然で聞き取りやすい日本語教師の口調で話す",
-    ("Uncle_Fu", "Chinese"): "用沉稳温和、有磁性的男老师口吻讲解",
-    ("Uncle_Fu", "Japanese"): "落ち着いた優しい男性教師の口調で話す",
-    ("Dylan", "Chinese"): "用标准清晰、自然流畅的普通话讲解",
-    ("Dylan", "Japanese"): "自然で落ち着いた口調で話す",
-    ("Eric", "Chinese"): "用轻松亲切、富有活力的口吻讲解",
-    ("Eric", "Japanese"): "親しみやすく自然な口調で話す",
-}
+# Curated natural Japanese teacher & narrator voice packs (all 44.1 kHz JP-Extra):
+# (voice_key, pack_folder, speaker_id, display_name, gender)
+SBV2_CURATED_SPEAKERS = (
+    ("jvnv_f1", "jvnv-F1-jp", 0, "JVNV 清澄女师 F1 (SBV2 · 标准东京播音)", "female"),
+    ("jvnv_f2", "jvnv-F2-jp", 0, "JVNV 温润女师 F2 (SBV2 · 柔和知性教学)", "female"),
+    ("rikka_cool", "rikka-cool", 0, "六花牡丹 Cool (SBV2 女 · 冷静克制讲课)", "female"),
+    ("real_calm", "not-anime-jp", 1, "CalmCloud 真人女师 (SBV2 · 去二次元温和日常)", "female"),
+    ("real_crystal", "not-anime-jp", 3, "FineCrystal 真人女师 (SBV2 · 清透自然口语)", "female"),
+    ("real_cool", "not-anime-jp", 2, "CoolCute 真人女师 (SBV2 · 清爽利落口语)", "female"),
+    ("real_good", "not-anime-jp", 0, "AmazinGood 真人女师 (SBV2 · 自然亲切口语)", "female"),
+    ("lux", "lux", 0, "Lux 原创声线 (SBV2 · 细腻自然叙事)", "female"),
+    ("jvnv_m1", "jvnv-M1-jp", 0, "JVNV 沉稳男师 M1 (SBV2 · 磁性东京男声)", "male"),
+    ("jvnv_m2", "jvnv-M2-jp", 0, "JVNV 明朗男师 M2 (SBV2 · 清爽自然男声)", "male"),
+    ("real_male", "not-anime-jp", 4, "LightFire 真人男师 (SBV2 · 去二次元日常男声)", "male"),
+)
 
 
 class HeavyGpuManager:
-    """Guarantees at most one heavy PyTorch TTS model resides in GPU VRAM at a time."""
+    """Guarantees at most one heavy TTS engine resides in GPU VRAM at a time."""
 
     def __init__(self, lock: threading.Lock):
         self.lock = lock
@@ -123,15 +110,20 @@ class HeavyGpuManager:
             prev = self._active_name
             self.release_current()
             print(f"Swapped GPU heavy slot: unloaded {prev} -> activating {name}", flush=True)
-        # If a smaller auxiliary model (e.g. F5-TTS ~750 MiB) is resident and VRAM headroom is genuinely
-        # too tight (e.g. 4-6 GB GPUs), reclaim it only when needed; 8 GB+ GPUs keep both resident.
+        # Reclaim auxiliary F5-TTS (~750 MiB) only when the incoming heavy engine genuinely needs the headroom:
+        #   - s2pro (~5.4 GiB GGUF + mmproj): needs >= 5.8 GiB free VRAM
+        #   - fish (~3.5 GiB): needs >= 4.4 GiB free VRAM (coexists with F5 on 8 GB GPUs)
+        #   - sbv2 (~2.0 GiB): needs >= 2.6 GiB free VRAM (easily coexists with F5 + Kokoro on 8 GB GPUs)
         if self._reclaim_lightweight is not None:
+            min_free_gib = 5.8 if name == "s2pro" else (4.4 if name == "fish" else 2.6)
             try:
                 import torch
                 if torch.cuda.is_available():
                     free_bytes, _ = torch.cuda.mem_get_info()
-                    if free_bytes < int(4.6 * 1024**3):
-                        self._reclaim_lightweight(f"free VRAM {free_bytes / 1024**3:.2f} GiB < 4.6 GiB before loading {name}")
+                    if free_bytes < int(min_free_gib * 1024**3):
+                        self._reclaim_lightweight(
+                            f"free VRAM {free_bytes / 1024**3:.2f} GiB < {min_free_gib:.1f} GiB before loading {name}"
+                        )
             except Exception:
                 pass
         self._active_name = name
@@ -195,365 +187,452 @@ def wsola_time_stretch(samples: np.ndarray, sr: int, speed: float) -> np.ndarray
     return out
 
 
-def _ja_to_katakana(text: str, tagger_holder: list) -> str:
-    """Convert Japanese Kanji+Kana text to space-separated Katakana for CosyVoice 3 Japanese mode."""
-    if not tagger_holder:
-        import fugashi
-        tagger_holder.append(fugashi.Tagger())
-    tagger = tagger_holder[0]
-    parts: list[str] = []
-    for word in tagger(text):
-        pron = getattr(word.feature, "pron", None) or getattr(word.feature, "kana", None)
-        if pron and pron != "*":
-            parts.append(pron)
-        else:
-            parts.append(word.surface)
-    return " ".join(parts).strip() or text
+class StyleBertVits2Engine:
+    """Native Japanese 44.1 kHz Style-Bert-VITS2 (JP-Extra + Japanese DeBERTa + OpenJTalk pitch accent)."""
 
-
-class Qwen3CustomVoiceEngine:
-    """Qwen3-TTS-12Hz-1.7B-CustomVoice via FasterQwen3TTS CUDA Graphs (~0.9-2.3s, 4.3 GB VRAM)."""
-
-    def __init__(self, model_dir: Path, manager: HeavyGpuManager, pcm_wav_fn):
-        self.model_dir = model_dir
+    def __init__(self, bert_dir: Path, voices_dir: Path, manager: HeavyGpuManager, pcm_wav_fn):
+        self.bert_dir = bert_dir
+        self.voices_dir = voices_dir
         self.manager = manager
         self._pcm16_wav = pcm_wav_fn
-        self._model = None
-        self._use_faster = False
-        self._warmed = False
+        self._bert_ready = False
+        self._loaded_packs: dict[str, object] = {}
         self._device = "cpu"
         self._gpu_name = ""
-
-    def weights_available(self) -> bool:
-        return (self.model_dir / "model.safetensors").is_file() and (self.model_dir / "config.json").is_file()
-
-    def list_voices(self) -> tuple[list[dict], list[dict]]:
-        if not self.weights_available():
-            return [], []
-        zh_list, ja_list = [], []
-        for spk, label, gender, for_zh, for_ja in QWEN17B_SPEAKER_META:
-            entry = {
-                "id": f"qwen17b:{spk}",
-                "name": label,
-                "engine": "qwen3-17b",
-                "gender": gender,
-                "blendable": False,
-            }
-            if for_zh:
-                zh_list.append(entry)
-            if for_ja:
-                ja_list.append(entry)
-        return zh_list, ja_list
-
-    def unload(self):
-        self._model = None
-        self._use_faster = False
         self._warmed = False
 
-    def _ensure_loaded_locked(self):
-        self.manager.acquire("qwen17b", self)
-        if self._model is not None:
-            return self._model
-        if not self.weights_available():
-            raise RuntimeError(f"Qwen3-TTS-1.7B-CustomVoice weights not found under {self.model_dir}")
+    def _pack_files(self, pack_folder: str) -> tuple[Path, Path, Path] | None:
+        folder = self.voices_dir / pack_folder
+        if not folder.is_dir():
+            return None
+        cfg = folder / "config.json"
+        vec = folder / "style_vectors.npy"
+        safes = sorted(folder.glob("*.safetensors"))
+        if not (cfg.is_file() and vec.is_file() and safes):
+            return None
+        return safes[-1], cfg, vec
+
+    def _discover_entries(self) -> list[dict]:
+        if not ((self.bert_dir / "config.json").is_file() and self.voices_dir.is_dir()):
+            return []
+        entries: list[dict] = []
+        claimed_folders: set[str] = set()
+        for key, folder, spk_id, label, gender in SBV2_CURATED_SPEAKERS:
+            files = self._pack_files(folder)
+            if files is None:
+                continue
+            claimed_folders.add(folder)
+            entries.append({
+                "id": f"sbv2:{key}",
+                "key": key,
+                "folder": folder,
+                "speaker_id": spk_id,
+                "name": label,
+                "gender": gender,
+            })
+        # Auto-discover any extra Style-Bert-VITS2 pack folders dropped into voices_dir by the user
+        for sub in sorted(self.voices_dir.iterdir()):
+            if not sub.is_dir() or sub.name in claimed_folders:
+                continue
+            files = self._pack_files(sub.name)
+            if files is None:
+                continue
+            try:
+                cfg_data = json.loads(files[1].read_text(encoding="utf-8"))
+                spk2id = cfg_data.get("data", {}).get("spk2id") or {sub.name: 0}
+            except Exception:
+                spk2id = {sub.name: 0}
+            for spk_name, spk_id in spk2id.items():
+                key = f"{sub.name}_{spk_id}" if len(spk2id) > 1 else sub.name
+                entries.append({
+                    "id": f"sbv2:{key}",
+                    "key": key,
+                    "folder": sub.name,
+                    "speaker_id": int(spk_id),
+                    "name": f"{spk_name} (SBV2 · 自定义日语包)",
+                    "gender": "female",
+                })
+        return entries
+
+    def weights_available(self) -> bool:
+        return bool(self._discover_entries())
+
+    def list_voices(self) -> tuple[list[dict], list[dict]]:
+        entries = self._discover_entries()
+        ja_list = [
+            {
+                "id": e["id"],
+                "name": e["name"],
+                "engine": "sbv2",
+                "gender": e["gender"],
+                "blendable": False,
+            }
+            for e in entries
+        ]
+        return [], ja_list
+
+    def unload(self):
+        self._loaded_packs.clear()
+        self._bert_ready = False
+        self._warmed = False
+        try:
+            from style_bert_vits2.nlp import bert_models
+            bert_models.unload_all_models()
+            bert_models.unload_all_tokenizers()
+        except Exception:
+            pass
+
+    def _ensure_pack_locked(self, pack_folder: str):
+        self.manager.acquire("sbv2", self)
         import torch
+        from style_bert_vits2.constants import Languages
+        from style_bert_vits2.nlp import bert_models
+        from style_bert_vits2.tts_model import TTSModel
 
         if torch.cuda.is_available():
-            self._device = "cuda:0"
+            self._device = "cuda"
             self._gpu_name = torch.cuda.get_device_name(0)
-            dtype = torch.bfloat16
-            torch.set_float32_matmul_precision("high")
-            torch.backends.cuda.matmul.allow_tf32 = True
         else:
             self._device = "cpu"
             self._gpu_name = "CPU"
-            dtype = torch.float32
 
-        if self._device.startswith("cuda"):
-            try:
-                from faster_qwen3_tts import FasterQwen3TTS
-                print(f"Loading Qwen3-TTS-1.7B-CustomVoice (CUDA Graphs) on {self._device}...", flush=True)
-                self._model = FasterQwen3TTS.from_pretrained(
-                    str(self.model_dir),
-                    device=self._device,
-                    dtype=dtype,
-                    max_seq_len=512,
-                )
-                self._use_faster = True
-                print(f"Qwen3-TTS-1.7B-CustomVoice loaded on {self._device}", flush=True)
-                return self._model
-            except Exception as exc:
-                print(f"FasterQwen3TTS 1.7B fallback to eager: {exc}", file=sys.stderr, flush=True)
+        if not self._bert_ready:
+            print(f"Loading Style-Bert-VITS2 Japanese DeBERTa on {self._device} ({self._gpu_name})...", flush=True)
+            bert_models.load_model(Languages.JP, str(self.bert_dir))
+            bert_models.load_tokenizer(Languages.JP, str(self.bert_dir))
+            self._bert_ready = True
 
-        from qwen_tts import Qwen3TTSModel
-        self._model = Qwen3TTSModel.from_pretrained(str(self.model_dir), device_map=self._device, dtype=dtype)
-        return self._model
+        cached = self._loaded_packs.get(pack_folder)
+        if cached is not None:
+            return cached
 
-    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
-        spk = (voice_id or "").split(":", 1)[-1].strip() or "Serena"
-        valid_map = {s[0].lower(): s[0] for s in QWEN17B_SPEAKER_META}
-        speaker = valid_map.get(spk.lower(), "Serena")
-        lang_lower = (language or "").strip().lower()
-        lang_name = "Japanese" if lang_lower.startswith("ja") else "Chinese"
-        if speaker == "Ono_Anna" and lang_name == "Chinese":
-            speaker = "Serena"
-        calm = (tone or "calm").strip().lower() != "natural"
-        instruct_map = QWEN17B_INSTRUCT_CALM if calm else QWEN17B_INSTRUCT_EXPRESSIVE
-        instruct = instruct_map.get((speaker, lang_name))
-        max_tokens = max(72, min(360, len(text) * 8))
-        gen_kwargs = (
-            {"temperature": 0.55, "top_p": 0.80, "top_k": 30}
-            if calm
-            else {"temperature": 0.80, "top_p": 0.95, "top_k": 50}
+        files = self._pack_files(pack_folder)
+        if files is None:
+            raise RuntimeError(f"Style-Bert-VITS2 voice pack missing: {pack_folder}")
+        # Keep at most 2 VITS generators (~251 MB each) cached alongside DeBERTa so VRAM stays ~2.0 GB
+        if len(self._loaded_packs) >= 2:
+            oldest = next(iter(self._loaded_packs))
+            self._loaded_packs.pop(oldest, None)
+        model_path, cfg_path, vec_path = files
+        print(f"Loading Style-Bert-VITS2 voice pack '{pack_folder}' ({model_path.name})...", flush=True)
+        tts_model = TTSModel(
+            model_path=model_path,
+            config_path=cfg_path,
+            style_vec_path=vec_path,
+            device=self._device,
         )
+        tts_model.load()
+        self._loaded_packs[pack_folder] = tts_model
+        return tts_model
+
+    def synthesize(self, text: str, voice_id: str = "sbv2:jvnv_f1", tone: str = "calm", speed: float = 1.0) -> bytes:
+        entries = self._discover_entries()
+        if not entries:
+            raise ValueError("尚未安装 Style-Bert-VITS2 日语声线包。")
+        req_id = (voice_id or "").strip().lower()
+        selected = next((e for e in entries if e["id"].lower() == req_id), entries[0])
+        spd = max(0.65, min(1.5, float(speed or 1.0)))
+        calm = (tone or "calm").strip().lower() != "natural"
+
+        from style_bert_vits2.constants import Languages
 
         with self.manager.lock:
-            model = self._ensure_loaded_locked()
-            if self._use_faster:
-                wavs, sr = model.generate_custom_voice(
-                    text=text,
-                    speaker=speaker,
-                    language=lang_name,
-                    instruct=instruct,
-                    max_new_tokens=max_tokens,
-                    **gen_kwargs,
-                )
-            else:
-                import torch
-                with torch.inference_mode():
-                    wavs, sr = model.generate_custom_voice(
-                        text=text,
-                        speaker=speaker,
-                        language=lang_name,
-                        instruct=instruct,
-                        max_new_tokens=max_tokens,
-                    )
+            model = self._ensure_pack_locked(selected["folder"])
+            style_name = "Neutral" if "Neutral" in model.style2id else next(iter(model.style2id.keys()))
+            sr, audio_i16 = model.infer(
+                text=text,
+                language=Languages.JP,
+                speaker_id=int(selected["speaker_id"]),
+                sdp_ratio=0.15 if calm else 0.25,
+                noise=0.52 if calm else 0.60,
+                noise_w=0.72 if calm else 0.80,
+                length=1.0 / spd,
+                line_split=True,
+                style=style_name,
+                style_weight=0.85 if calm else 1.0,
+            )
             self._warmed = True
-        if not wavs or len(wavs[0]) == 0:
-            raise RuntimeError("Qwen3-TTS-1.7B returned empty audio")
-        wav = wsola_time_stretch(np.asarray(wavs[0], dtype=np.float32), int(sr), speed)
-        return self._pcm16_wav(wav, int(sr))
+        if audio_i16 is None or len(audio_i16) == 0:
+            raise RuntimeError("Style-Bert-VITS2 returned empty audio")
+        wav_float = np.asarray(audio_i16, dtype=np.float32) / 32768.0
+        return self._pcm16_wav(wav_float, int(sr))
 
-    def warm(self):
+    def warm(self, voice_id: str = "sbv2:jvnv_f1"):
         if not self.weights_available():
             return
         try:
-            with self.manager.lock:
-                model = self._ensure_loaded_locked()
-                if self._warmed:
-                    return
-                if self._use_faster:
-                    model.generate_custom_voice(
-                        text="好。",
-                        speaker="Serena",
-                        language="Chinese",
-                        instruct=QWEN17B_INSTRUCT_CALM.get(("Serena", "Chinese")),
-                        max_new_tokens=16,
-                        temperature=0.55,
-                        top_p=0.80,
-                        top_k=30,
-                    )
-                else:
-                    import torch
-                    with torch.inference_mode():
-                        model.generate_custom_voice(
-                            text="好。",
-                            speaker="Serena",
-                            language="Chinese",
-                            instruct=QWEN17B_INSTRUCT_CALM.get(("Serena", "Chinese")),
-                            max_new_tokens=16,
-                        )
-                self._warmed = True
-            print("Qwen3-TTS-1.7B-CustomVoice CUDA graphs captured & warmed (Serena/Vivian/Ono_Anna/Uncle_Fu)", flush=True)
+            if self._warmed and self._bert_ready and self._loaded_packs:
+                return
+            self.synthesize("こんにちは。", voice_id=voice_id, tone="calm", speed=1.0)
+            print(f"Style-Bert-VITS2 loaded & warmed ({voice_id})", flush=True)
         except Exception as exc:
-            print(f"Qwen3-TTS-1.7B warmup note: {exc}", file=sys.stderr, flush=True)
+            print(f"Style-Bert-VITS2 warmup note: {exc}", file=sys.stderr, flush=True)
 
 
-class CosyVoice3Engine:
-    """Alibaba Fun-CosyVoice3-0.5B-2512 (~3.4 GB VRAM, studio Mandarin + Katakana Japanese + cloning)."""
+class FishS2ProEngine:
+    """Fish Audio S2-Pro Q6_K GGUF via official llama-server `/tts` (44.1 kHz expressive ZH/JA + zero-shot cloning)."""
 
-    def __init__(self, model_dir: Path, repo_dir: Path, manager: HeavyGpuManager, discover_refs_fn, load_audio_fn, pcm_wav_fn):
+    def __init__(
+        self,
+        model_dir: Path,
+        llama_dir: Path,
+        port: int,
+        manager: HeavyGpuManager,
+        discover_refs_fn,
+        load_audio_fn,
+        pcm_wav_fn,
+    ):
         self.model_dir = model_dir
-        self.repo_dir = repo_dir
+        self.llama_dir = llama_dir
+        self.port = port
         self.manager = manager
         self._discover_refs = discover_refs_fn
         self._load_audio = load_audio_fn
         self._pcm16_wav = pcm_wav_fn
-        self._cv = None
-        self._registered_spks: dict[str, float] = {}
-        self._ja_tagger: list = []
+        self._proc: subprocess.Popen | None = None
+        self._ref_b64_cache: dict[tuple[str, float], tuple[str, str]] = {}
         self._warmed = False
+        atexit.register(self.unload)
+
+    def _find_files(self) -> tuple[Path, Path, Path] | None:
+        exe_name = "llama-server.exe" if os.name == "nt" else "llama-server"
+        server_exe = self.llama_dir / exe_name
+        if not (server_exe.is_file() and self.model_dir.is_dir()):
+            return None
+        mmprojs = sorted(self.model_dir.glob("*mmproj*.gguf"))
+        models = sorted(
+            p for p in self.model_dir.glob("*.gguf")
+            if "mmproj" not in p.name.lower() and not p.name.endswith(".part")
+        )
+        if not (mmprojs and models):
+            return None
+        # Prefer Q6_K when multiple quantizations exist
+        q6 = next((p for p in models if "q6_k" in p.name.lower()), models[0])
+        return server_exe, q6, mmprojs[0]
 
     def weights_available(self) -> bool:
-        return (
-            self.repo_dir.is_dir()
-            and (self.model_dir / "cosyvoice3.yaml").is_file()
-            and (self.model_dir / "llm.pt").is_file()
-            and (self.model_dir / "hift.pt").is_file()
-        )
+        return self._find_files() is not None
 
     def list_voices(self) -> tuple[list[dict], list[dict]]:
-        if not self.weights_available():
+        files = self._find_files()
+        if files is None:
             return [], []
+        quant_tag = "Q6_K" if "q6_k" in files[1].name.lower() else files[1].stem
         profiles = self._discover_refs()
         zh_list, ja_list = [], []
         for pid, prof in profiles.items():
             short = pid.split(":", 1)[-1]
-            cid = f"cosy3:{short}"
-            base_name = prof["name"].replace("(F5-TTS · 标准普通话)", "").replace("· F5-TTS 极速中文", "").strip()
+            sid = f"s2pro:{short}"
+            base_name = (
+                prof["name"]
+                .replace("(F5-TTS · 标准普通话)", "")
+                .replace("· F5-TTS 极速中文", "")
+                .strip()
+            )
+            suffix = f"Fish S2-Pro {quant_tag} 克隆 · 44kHz" if prof.get("custom") else f"Fish S2-Pro {quant_tag} · 44kHz 旗舰"
             entry = {
-                "id": cid,
-                "name": f"{base_name} (CosyVoice 3 · 中日口语)",
-                "engine": "cosyvoice3",
+                "id": sid,
+                "name": f"{base_name} ({suffix})",
+                "engine": "fish-s2",
                 "gender": prof["gender"],
                 "blendable": False,
+                "custom": bool(prof.get("custom")),
             }
             zh_list.append(entry)
             ja_list.append(entry)
         return zh_list, ja_list
 
     def unload(self):
-        if self._cv is not None:
-            fe = getattr(self._cv, "frontend", None)
-            if fe is not None:
-                fe.speech_tokenizer_session = None
-                fe.campplus_session = None
-        self._cv = None
-        self._registered_spks.clear()
+        proc = self._proc
+        self._proc = None
         self._warmed = False
+        if proc is None:
+            return
+        if proc.poll() is None:
+            try:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                else:
+                    proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
 
-    def _ensure_loaded_locked(self):
-        self.manager.acquire("cosy3", self)
-        if self._cv is not None:
-            return self._cv
-        if not self.weights_available():
-            raise RuntimeError(f"Fun-CosyVoice3-0.5B weights or repo missing under {self.model_dir}")
+    def _server_healthy(self) -> bool:
+        if self._proc is None or self._proc.poll() is not None:
+            return False
+        try:
+            with _LOCAL_NO_PROXY.open(f"http://127.0.0.1:{self.port}/health", timeout=1.5) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
 
-        matcha_root = self.repo_dir / "third_party" / "Matcha-TTS"
-        for p in (str(self.repo_dir), str(matcha_root)):
-            if p not in sys.path:
-                sys.path.insert(0, p)
+    def _ensure_server_locked(self):
+        self.manager.acquire("s2pro", self)
+        if self._server_healthy():
+            return
+        self.unload()
+        files = self._find_files()
+        if files is None:
+            raise RuntimeError(f"Fish Audio S2-Pro GGUF or llama-server missing under {self.model_dir}")
+        server_exe, model_file, mmproj_file = files
+        cmd = [
+            str(server_exe),
+            "-m", str(model_file),
+            "-mm", str(mmproj_file),
+            "--host", "127.0.0.1",
+            "--port", str(self.port),
+            "--fit", "on",
+            "--fit-target", "320",
+            "-c", "1024",
+            "-fa", "on",
+            "-ctk", "q8_0",
+            "-ctv", "q8_0",
+            "-b", "256",
+            "-ub", "256",
+            "-np", "1",
+        ]
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        print(f"Starting Fish Audio S2-Pro llama-server ({model_file.name}) on 127.0.0.1:{self.port}...", flush=True)
+        self._proc = subprocess.Popen(
+            cmd,
+            cwd=str(self.llama_dir),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            creationflags=creationflags,
+        )
+        deadline = time.monotonic() + 90.0
+        while time.monotonic() < deadline:
+            if self._proc.poll() is not None:
+                out = ""
+                if self._proc.stdout:
+                    try:
+                        out = self._proc.stdout.read().decode("utf-8", "ignore")[-1200:]
+                    except Exception:
+                        pass
+                self._proc = None
+                raise RuntimeError(f"S2-Pro llama-server exited early: {out}")
+            if self._server_healthy():
+                # Drain stdout asynchronously so pipe buffer never blocks during long sessions
+                proc_ref = self._proc
+                def _drain():
+                    if proc_ref and proc_ref.stdout:
+                        try:
+                            for _ in proc_ref.stdout:
+                                pass
+                        except Exception:
+                            pass
+                threading.Thread(target=_drain, daemon=True).start()
+                print(f"Fish Audio S2-Pro Q6_K server ready on 127.0.0.1:{self.port}", flush=True)
+                return
+            time.sleep(0.4)
+        self.unload()
+        raise RuntimeError("S2-Pro llama-server timed out waiting for /health")
 
-        # Avoid importing training-only lightning/pyworld during inference.
-        if "matcha.utils" not in sys.modules:
-            mu = types.ModuleType("matcha.utils")
-            mu.__path__ = [str(matcha_root / "matcha" / "utils")]
-            mp = types.ModuleType("matcha.utils.pylogger")
-            mp.get_pylogger = lambda name=__name__: logging.getLogger(name)
-            mu.pylogger = mp
-            sys.modules["matcha.utils"] = mu
-            sys.modules["matcha.utils.pylogger"] = mp
-        sys.modules.setdefault("pyworld", types.ModuleType("pyworld"))
+    def _resolve_profile(self, profiles: dict[str, dict], voice_id: str) -> dict:
+        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
+        return (
+            profiles.get(f"fish:{short}")
+            or profiles.get(f"f5:{short}")
+            or profiles.get("fish:zh_female")
+            or profiles.get("f5:zh_female")
+            or next(iter(profiles.values()))
+        )
 
-        import torch
-        import cosyvoice.utils.file_utils as cv_fu
-        import cosyvoice.cli.frontend as cv_fe
-        import cosyvoice.llm.llm as cv_llm
+    def _get_ref_b64(self, profile: dict) -> tuple[str, str]:
+        key = (profile["id"], profile["mtime"])
+        cached = self._ref_b64_cache.get(key)
+        if cached is not None:
+            return cached
+        arr, sr = self._load_audio(profile["audio_path"])
+        wav_bytes = self._pcm16_wav(arr, sr)
+        b64 = base64.b64encode(wav_bytes).decode("ascii")
+        ref_text = profile["ref_text"].strip()
+        self._ref_b64_cache = {k: v for k, v in self._ref_b64_cache.items() if k[0] != profile["id"]}
+        self._ref_b64_cache[key] = (b64, ref_text)
+        return b64, ref_text
 
-        load_audio_fn = self._load_audio
-
-        def _safe_load_wav(wav, target_sr, min_sr=16000):
-            arr, sr = load_audio_fn(Path(wav))
-            if sr != target_sr:
-                g = math.gcd(int(sr), int(target_sr))
-                arr = resample_poly(arr, int(target_sr) // g, int(sr) // g).astype(np.float32)
-            return torch.from_numpy(arr).unsqueeze(0)
-
-        cv_fu.load_wav = _safe_load_wav
-        cv_fe.load_wav = _safe_load_wav
-
-        # CRITICAL FIX for transformers >= 4.46: upstream Qwen2Encoder.forward_one_step passes
-        # attention_mask=(1, 1) during KV-cached decoding, which masks out past KV tokens in newer
-        # transformers and produces garbled speech. For batch_size=1 unpadded decoding, attention_mask=None
-        # matches full-sequence causal attention exactly (< 1e-7 diff).
-        def _fixed_forward_one_step(encoder_self, xs, masks, cache=None):
-            outs = encoder_self.model(
-                inputs_embeds=xs,
-                attention_mask=None,
-                output_hidden_states=True,
-                return_dict=True,
-                use_cache=True,
-                past_key_values=cache,
-            )
-            return outs.hidden_states[-1], outs.past_key_values
-
-        cv_llm.Qwen2Encoder.forward_one_step = _fixed_forward_one_step
-
-        from cosyvoice.cli.cosyvoice import AutoModel
-        print("Loading Fun-CosyVoice3-0.5B on CUDA (fp16 + KV-cache fix)...", flush=True)
-        self._cv = AutoModel(model_dir=str(self.model_dir), fp16=torch.cuda.is_available())
-        print(f"Fun-CosyVoice3-0.5B loaded (sr={self._cv.sample_rate})", flush=True)
-        return self._cv
-
-    def synthesize(self, text: str, language: str, voice_id: str, speed: float = 1.0) -> bytes:
+    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
         profiles = self._discover_refs()
         if not profiles:
-            raise ValueError("尚未配置 CosyVoice 3 参考音色。")
-        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
-        profile = profiles.get(f"f5:{short}") or profiles.get("f5:zh_female") or next(iter(profiles.values()))
-        lang_lower = (language or "").strip().lower()
-        is_ja = lang_lower.startswith("ja")
-        spd = max(0.75, min(1.35, float(speed or 1.0)))
+            raise ValueError("尚未配置 Fish S2-Pro 参考音色。")
+        profile = self._resolve_profile(profiles, voice_id)
+        ref_b64, ref_text = self._get_ref_b64(profile)
+
+        max_frames = max(90, min(520, len(text) * 12))
+        body = json.dumps(
+            {
+                "input": text,
+                "speaker_ref_b64": ref_b64,
+                "speaker_ref_text": ref_text,
+                "n_predict": max_frames,
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
 
         with self.manager.lock:
-            cv = self._ensure_loaded_locked()
-            spk_key = f"cv3_{short}"
-            if self._registered_spks.get(spk_key) != profile["mtime"]:
-                prompt_txt = f"You are a helpful assistant.<|endofprompt|>{profile['ref_text'].strip()}"
-                cv.add_zero_shot_spk(prompt_txt, str(profile["audio_path"]), spk_key)
-                self._registered_spks[spk_key] = profile["mtime"]
-            if is_ja:
-                kata = _ja_to_katakana(text, self._ja_tagger)
-                chunks = [
-                    out["tts_speech"].squeeze().cpu().numpy()
-                    for out in cv.inference_cross_lingual(
-                        f"You are a helpful assistant.<|endofprompt|>{kata}",
-                        "",
-                        zero_shot_spk_id=spk_key,
-                        stream=False,
-                        speed=spd,
-                    )
-                ]
-            else:
-                chunks = [
-                    out["tts_speech"].squeeze().cpu().numpy()
-                    for out in cv.inference_zero_shot(
-                        text,
-                        "",
-                        "",
-                        zero_shot_spk_id=spk_key,
-                        stream=False,
-                        speed=spd,
-                    )
-                ]
+            self._ensure_server_locked()
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/tts",
+                data=body,
+                headers={"Content-Type": "application/json; charset=utf-8"},
+                method="POST",
+            )
+            with _LOCAL_NO_PROXY.open(req, timeout=90) as resp:
+                raw_wav = resp.read()
             self._warmed = True
-            sr = int(cv.sample_rate)
-        if not chunks:
-            raise RuntimeError("CosyVoice 3 returned empty audio")
-        wav = np.concatenate(chunks)
-        return self._pcm16_wav(wav, sr)
 
-    def warm(self, voice_id: str = "cosy3:zh_female"):
+        with wave.open(io.BytesIO(raw_wav), "rb") as w:
+            sr = int(w.getframerate())
+            channels = int(w.getnchannels())
+            sampwidth = int(w.getsampwidth())
+            raw_frames = w.readframes(w.getnframes())
+        if not raw_frames or sr <= 0:
+            raise RuntimeError("Fish S2-Pro returned empty WAV")
+        if sampwidth == 2:
+            samples = np.frombuffer(raw_frames, dtype="<i2").astype(np.float32) / 32768.0
+        elif sampwidth == 4:
+            samples = np.frombuffer(raw_frames, dtype="<f4").astype(np.float32)
+        else:
+            raise RuntimeError(f"Unsupported S2-Pro WAV sample width: {sampwidth}")
+        if channels > 1:
+            samples = samples.reshape(-1, channels).mean(axis=1)
+        stretched = wsola_time_stretch(samples, sr, speed)
+        return self._pcm16_wav(stretched, sr)
+
+    def warm(self, voice_id: str = "s2pro:zh_female"):
         if not self.weights_available():
             return
         try:
-            if self._warmed and self._cv is not None:
-                return
-            # Pre-initialize Japanese katakana tagger so first JA utterance has zero dictionary cold-start.
-            try:
-                _ja_to_katakana("こんにちは", self._ja_tagger)
-            except Exception:
-                pass
-            self.synthesize("好。", "zh", voice_id, speed=1.0)
-            print(f"CosyVoice 3 loaded & warmed ({voice_id})", flush=True)
+            with self.manager.lock:
+                if self._warmed and self._server_healthy():
+                    return
+            self.synthesize("こんにちは。", "ja", voice_id=voice_id, tone="calm", speed=1.0)
+            print(f"Fish S2-Pro Q6_K loaded & warmed ({voice_id})", flush=True)
         except Exception as exc:
-            print(f"CosyVoice 3 warmup note: {exc}", file=sys.stderr, flush=True)
+            print(f"Fish S2-Pro Q6_K warmup note: {exc}", file=sys.stderr, flush=True)
 
 
 class FishS1MiniEngine:
     """Fish Audio OpenAudio S1-mini (44.1 kHz expressive ZH/JA neural TTS + zero-shot cloning)."""
 
-    def __init__(self, model_dir: Path, repo_dir: Path, manager: HeavyGpuManager, discover_refs_fn, load_audio_fn, pcm_wav_fn):
+    def __init__(
+        self,
+        model_dir: Path,
+        repo_dir: Path,
+        manager: HeavyGpuManager,
+        discover_refs_fn,
+        load_audio_fn,
+        pcm_wav_fn,
+    ):
         self.model_dir = model_dir
         self.repo_dir = repo_dir
         self.manager = manager
@@ -564,6 +643,7 @@ class FishS1MiniEngine:
         self._decode_one_token = None
         self._dac = None
         self._device = "cpu"
+        self._gpu_name = ""
         self._ref_tokens_cache: dict[tuple[str, float], tuple[object, str]] = {}
         self._warmed = False
 
@@ -582,13 +662,20 @@ class FishS1MiniEngine:
         for pid, prof in profiles.items():
             short = pid.split(":", 1)[-1]
             fid = f"fish:{short}"
-            base_name = prof["name"].replace("(F5-TTS · 标准普通话)", "").replace("· F5-TTS 极速中文", "").strip()
+            base_name = (
+                prof["name"]
+                .replace("(F5-TTS · 标准普通话)", "")
+                .replace("· F5-TTS 极速中文", "")
+                .strip()
+            )
+            suffix = "Fish S1-mini 克隆 · 44kHz" if prof.get("custom") else "Fish S1-mini · 44kHz 拟人"
             entry = {
                 "id": fid,
-                "name": f"{base_name} (Fish S1-mini · 44kHz 拟人)",
+                "name": f"{base_name} ({suffix})",
                 "engine": "fish-s1",
                 "gender": prof["gender"],
                 "blendable": False,
+                "custom": bool(prof.get("custom")),
             }
             zh_list.append(entry)
             ja_list.append(entry)
@@ -618,9 +705,15 @@ class FishS1MiniEngine:
         from omegaconf import OmegaConf
         from fish_speech.models.text2semantic.inference import init_model
 
-        self._device = "cuda" if torch.cuda.is_available() else "cpu"
-        precision = torch.bfloat16 if self._device == "cuda" else torch.float32
-        print(f"Loading Fish Audio OpenAudio S1-mini on {self._device}...", flush=True)
+        if torch.cuda.is_available():
+            self._device = "cuda"
+            self._gpu_name = torch.cuda.get_device_name(0)
+            precision = torch.bfloat16
+        else:
+            self._device = "cpu"
+            self._gpu_name = "CPU"
+            precision = torch.float32
+        print(f"Loading Fish Audio OpenAudio S1-mini on {self._device} ({self._gpu_name})...", flush=True)
 
         OmegaConf.register_new_resolver("eval", eval, replace=True)
         hydra.core.global_hydra.GlobalHydra.instance().clear()
@@ -647,6 +740,16 @@ class FishS1MiniEngine:
             self._llama.config.max_seq_len = 2560
         print(f"Fish Audio OpenAudio S1-mini loaded (sr={self._dac.sample_rate})", flush=True)
         return self._llama, self._decode_one_token, self._dac
+
+    def _resolve_profile(self, profiles: dict[str, dict], voice_id: str) -> dict:
+        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
+        return (
+            profiles.get(f"fish:{short}")
+            or profiles.get(f"f5:{short}")
+            or profiles.get("fish:zh_female")
+            or profiles.get("f5:zh_female")
+            or next(iter(profiles.values()))
+        )
 
     def _get_ref_tokens_locked(self, profile: dict, dac):
         key = (profile["id"], profile["mtime"])
@@ -676,8 +779,7 @@ class FishS1MiniEngine:
         profiles = self._discover_refs()
         if not profiles:
             raise ValueError("尚未配置 Fish S1-mini 参考音色。")
-        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
-        profile = profiles.get(f"f5:{short}") or profiles.get("f5:zh_female") or next(iter(profiles.values()))
+        profile = self._resolve_profile(profiles, voice_id)
         calm = (tone or "calm").strip().lower() != "natural"
 
         import torch
@@ -724,8 +826,7 @@ class FishS1MiniEngine:
         profiles = self._discover_refs()
         if not profiles:
             return
-        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
-        profile = profiles.get(f"f5:{short}") or profiles.get("f5:zh_female") or next(iter(profiles.values()))
+        profile = self._resolve_profile(profiles, voice_id)
         try:
             import torch
             with self.manager.lock:

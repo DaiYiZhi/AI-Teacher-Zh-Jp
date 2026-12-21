@@ -261,15 +261,14 @@ def _run_classroom(open_browser, english, control):
     children = []
     try:
         speech = _spawn(children, job, [str(PYTHON), "-X", "utf8", str(HERE / "server.py")], cwd=ROOT)
-        # Auto-launch optional local RTX GPU speech server (Qwen3-1.7B / CosyVoice 3 / Fish S1-mini / F5-TTS / Kokoro / Clone).
+        # Auto-launch optional local RTX GPU speech server (SBV2 / Fish S2-Pro Q6_K / Fish S1-mini / F5-TTS / Kokoro FP16).
         vc_root = ROOT.parent / "data" / "voice_clone"
         clone_py = vc_root / "env" / ("python.exe" if os.name == "nt" else "bin/python")
         gpu_model_markers = (
-            vc_root / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice" / "model.safetensors",
-            vc_root / "models" / "Fun-CosyVoice3-0.5B" / "llm.pt",
+            vc_root / "models" / "style-bert-vits2" / "bert" / "deberta-v2-large-japanese-char-wwm" / "config.json",
+            vc_root / "models" / "s2-pro-gguf" / "fish-audio-s2-pro-Q6_K.gguf",
             vc_root / "models" / "openaudio-s1-mini" / "model.pth",
             vc_root / "models" / "F5-TTS" / "F5TTS_v1_Base" / "model_1250000.safetensors",
-            vc_root / "models" / "Qwen3-TTS-12Hz-0.6B-Base" / "config.json",
             ROOT.parent / "data" / "kokoro" / "kokoro-v1.0.fp16.onnx",
         )
         clone_script = HERE / "clone_server.py"

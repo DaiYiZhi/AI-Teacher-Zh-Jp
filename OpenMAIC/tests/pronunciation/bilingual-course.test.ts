@@ -19,6 +19,7 @@ import {
   getLocalHeavyConflict,
   localVoiceBackendGroup,
   matchingPartnerVoice,
+  migrateRemovedLocalVoice,
   runParallelSpeechQueue,
   speechChunks,
 } from '@/lib/japanese-classroom/voice';
@@ -486,41 +487,45 @@ describe('bilingual outline-based classes', () => {
     ]);
   });
 
-  it('flags mutually exclusive heavy GPU voice pairs while allowing F5 and Kokoro coexistence', () => {
-    // Mismatched exclusive heavy slots -> conflict!
-    expect(getLocalHeavyConflict('cosy3:zh_female', 'qwen17b:Ono_Anna')).toMatchObject({
-      zhSlot: 'cosy3',
-      jaSlot: 'qwen17b',
+  it('supports SBV2, Fish S2-Pro Q6_K, Fish S1-mini, F5-TTS, and Kokoro slot resolution', () => {
+    // Mismatched heavy GPU slots -> flagged in bilingual mode!
+    expect(getLocalHeavyConflict('fish:zh_female', 'sbv2:jvnv_f1')).toMatchObject({
+      zhSlot: 'fish',
+      jaSlot: 'sbv2',
     });
-    expect(getLocalHeavyConflict('qwen17b:Serena', 'fish:zh_female')).toMatchObject({
-      zhSlot: 'qwen17b',
+    expect(getLocalHeavyConflict('s2pro:zh_female', 'fish:zh_female')).toMatchObject({
+      zhSlot: 's2pro',
       jaSlot: 'fish',
-    });
-    expect(getLocalHeavyConflict('clone:friend_zh', 'cosy3:zh_female')).toMatchObject({
-      zhSlot: 'clone',
-      jaSlot: 'cosy3',
     });
 
     // Same heavy slot -> zero swap!
-    expect(getLocalHeavyConflict('qwen17b:Serena', 'qwen17b:Ono_Anna')).toBeNull();
-    expect(getLocalHeavyConflict('cosy3:zh_female', 'cosy3:zh_female')).toBeNull();
+    expect(getLocalHeavyConflict('fish:zh_female', 'fish:zh_female')).toBeNull();
+    expect(getLocalHeavyConflict('s2pro:zh_female', 's2pro:zh_female')).toBeNull();
 
-    // Lightweight F5-TTS (~750 MB) & Kokoro (~415 MB) coexist safely alongside heavy engines
-    expect(getLocalHeavyConflict('f5:zh_female', 'qwen17b:Ono_Anna')).toBeNull();
-    expect(getLocalHeavyConflict('f5:zh_female', 'cosy3:zh_female')).toBeNull();
-    expect(getLocalHeavyConflict('cosy3:zh_female', 'jf_alpha')).toBeNull();
-    expect(getLocalHeavyConflict('zf_xiaoxiao', 'qwen17b:Ono_Anna')).toBeNull();
+    // Lightweight F5-TTS (~750 MB) & Kokoro (~415 MB) coexist safely alongside SBV2 / Fish
+    expect(getLocalHeavyConflict('f5:zh_female', 'sbv2:jvnv_f1')).toBeNull();
+    expect(getLocalHeavyConflict('f5:zh_female', 'fish:zh_female')).toBeNull();
+    expect(getLocalHeavyConflict('fish:zh_female', 'jf_alpha')).toBeNull();
+    expect(getLocalHeavyConflict('zf_xiaoxiao', 'sbv2:jvnv_f1')).toBeNull();
 
-    // Smart partner sync picks natural bilingual pairs
-    expect(matchingPartnerVoice('qwen17b:Serena', 'ja')).toBe('qwen17b:Ono_Anna');
-    expect(matchingPartnerVoice('qwen17b:Ono_Anna', 'zh')).toBe('qwen17b:Serena');
-    expect(matchingPartnerVoice('qwen17b:Uncle_Fu', 'ja')).toBe('qwen17b:Uncle_Fu');
-    expect(matchingPartnerVoice('cosy3:zh_female', 'ja')).toBe('cosy3:zh_female');
+    // Smart partner sync pairs SBV2 JA with F5-TTS ZH, and keeps Fish S1/S2 paired across ZH & JA
+    expect(matchingPartnerVoice('sbv2:jvnv_f1', 'zh')).toBe('f5:zh_female');
+    expect(matchingPartnerVoice('sbv2:jvnv_m1', 'zh')).toBe('f5:zh_male');
+    expect(matchingPartnerVoice('s2pro:zh_female', 'ja')).toBe('s2pro:zh_female');
+    expect(matchingPartnerVoice('fish:zh_female', 'ja')).toBe('fish:zh_female');
     expect(matchingPartnerVoice('f5:zh_female', 'ja')).toBeNull();
 
-    // PyTorch GPU engines share the torch serialization group while Kokoro runs independently
+    // Removed local GPU models migrate seamlessly to Fish S1-mini equivalents
+    expect(migrateRemovedLocalVoice('qwen17b:Serena')).toBe('fish:zh_female');
+    expect(migrateRemovedLocalVoice('qwen17b:Uncle_Fu')).toBe('fish:zh_male');
+    expect(migrateRemovedLocalVoice('cosy3:zh_male')).toBe('fish:zh_male');
+    expect(migrateRemovedLocalVoice('clone:friend_zh')).toBe('fish:friend_zh');
+
+    // PyTorch / CUDA GPU engines share the gpu-torch serialization group while Kokoro runs independently
+    expect(localVoiceBackendGroup('sbv2:jvnv_f1')).toBe('gpu-torch');
+    expect(localVoiceBackendGroup('s2pro:zh_female')).toBe('gpu-torch');
     expect(localVoiceBackendGroup('f5:zh_female')).toBe('gpu-torch');
-    expect(localVoiceBackendGroup('qwen17b:Ono_Anna')).toBe('gpu-torch');
+    expect(localVoiceBackendGroup('fish:zh_female')).toBe('gpu-torch');
     expect(localVoiceBackendGroup('jf_alpha')).toBe('kokoro');
   });
 

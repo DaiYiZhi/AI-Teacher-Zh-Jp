@@ -1,4 +1,4 @@
-"""Local RTX GPU speech accelerator: Kokoro-82M FP16 + F5-TTS v1 Base (Mandarin) + Qwen3-TTS clone."""
+"""Local RTX GPU speech accelerator: Fish Audio OpenAudio S1-mini + F5-TTS v1 Base + Kokoro-82M FP16."""
 import gc
 import io
 import json
@@ -14,16 +14,17 @@ from pathlib import Path
 import numpy as np
 
 from gpu_engines import (
-    COSY3_DIR,
-    COSY_REPO,
     FISH_DIR,
     FISH_REPO,
-    QWEN17B_DIR,
-    CosyVoice3Engine,
+    LLAMA_CPP_DIR,
+    S2PRO_DIR,
+    S2PRO_PORT,
+    SBV2_BERT_DIR,
+    SBV2_VOICES_DIR,
     FishS1MiniEngine,
+    FishS2ProEngine,
     HeavyGpuManager,
-    Qwen3CustomVoiceEngine,
-    wsola_time_stretch,
+    StyleBertVits2Engine,
 )
 
 HOST = os.getenv("VOICE_CLONE_HOST", "127.0.0.1")
@@ -35,12 +36,6 @@ KOKORO_DIR = Path(os.getenv("KOKORO_MODEL_DIR", str(WORKSPACE_ROOT / "data" / "k
 F5_MODEL_DIR = Path(
     os.getenv("F5_TTS_MODEL_DIR", str(WORKSPACE_ROOT / "data" / "voice_clone" / "models" / "F5-TTS"))
 )
-MODEL_DIR = Path(
-    os.getenv(
-        "QWEN3_TTS_MODEL_DIR",
-        str(WORKSPACE_ROOT / "data" / "voice_clone" / "models" / "Qwen3-TTS-12Hz-0.6B-Base"),
-    )
-)
 AUDIO_EXTS = (".wav", ".flac", ".mp3", ".m4a", ".ogg")
 _GPU_LOCK = threading.Lock()
 _HEAVY_GPU = HeavyGpuManager(_GPU_LOCK)
@@ -49,7 +44,7 @@ _WARM_STATE_LOCK = threading.Lock()
 _WARMING_ENGINE = ""
 _WARM_INFLIGHT: set[str] = set()
 LAST_ENGINE_FILE = WORKSPACE_ROOT / "data" / "voice_clone" / ".last_gpu_engine"
-VALID_HEAVY_ENGINES = ("qwen17b", "cosy3", "fish", "clone")
+VALID_HEAVY_ENGINES = ("sbv2", "s2pro", "fish")
 _CUDA_DLLS_LOADED = False
 
 
@@ -90,14 +85,12 @@ def _voice_to_engine_tag(voice_id: str) -> str:
     v = (voice_id or "").strip().lower()
     if not v:
         return ""
-    if v.startswith("qwen17b:"):
-        return "qwen17b"
-    if v.startswith("cosy3:"):
-        return "cosy3"
+    if v.startswith("sbv2:"):
+        return "sbv2"
+    if v.startswith("s2pro:"):
+        return "s2pro"
     if v.startswith("fish:"):
         return "fish"
-    if v.startswith("clone:"):
-        return "clone"
     if v.startswith("f5:"):
         return "f5"
     if v in ("melo_zh", "openjtalk"):
@@ -124,6 +117,8 @@ def _resolve_warm_targets(voice: str = "", zh_voice: str = "", ja_voice: str = "
     if "kokoro" in raw_tags and "kokoro" not in targets:
         targets.append("kokoro")
     return targets
+
+
 _ZH_PUNCT_FOR_KOKORO = str.maketrans({
     "，": ", ",
     "。": ". ",
@@ -194,8 +189,8 @@ def _pcm16_wav(samples: np.ndarray, sample_rate: int) -> bytes:
     return buf.getvalue()
 
 
-def _discover_profiles() -> dict[str, dict]:
-    """Scan VOICE_REF_DIR for cloned voice manifests (*.json) or raw audio files."""
+def _discover_user_refs() -> dict[str, dict]:
+    """Scan VOICE_REF_DIR for user reference voice manifests (*.json) or raw audio+txt pairs."""
     profiles: dict[str, dict] = {}
     if not VOICE_REF_DIR.is_dir():
         return profiles
@@ -209,22 +204,22 @@ def _discover_profiles() -> dict[str, dict]:
         if not isinstance(meta, dict):
             continue
         audio_rel = str(meta.get("audio") or "").strip()
-        if not audio_rel:
+        ref_text = str(meta.get("ref_text") or "").strip()
+        if not audio_rel or not ref_text:
             continue
         audio_path = (VOICE_REF_DIR / audio_rel).resolve()
         if not audio_path.is_file():
             continue
         claimed_audio.add(audio_path)
         pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", meta_path.stem).strip("_") or "voice"
-        full_id = f"clone:{pid}"
-        profiles[full_id] = {
-            "id": full_id,
+        profiles[pid] = {
+            "short_id": pid,
             "name": str(meta.get("name") or pid),
             "audio_path": audio_path,
-            "ref_text": str(meta.get("ref_text") or "").strip(),
-            "x_vector_only": bool(meta.get("x_vector_only", not bool(meta.get("ref_text")))),
+            "ref_text": ref_text,
             "gender": str(meta.get("gender") or "male"),
             "mtime": max(meta_path.stat().st_mtime, audio_path.stat().st_mtime),
+            "custom": True,
         }
 
     for file_path in sorted(VOICE_REF_DIR.iterdir()):
@@ -233,72 +228,91 @@ def _discover_profiles() -> dict[str, dict]:
         if file_path.resolve() in claimed_audio:
             continue
         pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", file_path.stem).strip("_") or "voice"
-        full_id = f"clone:{pid}"
-        if full_id in profiles:
+        if pid in profiles:
             continue
         txt_path = file_path.with_suffix(".txt")
         ref_text = txt_path.read_text(encoding="utf-8").strip() if txt_path.is_file() else ""
-        profiles[full_id] = {
-            "id": full_id,
-            "name": f"克隆音色 · {file_path.stem}",
+        if not ref_text:
+            continue
+        profiles[pid] = {
+            "short_id": pid,
+            "name": f"自定义音色 · {file_path.stem}",
             "audio_path": file_path.resolve(),
             "ref_text": ref_text,
-            "x_vector_only": not bool(ref_text),
             "gender": "male",
             "mtime": file_path.stat().st_mtime,
+            "custom": True,
         }
 
+    return profiles
+
+
+def _discover_prompt_profiles() -> dict[str, dict]:
+    """Read built-in studio speaker prompts bundled under F5_MODEL_DIR/prompts."""
+    profiles: dict[str, dict] = {}
+    prompts_dir = F5_MODEL_DIR / "prompts"
+    if not prompts_dir.is_dir():
+        return profiles
+    for meta_path in sorted(prompts_dir.glob("*.json")):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(meta, dict):
+            continue
+        audio_rel = str(meta.get("audio") or "").strip()
+        ref_text = str(meta.get("ref_text") or "").strip()
+        if not audio_rel or not ref_text:
+            continue
+        audio_path = (prompts_dir / audio_rel).resolve()
+        if not audio_path.is_file():
+            continue
+        pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", meta_path.stem).strip("_") or "zh"
+        profiles[pid] = {
+            "short_id": pid,
+            "name": str(meta.get("name") or pid),
+            "audio_path": audio_path,
+            "ref_text": ref_text,
+            "gender": str(meta.get("gender") or "female"),
+            "speed_scale": float(meta.get("speed_scale") or (1.12 if pid == "zh_female" else 1.08)),
+            "mtime": max(meta_path.stat().st_mtime, audio_path.stat().st_mtime),
+            "custom": False,
+        }
     return profiles
 
 
 def _discover_f5_profiles() -> dict[str, dict]:
     """Discover curated standard-Mandarin F5-TTS voices plus pure-Mandarin user reference clips."""
     profiles: dict[str, dict] = {}
-    prompts_dir = F5_MODEL_DIR / "prompts"
-    if prompts_dir.is_dir():
-        for meta_path in sorted(prompts_dir.glob("*.json")):
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            if not isinstance(meta, dict):
-                continue
-            audio_rel = str(meta.get("audio") or "").strip()
-            ref_text = str(meta.get("ref_text") or "").strip()
-            if not audio_rel or not ref_text:
-                continue
-            audio_path = (prompts_dir / audio_rel).resolve()
-            if not audio_path.is_file():
-                continue
-            pid = re.sub(r"[^a-zA-Z0-9_-]+", "_", meta_path.stem).strip("_") or "zh"
-            full_id = f"f5:{pid}"
-            profiles[full_id] = {
-                "id": full_id,
-                "name": str(meta.get("name") or pid),
-                "audio_path": audio_path,
-                "ref_text": ref_text,
-                "gender": str(meta.get("gender") or "female"),
-                "speed_scale": float(meta.get("speed_scale") or (1.12 if pid == "zh_female" else 1.08)),
-                "mtime": max(meta_path.stat().st_mtime, audio_path.stat().st_mtime),
-            }
-    # Also offer pure-Mandarin user reference clips (no Japanese kana in ref_text) via ultra-fast F5-TTS.
-    for clone_id, prof in _discover_profiles().items():
-        ref_text = prof.get("ref_text") or ""
-        if not ref_text or re.search(r"[\u3040-\u30ff]", ref_text):
+    for pid, prof in _discover_prompt_profiles().items():
+        full_id = f"f5:{pid}"
+        profiles[full_id] = {**prof, "id": full_id}
+    for pid, prof in _discover_user_refs().items():
+        if re.search(r"[\u3040-\u30ff]", prof["ref_text"]):
             continue
-        pid = clone_id.split(":", 1)[1]
         full_id = f"f5:{pid}"
         if full_id in profiles:
             continue
         profiles[full_id] = {
+            **prof,
             "id": full_id,
             "name": f"{prof['name']} · F5-TTS 极速中文",
-            "audio_path": prof["audio_path"],
-            "ref_text": ref_text,
-            "gender": prof["gender"],
             "speed_scale": 1.0,
-            "mtime": prof["mtime"],
         }
+    return profiles
+
+
+def _discover_fish_profiles() -> dict[str, dict]:
+    """Discover built-in studio voices plus all user reference clips (ZH & bilingual ZH/JA) for Fish S1-mini."""
+    profiles: dict[str, dict] = {}
+    for pid, prof in _discover_prompt_profiles().items():
+        full_id = f"fish:{pid}"
+        profiles[full_id] = {**prof, "id": full_id}
+    for pid, prof in _discover_user_refs().items():
+        full_id = f"fish:{pid}"
+        if full_id in profiles:
+            continue
+        profiles[full_id] = {**prof, "id": full_id}
     return profiles
 
 
@@ -347,6 +361,11 @@ class KokoroGpuEngine:
                 return cand, voices
         return None, None
 
+    def unload(self):
+        self._kokoro = None
+        self.ready = False
+        self.provider = ""
+
     def ensure_loaded(self):
         if self._kokoro is not None:
             return self._kokoro
@@ -359,7 +378,7 @@ class KokoroGpuEngine:
 
         opts = ort.SessionOptions()
         opts.log_severity_level = 3
-        # Cap ORT's CUDA arena so it coexists cleanly with FasterQwen3TTS CUDA Graphs on 8 GB GPUs.
+        # Cap ORT's CUDA arena so it coexists cleanly with Fish S1-mini & F5-TTS on 8 GB GPUs.
         cuda_opts = {
             "gpu_mem_limit": 768 * 1024 * 1024,
             "arena_extend_strategy": "kSameAsRequested",
@@ -464,6 +483,7 @@ class F5TtsZhEngine:
         self._model = None
         self._vocoder = None
         self._device = "cpu"
+        self._gpu_name = ""
         self._ref_cache: dict[tuple[str, float], tuple[object, str]] = {}
         self.ready = False
 
@@ -479,6 +499,11 @@ class F5TtsZhEngine:
         self._vocoder = None
         self._ref_cache.clear()
         self.ready = False
+
+    def unload(self):
+        self._kokoro = None
+        self.ready = False
+        self.provider = ""
 
     def ensure_loaded(self):
         if self._model is not None and self._vocoder is not None:
@@ -498,11 +523,12 @@ class F5TtsZhEngine:
         from omegaconf import OmegaConf
         from f5_tts.infer.utils_infer import load_model, load_vocoder
 
-        self._device = "cuda:0" if torch.cuda.is_available() else "cpu"
-        if self._device.startswith("cuda"):
-            # F5-TTS (~750 MiB VRAM) coexists cleanly alongside Qwen3-1.7B / CosyVoice 3 / Clone on 8 GB GPUs
-            # so F5 (ZH) + Qwen3/Cosy3 (JA) switches with ZERO model swapping. Only evict the heavy slot if
-            # free VRAM is genuinely tight (e.g. 4-6 GB GPUs).
+        if torch.cuda.is_available():
+            self._device = "cuda:0"
+            self._gpu_name = torch.cuda.get_device_name(0)
+            # F5-TTS (~750 MiB VRAM) coexists cleanly alongside Fish S1-mini (~3.5 GiB) on 8 GB GPUs
+            # so F5 (ZH) + Fish S1 (JA) switches with ZERO model swapping. Only evict the heavy slot
+            # if free VRAM is genuinely tight (e.g. 4-6 GB GPUs).
             try:
                 free_bytes, _ = torch.cuda.mem_get_info()
                 if free_bytes < int(1.3 * 1024**3):
@@ -513,6 +539,9 @@ class F5TtsZhEngine:
                 pass
             torch.set_float32_matmul_precision("high")
             torch.backends.cuda.matmul.allow_tf32 = True
+        else:
+            self._device = "cpu"
+            self._gpu_name = "CPU"
 
         model_cfg = OmegaConf.load(str(files("f5_tts").joinpath("configs/F5TTS_v1_Base.yaml")))
         model_cls = get_class(f"f5_tts.model.{model_cfg.model.backbone}")
@@ -610,164 +639,6 @@ class F5TtsZhEngine:
             print(f"F5-TTS warmup note: {exc}", file=sys.stderr, flush=True)
 
 
-class Qwen3CloneEngine:
-    def __init__(self, model_dir: Path):
-        self.model_dir = model_dir
-        self._model = None
-        self._use_faster = False
-        self._warmed = False
-        self._device = "cpu"
-        self._gpu_name = ""
-        self._prompt_cache: dict[tuple[str, float], object] = {}
-        self._profile_mtimes: dict[str, float] = {}
-
-    def unload(self):
-        self._model = None
-        self._use_faster = False
-        self._warmed = False
-        self._prompt_cache.clear()
-        self._profile_mtimes.clear()
-
-    def ensure_loaded(self):
-        _HEAVY_GPU.acquire("clone", self)
-        if self._model is not None:
-            return self._model
-        import torch
-
-        if not self.model_dir.is_dir():
-            raise RuntimeError(f"Qwen3-TTS model directory not found: {self.model_dir}")
-
-        if torch.cuda.is_available():
-            self._device = "cuda:0"
-            self._gpu_name = torch.cuda.get_device_name(0)
-            dtype = torch.bfloat16
-            torch.set_float32_matmul_precision("high")
-            torch.backends.cuda.matmul.allow_tf32 = True
-        else:
-            self._device = "cpu"
-            self._gpu_name = "CPU"
-            dtype = torch.float32
-
-        # Prefer FasterQwen3TTS (CUDA Graphs -> 5-6x speedup, RTF ~0.38x on RTX 5060)
-        if self._device.startswith("cuda"):
-            try:
-                from faster_qwen3_tts import FasterQwen3TTS
-                print(f"Loading FasterQwen3TTS (CUDA Graphs) on {self._device} ({self._gpu_name})...", flush=True)
-                self._model = FasterQwen3TTS.from_pretrained(
-                    str(self.model_dir),
-                    device=self._device,
-                    dtype=dtype,
-                    max_seq_len=512,
-                )
-                self._use_faster = True
-                print(f"FasterQwen3TTS CUDA Graph engine loaded on {self._device} ({self._gpu_name})", flush=True)
-                return self._model
-            except Exception as exc:
-                print(f"FasterQwen3TTS unavailable, falling back to eager Qwen3TTSModel: {exc}", file=sys.stderr, flush=True)
-
-        from qwen_tts import Qwen3TTSModel
-        print(f"Loading Qwen3-TTS-0.6B-Base on {self._device} ({self._gpu_name})...", flush=True)
-        load_kwargs = {"device_map": self._device, "dtype": dtype}
-        if self._device.startswith("cuda"):
-            load_kwargs["attn_implementation"] = "sdpa"
-        try:
-            self._model = Qwen3TTSModel.from_pretrained(str(self.model_dir), **load_kwargs)
-        except Exception:
-            load_kwargs.pop("attn_implementation", None)
-            self._model = Qwen3TTSModel.from_pretrained(str(self.model_dir), **load_kwargs)
-        print(f"Qwen3-TTS voice cloning ready on {self._device} ({self._gpu_name})", flush=True)
-        return self._model
-
-    def _get_prompt(self, profile: dict):
-        key = (profile["id"], profile["mtime"])
-        cached = self._prompt_cache.get(key)
-        if cached is not None:
-            return cached
-        model = self.ensure_loaded()
-        audio_arr, sr = _load_audio_array(profile["audio_path"])
-        prompt = model.create_voice_clone_prompt(
-            ref_audio=(audio_arr, sr),
-            ref_text=profile["ref_text"] or None,
-            x_vector_only_mode=profile["x_vector_only"],
-        )
-        self._prompt_cache = {k: v for k, v in self._prompt_cache.items() if k[0] != profile["id"]}
-        self._prompt_cache[key] = prompt
-        return prompt
-
-    def synthesize(self, text: str, language: str, voice_id: str, speed: float = 1.0) -> bytes:
-        profiles = _discover_profiles()
-        if not profiles:
-            raise ValueError("尚未放入参考录音，请先将参考音频放到 data/voice_ref/。")
-        profile = profiles.get(voice_id) or next(iter(profiles.values()))
-        lang_lower = (language or "").strip().lower()
-        lang_name = "Japanese" if lang_lower.startswith("ja") else "Chinese"
-        max_tokens = max(72, min(360, len(text) * 8))
-        import torch
-        with _GPU_LOCK:
-            model = self.ensure_loaded()
-            if self._use_faster:
-                prev_mtime = self._profile_mtimes.get(profile["id"])
-                if prev_mtime is not None and prev_mtime != profile["mtime"]:
-                    getattr(model, "_voice_prompt_cache", {}).clear()
-                self._profile_mtimes[profile["id"]] = profile["mtime"]
-                # Keep append_silence=True on the ICL reference audio so the final Mandarin
-                # phoneme never bleeds into Japanese synthesis or suppresses EOS; _trim_edges()
-                # strips any excess leading/trailing silence from the synthesized waveform.
-                wavs, sr = model.generate_voice_clone(
-                    text=text,
-                    language=lang_name,
-                    ref_audio=str(profile["audio_path"]),
-                    ref_text=profile["ref_text"] or "",
-                    xvec_only=profile["x_vector_only"],
-                    max_new_tokens=max_tokens,
-                    append_silence=True,
-                )
-            else:
-                with torch.inference_mode():
-                    prompt = self._get_prompt(profile)
-                    wavs, sr = model.generate_voice_clone(
-                        text=text,
-                        language=lang_name,
-                        voice_clone_prompt=prompt,
-                        max_new_tokens=max_tokens,
-                    )
-        if not wavs or len(wavs[0]) == 0:
-            raise RuntimeError("Qwen3-TTS returned empty audio")
-        wav = wsola_time_stretch(np.asarray(wavs[0], dtype=np.float32), int(sr), speed)
-        return _pcm16_wav(wav, int(sr))
-
-    def warm(self):
-        if not self.model_dir.is_dir() or not _discover_profiles():
-            return
-        with _GPU_LOCK:
-            try:
-                model = self.ensure_loaded()
-                profiles = _discover_profiles()
-                if profiles:
-                    first = profiles.get("clone:friend_zh") or next(iter(profiles.values()))
-                    if self._warmed and self._model is not None:
-                        return
-                    if self._use_faster:
-                        model.generate_voice_clone(
-                            text="好。",
-                            language="Chinese",
-                            ref_audio=str(first["audio_path"]),
-                            ref_text=first["ref_text"] or "",
-                            xvec_only=first["x_vector_only"],
-                            max_new_tokens=16,
-                            append_silence=True,
-                        )
-                        self._profile_mtimes[first["id"]] = first["mtime"]
-                        self._warmed = True
-                        print(f"FasterQwen3TTS CUDA graphs captured & warmed: {first['id']} ({first['name']})", flush=True)
-                    else:
-                        self._get_prompt(first)
-                        self._warmed = True
-                        print(f"Pre-encoded voice clone prompt: {first['id']} ({first['name']})", flush=True)
-            except Exception as exc:
-                print(f"Voice clone warmup note: {exc}", file=sys.stderr, flush=True)
-
-
 class CloneHandler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -783,40 +654,37 @@ class CloneHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _catalog_payload(self):
-        profiles = _discover_profiles()
         f5_profiles = _discover_f5_profiles() if self.server.f5.weights_available() else {}
-        q17_zh, q17_ja = self.server.qwen17b.list_voices()
-        cv3_zh, cv3_ja = self.server.cosy3.list_voices()
+        _, sbv2_ja = self.server.sbv2.list_voices()
+        s2_zh, s2_ja = self.server.s2pro.list_voices()
         fish_zh, fish_ja = self.server.fish.list_voices()
         gpu_name = (
-            self.server.qwen17b._gpu_name
-            or self.server.engine._gpu_name
+            self.server.sbv2._gpu_name
+            or self.server.fish._gpu_name
+            or self.server.f5._gpu_name
             or self.server.kokoro.provider
         )
         return {
             "ready": True,
-            "service": "openmaic-voice-clone",
-            "device": "cuda:0" if (self.server.kokoro.ready or _HEAVY_GPU.active_name) else "cpu",
+            "service": "openmaic-gpu-speech",
+            "device": "cuda:0" if (self.server.kokoro.ready or self.server.f5.ready or _HEAVY_GPU.active_name) else "cpu",
             "gpu": gpu_name,
             "activeHeavyEngine": _HEAVY_GPU.active_name,
             "warmingEngine": _get_warming_engine(),
-            "fasterCudaGraph": self.server.qwen17b._use_faster or self.server.engine._use_faster,
-            "qwen17bReady": self.server.qwen17b.weights_available(),
-            "qwen17bWarmed": self.server.qwen17b._warmed,
-            "cosy3Ready": self.server.cosy3.weights_available(),
-            "cosy3Warmed": self.server.cosy3._warmed,
+            "sbv2Ready": self.server.sbv2.weights_available(),
+            "sbv2Warmed": self.server.sbv2._warmed,
+            "s2proReady": self.server.s2pro.weights_available(),
+            "s2proWarmed": self.server.s2pro._warmed,
             "fishReady": self.server.fish.weights_available(),
             "fishWarmed": self.server.fish._warmed,
-            "cloneWarmed": self.server.engine._warmed,
             "f5Ready": self.server.f5.ready or self.server.f5.weights_available(),
             "f5Warmed": self.server.f5.ready,
             "kokoroGpu": self.server.kokoro.ready,
             "kokoroProvider": self.server.kokoro.provider,
             "kokoroModel": self.server.kokoro.model_name,
-            "qwen17bZhVoices": q17_zh,
-            "qwen17bJaVoices": q17_ja,
-            "cosy3ZhVoices": cv3_zh,
-            "cosy3JaVoices": cv3_ja,
+            "sbv2JaVoices": sbv2_ja,
+            "s2proZhVoices": s2_zh,
+            "s2proJaVoices": s2_ja,
             "fishZhVoices": fish_zh,
             "fishJaVoices": fish_ja,
             "f5Voices": [
@@ -829,17 +697,6 @@ class CloneHandler(BaseHTTPRequestHandler):
                 }
                 for p in f5_profiles.values()
             ],
-            "voices": [
-                {
-                    "id": p["id"],
-                    "name": p["name"],
-                    "engine": "qwen3-clone",
-                    "gender": p["gender"],
-                    "blendable": False,
-                    "hasRefText": bool(p["ref_text"]),
-                }
-                for p in profiles.values()
-            ],
         }
 
     def do_GET(self):
@@ -849,14 +706,12 @@ class CloneHandler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "Unknown path"})
 
     def _is_target_warmed(self, target: str) -> bool:
-        if target == "qwen17b":
-            return bool(self.server.qwen17b._warmed and self.server.qwen17b._model is not None)
-        if target == "cosy3":
-            return bool(self.server.cosy3._warmed and self.server.cosy3._cv is not None)
+        if target == "sbv2":
+            return bool(self.server.sbv2._warmed and self.server.sbv2._bert_ready)
+        if target == "s2pro":
+            return bool(self.server.s2pro._warmed and self.server.s2pro._server_healthy())
         if target == "fish":
             return bool(self.server.fish._warmed and self.server.fish._llama is not None)
-        if target == "clone":
-            return bool(self.server.engine._warmed and self.server.engine._model is not None)
         if target == "f5":
             return bool(self.server.f5.ready and self.server.f5._model is not None)
         if target == "kokoro":
@@ -873,16 +728,15 @@ class CloneHandler(BaseHTTPRequestHandler):
             _WARM_INFLIGHT.add(target)
         _set_warming_engine(target)
         try:
-            if target == "qwen17b":
-                self.server.qwen17b.warm()
-            elif target == "cosy3":
-                vid = voice_hint if voice_hint.lower().startswith("cosy3:") else "cosy3:zh_female"
-                self.server.cosy3.warm(vid)
+            if target == "sbv2":
+                vid = voice_hint if voice_hint.lower().startswith("sbv2:") else "sbv2:jvnv_f1"
+                self.server.sbv2.warm(vid)
+            elif target == "s2pro":
+                vid = voice_hint if voice_hint.lower().startswith("s2pro:") else "s2pro:zh_female"
+                self.server.s2pro.warm(vid)
             elif target == "fish":
                 vid = voice_hint if voice_hint.lower().startswith("fish:") else "fish:zh_female"
                 self.server.fish.warm(vid)
-            elif target == "clone":
-                self.server.engine.warm()
             elif target == "f5":
                 self.server.f5.warm()
         finally:
@@ -924,9 +778,11 @@ class CloneHandler(BaseHTTPRequestHandler):
                         },
                     )
                 hint = zh_voice or ja_voice or voice_id
+
                 def _bg_warm():
                     for tgt in pending:
                         self._run_warm_target(tgt, hint)
+
                 threading.Thread(target=_bg_warm, daemon=True).start()
                 return self.reply(
                     202,
@@ -941,11 +797,10 @@ class CloneHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self.reply(400, {"ok": False, "error": str(exc)})
         if self.path not in (
-            "/v1/clone",
             "/v1/kokoro",
             "/v1/f5",
-            "/v1/qwen17b",
-            "/v1/cosy3",
+            "/v1/sbv2",
+            "/v1/s2pro",
             "/v1/fish",
             "/v1/audio/speech",
         ):
@@ -967,6 +822,10 @@ class CloneHandler(BaseHTTPRequestHandler):
             speed = float(payload.get("speed") or 1.0)
             tone = str(payload.get("tone") or "calm").strip().lower()
             if self.path == "/v1/kokoro":
+                # Keep Kokoro off GPU VRAM while 5.4 GB Fish S2-Pro Q6_K owns the GPU;
+                # engine.py seamlessly falls back to local CPU Kokoro INT8 ONNX (0 MB VRAM).
+                if _HEAVY_GPU.active_name == "s2pro":
+                    return self.reply(503, {"error": "GPU reserved for S2-Pro; use CPU Kokoro fallback"})
                 wav_bytes = self.server.kokoro.synthesize(
                     text=text,
                     language=language,
@@ -979,20 +838,19 @@ class CloneHandler(BaseHTTPRequestHandler):
             if self.path == "/v1/f5":
                 wav_bytes = self.server.f5.synthesize(text=text, voice_id=voice_id, speed=speed)
                 return self.reply(200, wav_bytes, "audio/wav")
-            if self.path == "/v1/qwen17b":
-                wav_bytes = self.server.qwen17b.synthesize(
+            if self.path == "/v1/sbv2":
+                wav_bytes = self.server.sbv2.synthesize(
+                    text=text, voice_id=voice_id, tone=tone, speed=speed
+                )
+                return self.reply(200, wav_bytes, "audio/wav")
+            if self.path == "/v1/s2pro":
+                wav_bytes = self.server.s2pro.synthesize(
                     text=text, language=language, voice_id=voice_id, tone=tone, speed=speed
                 )
                 return self.reply(200, wav_bytes, "audio/wav")
-            if self.path == "/v1/cosy3":
-                wav_bytes = self.server.cosy3.synthesize(text=text, language=language, voice_id=voice_id, speed=speed)
-                return self.reply(200, wav_bytes, "audio/wav")
-            if self.path == "/v1/fish":
-                wav_bytes = self.server.fish.synthesize(
-                    text=text, language=language, voice_id=voice_id, tone=tone, speed=speed
-                )
-                return self.reply(200, wav_bytes, "audio/wav")
-            wav_bytes = self.server.engine.synthesize(text=text, language=language, voice_id=voice_id, speed=speed)
+            wav_bytes = self.server.fish.synthesize(
+                text=text, language=language, voice_id=voice_id, tone=tone, speed=speed
+            )
             return self.reply(200, wav_bytes, "audio/wav")
         except ValueError as exc:
             self.reply(422, {"error": str(exc)})
@@ -1006,14 +864,35 @@ class CloneHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     kokoro_gpu = KokoroGpuEngine(KOKORO_DIR)
     f5_engine = F5TtsZhEngine(F5_MODEL_DIR)
-    clone_engine = Qwen3CloneEngine(MODEL_DIR)
-    qwen17b_engine = Qwen3CustomVoiceEngine(QWEN17B_DIR, _HEAVY_GPU, _pcm16_wav)
-    cosy3_engine = CosyVoice3Engine(COSY3_DIR, COSY_REPO, _HEAVY_GPU, _discover_f5_profiles, _load_audio_array, _pcm16_wav)
-    fish_engine = FishS1MiniEngine(FISH_DIR, FISH_REPO, _HEAVY_GPU, _discover_f5_profiles, _load_audio_array, _pcm16_wav)
+    sbv2_engine = StyleBertVits2Engine(SBV2_BERT_DIR, SBV2_VOICES_DIR, _HEAVY_GPU, _pcm16_wav)
+    s2pro_engine = FishS2ProEngine(
+        S2PRO_DIR,
+        LLAMA_CPP_DIR,
+        S2PRO_PORT,
+        _HEAVY_GPU,
+        _discover_fish_profiles,
+        _load_audio_array,
+        _pcm16_wav,
+    )
+    fish_engine = FishS1MiniEngine(
+        FISH_DIR,
+        FISH_REPO,
+        _HEAVY_GPU,
+        _discover_fish_profiles,
+        _load_audio_array,
+        _pcm16_wav,
+    )
 
-    def _reclaim_f5_locked(reason: str = ""):
+    def _reclaim_lightweight_locked(reason: str = ""):
+        reclaimed = []
         if f5_engine._model is not None or f5_engine._vocoder is not None:
             f5_engine.unload()
+            reclaimed.append("F5-TTS")
+        if kokoro_gpu._kokoro is not None:
+            with _KOKORO_GPU_LOCK:
+                kokoro_gpu.unload()
+            reclaimed.append("Kokoro-GPU")
+        if reclaimed:
             gc.collect()
             try:
                 import torch
@@ -1022,31 +901,31 @@ if __name__ == "__main__":
                     torch.cuda.empty_cache()
             except Exception:
                 pass
-            print(f"Reclaimed F5-TTS VRAM: {reason}", flush=True)
+            print(f"Reclaimed {' + '.join(reclaimed)} VRAM: {reason}", flush=True)
 
-    _HEAVY_GPU.set_hooks(on_activate=_save_last_engine, reclaim_lightweight=_reclaim_f5_locked)
+    _HEAVY_GPU.set_hooks(on_activate=_save_last_engine, reclaim_lightweight=_reclaim_lightweight_locked)
 
     def _warm_preferred_heavy():
         preferred = _load_last_engine()
         order = [preferred] if preferred else []
-        for fallback in ("qwen17b", "f5", "clone"):
+        for fallback in ("sbv2", "fish", "f5"):
             if fallback not in order:
                 order.append(fallback)
         for name in order:
-            if name == "qwen17b" and qwen17b_engine.weights_available():
-                _set_warming_engine("qwen17b")
+            if name == "sbv2" and sbv2_engine.weights_available():
+                _set_warming_engine("sbv2")
                 try:
-                    qwen17b_engine.warm()
+                    sbv2_engine.warm()
                 finally:
-                    if _get_warming_engine() == "qwen17b":
+                    if _get_warming_engine() == "sbv2":
                         _set_warming_engine("")
                 return
-            if name == "cosy3" and cosy3_engine.weights_available():
-                _set_warming_engine("cosy3")
+            if name == "s2pro" and s2pro_engine.weights_available():
+                _set_warming_engine("s2pro")
                 try:
-                    cosy3_engine.warm()
+                    s2pro_engine.warm()
                 finally:
-                    if _get_warming_engine() == "cosy3":
+                    if _get_warming_engine() == "s2pro":
                         _set_warming_engine("")
                 return
             if name == "fish" and fish_engine.weights_available():
@@ -1055,14 +934,6 @@ if __name__ == "__main__":
                     fish_engine.warm()
                 finally:
                     if _get_warming_engine() == "fish":
-                        _set_warming_engine("")
-                return
-            if name == "clone" and clone_engine.model_dir.is_dir() and _discover_profiles():
-                _set_warming_engine("clone")
-                try:
-                    clone_engine.warm()
-                finally:
-                    if _get_warming_engine() == "clone":
                         _set_warming_engine("")
                 return
             if name == "f5" and f5_engine.weights_available() and _discover_f5_profiles():
@@ -1074,20 +945,20 @@ if __name__ == "__main__":
                         _set_warming_engine("")
                 return
 
-    # Warm lightweight Kokoro FP16 GPU (ONNX) and the user's last-used PyTorch GPU engine IN PARALLEL
-    # so cold-start warmup finishes faster and immediately loads whichever engine the user actually uses.
-    threading.Thread(target=kokoro_gpu.warm, daemon=True).start()
+    # Warm lightweight Kokoro FP16 GPU (unless last engine was S2-Pro Q6_K, which reserves all VRAM)
+    # and the user's active GPU engine IN PARALLEL.
+    if _load_last_engine() != "s2pro":
+        threading.Thread(target=kokoro_gpu.warm, daemon=True).start()
     threading.Thread(target=_warm_preferred_heavy, daemon=True).start()
     with ThreadingHTTPServer((HOST, PORT), CloneHandler) as server:
         server.daemon_threads = True
-        server.engine = clone_engine
         server.f5 = f5_engine
-        server.qwen17b = qwen17b_engine
-        server.cosy3 = cosy3_engine
+        server.sbv2 = sbv2_engine
+        server.s2pro = s2pro_engine
         server.fish = fish_engine
         server.kokoro = kokoro_gpu
         print(
-            f"GPU speech server (Kokoro FP16 + Qwen3-1.7B + CosyVoice 3 + Fish S1-mini + F5-TTS) ready on http://{HOST}:{PORT}",
+            f"GPU speech server (SBV2 + Fish S2-Pro Q6_K + Fish S1-mini + F5-TTS + Kokoro FP16) ready on http://{HOST}:{PORT}",
             flush=True,
         )
         server.serve_forever()

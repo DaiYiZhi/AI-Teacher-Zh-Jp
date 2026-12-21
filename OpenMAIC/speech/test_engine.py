@@ -56,20 +56,20 @@ class SpeechTests(unittest.TestCase):
     def test_isolated_sounds_do_not_start_a_generative_voice(self):
         samples = np.ones(7200, dtype=np.float32) * 500
         with patch.object(engine, "_synth_kokoro", return_value=(samples, 24000)) as kokoro, \
-             patch.object(engine, "_synth_qwen17b") as qwen, \
-             patch.object(engine, "_synth_voice_clone") as clone:
+             patch.object(engine, "_synth_fish") as fish, \
+             patch.object(engine, "_synth_s2pro") as s2pro:
             for text, lang, voice, expected in (
-                ("で", "ja", "qwen17b:Ono_Anna", "jf_alpha"),
-                ("を。", "ja", "qwen17b:Ono_Anna", "jf_alpha"),
-                ("が", "ja", "clone:sample", "jf_alpha"),
-                ("和", "zh", "qwen17b:Serena", "zf_xiaoxiao"),
+                ("で", "ja", "fish:zh_female", "jf_alpha"),
+                ("を。", "ja", "s2pro:zh_female", "jf_alpha"),
+                ("が", "ja", "fish:friend_zh", "jf_alpha"),
+                ("和", "zh", "s2pro:zh_female", "zf_xiaoxiao"),
             ):
                 with self.subTest(text=text):
                     _, tag = reference_wav_with_meta(text, lang, voice=voice)
                     self.assertEqual(tag, f"kokoro-{lang}:{expected}")
                     self.assertEqual(kokoro.call_args.kwargs['voice'], expected)
-            qwen.assert_not_called()
-            clone.assert_not_called()
+            fish.assert_not_called()
+            s2pro.assert_not_called()
 
     @unittest.skipUnless(os.name == "nt", "Windows eSpeak path handling")
     def test_espeak_uses_ascii_relative_bundled_dictionary_under_unicode_root(self):
@@ -319,24 +319,33 @@ class SpeechTests(unittest.TestCase):
 
     def test_flagship_gpu_voice_routing_and_catalog_priority(self):
         fake_pcm = np.sin(np.arange(4800, dtype=np.float32) / 10.0) * 6000.0
-        with patch.object(engine, "_synth_qwen17b", return_value=(fake_pcm, 24000)) as m_qwen, \
-             patch.object(engine, "_synth_cosy3", return_value=(fake_pcm, 24000)) as m_cosy, \
+        with patch.object(engine, "_synth_f5_zh", return_value=(fake_pcm, 24000)) as m_f5, \
+             patch.object(engine, "_synth_sbv2", return_value=(fake_pcm, 44100)) as m_sbv2, \
+             patch.object(engine, "_synth_s2pro", return_value=(fake_pcm, 44100)) as m_s2pro, \
              patch.object(engine, "_synth_fish", return_value=(fake_pcm, 44100)) as m_fish:
-            wav1, tag1 = reference_wav_with_meta("你好。", "zh", voice="qwen17b:Serena", speed=1.15)
-            self.assertEqual(tag1, "qwen3-17b:qwen17b:Serena")
-            m_qwen.assert_called_once_with("你好", "zh", "qwen17b:Serena", tone="calm", speed=1.15)
+            wav1, tag1 = reference_wav_with_meta("你好，欢迎来到课堂。", "zh", voice="f5:zh_female", speed=1.15)
+            self.assertEqual(tag1, "f5-tts:f5:zh_female")
+            m_f5.assert_called_once_with("你好，欢迎来到课堂", "f5:zh_female", speed=1.15)
             with wave.open(io.BytesIO(wav1), "rb") as w:
                 self.assertEqual(w.getframerate(), 24000)
 
-            wav2, tag2 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="cosy3:zh_female", speed=0.85)
-            self.assertEqual(tag2, "cosyvoice3:cosy3:zh_female")
-            m_cosy.assert_called_once_with("とうきょうははじめてなんです。", "ja", "cosy3:zh_female", speed=0.85)
-            with wave.open(io.BytesIO(wav2), "rb") as w:
-                self.assertEqual(w.getframerate(), 24000)
+            # Style-Bert-VITS2 preserves Japanese Kanji (strips inline furigana only) for DeBERTa pitch-accent accuracy!
+            wav_sbv2, tag_sbv2 = reference_wav_with_meta("東京（とうきょう）は初めてなんです。", "ja", voice="sbv2:jvnv_f1", speed=0.95)
+            self.assertEqual(tag_sbv2, "sbv2:sbv2:jvnv_f1")
+            m_sbv2.assert_called_once_with("東京は初めてなんです。", "sbv2:jvnv_f1", tone="calm", speed=0.95)
+            with wave.open(io.BytesIO(wav_sbv2), "rb") as w:
+                self.assertEqual(w.getframerate(), 44100)
+
+            # Multilingual Fish S2-Pro converts Japanese Kanji to Hiragana so Kanji is never read as Chinese
+            wav_s2, tag_s2 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="s2pro:zh_female", speed=1.0)
+            self.assertEqual(tag_s2, "fish-s2:s2pro:zh_female")
+            m_s2pro.assert_called_once_with("とうきょうははじめてなんです。", "ja", "s2pro:zh_female", tone="calm", speed=1.0)
+            with wave.open(io.BytesIO(wav_s2), "rb") as w:
+                self.assertEqual(w.getframerate(), 44100)
 
             wav3, tag3 = reference_wav_with_meta("東京は初めてなんです。", "ja", voice="fish:zh_female", speed=0.9)
             self.assertEqual(tag3, "fish-s1:fish:zh_female")
-            m_fish.assert_called_once_with("とうきょうははじめてなんです。", "ja", "fish:zh_female", tone="calm", speed=0.9)
+            m_fish.assert_called_with("とうきょうははじめてなんです。", "ja", "fish:zh_female", tone="calm", speed=0.9)
             with wave.open(io.BytesIO(wav3), "rb") as w:
                 self.assertEqual(w.getframerate(), 44100)
 
@@ -358,27 +367,25 @@ class SpeechTests(unittest.TestCase):
         fake_sidecar = {
             "ready": True,
             "gpu": "RTX 5060",
-            "activeHeavyEngine": "qwen17b",
+            "activeHeavyEngine": "sbv2",
             "kokoroGpu": True,
-            "qwen17bReady": True,
-            "qwen17bZhVoices": [{"id": "qwen17b:Serena", "name": "Serena", "engine": "qwen3-17b", "gender": "female", "blendable": False}],
-            "qwen17bJaVoices": [{"id": "qwen17b:Ono_Anna", "name": "Ono_Anna", "engine": "qwen3-17b", "gender": "female", "blendable": False}],
-            "cosy3Ready": True,
-            "cosy3ZhVoices": [{"id": "cosy3:zh_female", "name": "Cosy", "engine": "cosyvoice3", "gender": "female", "blendable": False}],
-            "cosy3JaVoices": [{"id": "cosy3:zh_female", "name": "Cosy", "engine": "cosyvoice3", "gender": "female", "blendable": False}],
+            "sbv2Ready": True,
+            "sbv2JaVoices": [{"id": "sbv2:jvnv_f1", "name": "JVNV F1", "engine": "sbv2", "gender": "female", "blendable": False}],
+            "s2proReady": True,
+            "s2proZhVoices": [{"id": "s2pro:zh_female", "name": "S2Pro", "engine": "fish-s2", "gender": "female", "blendable": False}],
+            "s2proJaVoices": [{"id": "s2pro:zh_female", "name": "S2Pro", "engine": "fish-s2", "gender": "female", "blendable": False}],
             "fishReady": True,
             "fishZhVoices": [{"id": "fish:zh_female", "name": "Fish", "engine": "fish-s1", "gender": "female", "blendable": False}],
             "fishJaVoices": [{"id": "fish:zh_female", "name": "Fish", "engine": "fish-s1", "gender": "female", "blendable": False}],
             "f5Ready": True,
             "f5Voices": [{"id": "f5:zh_female", "name": "F5", "engine": "f5-tts", "gender": "female", "blendable": False}],
-            "voices": [],
         }
         with patch.object(engine, "_fetch_clone_voices", return_value=fake_sidecar):
             cat = engine.list_local_voices()
-            self.assertEqual(cat["defaultZhVoice"], "qwen17b:Serena")
-            self.assertEqual(cat["defaultJaVoice"], "qwen17b:Ono_Anna")
-            self.assertTrue(cat["qwen17bReady"])
-            self.assertTrue(cat["cosy3Ready"])
+            self.assertEqual(cat["defaultZhVoice"], "f5:zh_female")
+            self.assertEqual(cat["defaultJaVoice"], "sbv2:jvnv_f1")
+            self.assertTrue(cat["sbv2Ready"])
+            self.assertTrue(cat["s2proReady"])
             self.assertTrue(cat["fishReady"])
 
     def test_zhja_bilingual_asr_blocks_english_hallucination_and_pads_audio(self):
@@ -415,20 +422,20 @@ class SpeechTests(unittest.TestCase):
     def test_warm_endpoint_and_warm_target_resolution(self):
         import clone_server
 
-        # Conflicting heavy engines only warm the primary heavy slot (never thrash back and forth)
+        # Conflicting heavy engines (e.g. Fish S1 + S2-Pro) only warm the primary heavy slot
         self.assertEqual(
-            clone_server._resolve_warm_targets(zh_voice="cosy3:zh_female", ja_voice="qwen17b:Ono_Anna"),
-            ["cosy3"],
+            clone_server._resolve_warm_targets(zh_voice="fish:zh_female", ja_voice="s2pro:zh_female"),
+            ["fish"],
         )
-        # Lightweight F5-TTS (~750 MB) coexists cleanly alongside Qwen3-1.7B
+        # Lightweight F5-TTS (~750 MB) coexists cleanly alongside Style-Bert-VITS2 (~2.0 GB)
         self.assertEqual(
-            clone_server._resolve_warm_targets(zh_voice="f5:zh_female", ja_voice="qwen17b:Ono_Anna"),
-            ["qwen17b", "f5"],
+            clone_server._resolve_warm_targets(zh_voice="f5:zh_female", ja_voice="sbv2:jvnv_f1"),
+            ["sbv2", "f5"],
         )
-        # Lightweight Kokoro coexists with heavy engine
+        # Lightweight Kokoro coexists with Fish S1-mini
         self.assertEqual(
-            clone_server._resolve_warm_targets(zh_voice="cosy3:zh_female", ja_voice="jf_alpha"),
-            ["cosy3", "kokoro"],
+            clone_server._resolve_warm_targets(zh_voice="fish:zh_female", ja_voice="jf_alpha"),
+            ["fish", "kokoro"],
         )
 
         with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
@@ -440,20 +447,20 @@ class SpeechTests(unittest.TestCase):
                 fake_warm = {
                     "ok": True,
                     "status": "warming",
-                    "targets": ["cosy3"],
+                    "targets": ["fish"],
                     "activeHeavyEngine": "",
-                    "warmingEngine": "cosy3",
+                    "warmingEngine": "fish",
                 }
                 with patch("server.warm_local_voice", return_value=fake_warm) as m_warm:
-                    body = json.dumps({"zhVoice": "cosy3:zh_female", "jaVoice": "cosy3:zh_female"}).encode("utf-8")
+                    body = json.dumps({"zhVoice": "fish:zh_female", "jaVoice": "fish:zh_female"}).encode("utf-8")
                     conn.request("POST", "/v1/warm", body, {"Content-Type": "application/json"})
                     resp = conn.getresponse()
                     self.assertEqual(resp.status, 202)
                     self.assertEqual(json.load(resp), fake_warm)
                     m_warm.assert_called_once_with(
                         voice="",
-                        zh_voice="cosy3:zh_female",
-                        ja_voice="cosy3:zh_female",
+                        zh_voice="fish:zh_female",
+                        ja_voice="fish:zh_female",
                         engine_name="",
                     )
             finally:

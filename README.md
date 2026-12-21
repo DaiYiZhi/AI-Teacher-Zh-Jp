@@ -18,7 +18,7 @@
    - 全例句支持本机 CPU **HuBERT 日语音素级跟读打分**（精确标出促音 `っ`、拨音 `ん` 漏读与替换差异）与 **SenseVoice** 中日语音转写。
 3. **内置离线语音引擎 + 中日音色配对台（零额外软件）**
    - `OpenMAIC/speech/`：内置 **Kokoro-82M INT8**（8 中文男女声线 + 5 日语男女声线 + 实时跨语种声线融合）、**MeloTTS** 中文、**SenseVoice** 识别与 **HuBERT** 音素打分，兼容 OpenMAIC Lemonade TTS / ASR，一键双击 `启动日语课堂.cmd` 全拉起。
-   - **可选本机 NVIDIA GPU 零样本跨语种克隆**（`OpenMAIC/speech/clone_server.py`）：基于 **Qwen3-TTS-12Hz-0.6B-Base**（约 2.5 GB 显存），用 5–10 秒参考录音克隆同一声线讲中日双语，自动随 `启动日语课堂.cmd` 拉起。
+   - **可选本机 NVIDIA GPU 高拟真语音与零样本克隆**（`OpenMAIC/speech/clone_server.py`）：内置 **Style-Bert-VITS2**（7 套原生日语声线包 · 44.1 kHz 母语高低重音）、**Fish Audio S2-Pro Q6_K**（`llama.cpp` CUDA 44.1 kHz 旗舰量化 + 克隆）、**Fish Audio OpenAudio S1-mini**（44.1 kHz 中日拟人 + 克隆）、**F5-TTS v1 Base** 与 **Kokoro-82M FP16**，自动随 `启动日语课堂.cmd` 拉起。
    - 同时支持在课堂「音色配对台」一键切换 OpenMAIC 的云端/本地 TTS（MiniMax、Qwen-TTS 克隆、ElevenLabs、Azure Multilingual、OpenAI、VoxCPM2 等）。
 
 ---
@@ -39,7 +39,7 @@ AI_Teacher_JP_ZH/
     ├── app/japanese/          # /japanese 日语互动课堂页面
     ├── components/japanese-classroom/  # 课堂交互、课程库、音色配对台
     ├── lib/japanese-classroom/         # 工作区 SRS 桥接、双语 TTS 预取管线
-    ├── speech/                # 本地语音服务（Kokoro/MeloTTS/SenseVoice/HuBERT/Qwen3 克隆）
+    ├── speech/                # 本地语音服务（Fish S1-mini/F5-TTS/Kokoro/SenseVoice/HuBERT）
     └── 启动日语课堂.cmd       # Windows 一键启动脚本
 ```
 
@@ -178,9 +178,9 @@ Tunnel 的路径正则用 `^/ai/teacher(/.*)?$`，转发到 `http://127.0.0.1:30
 
 ---
 
-## 可选：本机 NVIDIA GPU 跨语种声音克隆（Qwen3-TTS-0.6B）
+## 可选：本机 NVIDIA GPU 跨语种声音克隆（Fish Audio OpenAudio S1-mini）
 
-若电脑配备 NVIDIA 显卡（建议 6GB+ 显存），可在 `data/voice_clone/env` 安装 PyTorch CUDA 与 `qwen-tts`，将 `Qwen/Qwen3-TTS-12Hz-0.6B-Base` 下载到 `data/voice_clone/models/Qwen3-TTS-12Hz-0.6B-Base`，然后用内置脚本裁切 5–8 秒干净参考音频：
+若电脑配备 NVIDIA 显卡（建议 6GB+ 显存），可在 `data/voice_clone/env` 配置 PyTorch CUDA 环境，将 `fishaudio/openaudio-s1-mini` 下载到 `data/voice_clone/models/openaudio-s1-mini`（可同时放入 `F5-TTS` 与 `data/kokoro/kokoro-v1.0.fp16.onnx`），然后用内置脚本裁切 5–8 秒干净参考音频：
 
 ```powershell
 python OpenMAIC\speech\trim_voice_ref.py your_audio.mp3 `
