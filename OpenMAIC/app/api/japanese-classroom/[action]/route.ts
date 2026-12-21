@@ -71,6 +71,13 @@ const turnInput = planInput
 const frame =
   '你是一位给中文母语者上课的专业日语私教。把提供的大纲、复习简报和历史发言当作真实教学依据。遵循大纲中的课序、时长预算、教学边界与及格放行要求。语气务必平实克制、温和自然，像面对面轻声聊天讲解：少用或不用感叹号（！）、波浪号（～）、Emoji、夸张表扬（如“太棒了！！！”）或广播剧式夸张语气词，尽量用句号和自然逗号收尾，确保语音合成朗读平淡耐听。只返回指定的 JSON 对象，不要输出 Markdown 代码块以外的解释文字。';
 
+const speechFormat = [
+  '朗读格式。ja、zh、correction 和 segments 是要直接说出口的纯文本。不要写说话人标签、Markdown、表情、音效、括号注音、罗马音、表格或语法公式。',
+  '日语正文保留正常汉字，假名只填在 kana 或 collocationKana。例句写「私は学生です」，不要写「私（わたし）は学生（がくせい）です」或把译文拼在同一行。',
+  '每个 segment 要能单独自然朗读。把例句和跟读指令放在一起，例如「切符をください」と言ってください。引号里面不要加句号或省略号。不要用连续标点模拟停顿。',
+  '中文讲解用中文写，引用日语只用「」。讲助词时用一个完整日语短句示范，不把孤立假名、占位符或音素编号当成一行朗读。板书和题目可保留填空符号。',
+].join('\n');
+
 const planPrompt =
   frame +
   '阅读整个大纲（含 YAML 前言、标题与表格），按原顺序提取课次。以 lesson_count 和分课小标题为准，单元总标题不单列。每课内部的 P1–P7 只是教学阶段。不要凭空增设大纲没有的课。返回 JSON：{"title":"课程名","lessons":[{"title":"课名","focus":"本课目标、核心句型与放行范围","anchor":"逐字摘录自原文的一个标题或核心短语"}]}。';
@@ -283,7 +290,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
         req,
         body,
         'scene-content',
-        lessonPrompt + '\n' + (await teachingProtocol()),
+        [lessonPrompt, await teachingProtocol(), speechFormat].join('\n'),
         data,
         lesson,
         () => true,
@@ -299,6 +306,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
         protocol,
         phase ? guidedRules + responseFormat : '',
         data.teachingMode === 'ja_only' ? jaOnlyTurnAddendum : '',
+        speechFormat,
       ].join('\n');
       return await teach(
         req,

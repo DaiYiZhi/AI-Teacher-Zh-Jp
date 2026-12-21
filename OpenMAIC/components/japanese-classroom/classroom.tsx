@@ -886,8 +886,10 @@ function LiveCallRoom({
           play(jaLines, (_chunkIdx, chunk) => {
             setActiveSegIdx(typeof chunk.segmentIndex === 'number' ? chunk.segmentIndex : 0);
           });
-          return;
         }
+        // A missing Japanese line is not permission to narrate its Chinese
+        // translation or correction in immersion mode.
+        return;
       }
       const lines: SpeechLine[] = [
         ...aloud({ ja: u.ja, zh: u.zh }, u.speakOrder || 'zh_first'),

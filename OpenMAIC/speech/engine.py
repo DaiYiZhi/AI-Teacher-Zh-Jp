@@ -676,12 +676,27 @@ def _synth_ja_kokoro(text, voice="", speed=1.0, blend_voice="", blend_ratio=0.0)
 
 
 _JA_KANJI_RE = re.compile(r"[\u4e00-\u9fff々〆ヵヶ]")
-_JA_INLINE_FURI_RE = re.compile(r"([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]")
-_JA_BRACE_FURI_RE = re.compile(r"\{[^|{}]+\|([\u3040-\u30ffー・\s]+)\}")
+_JA_INLINE_FURI_RE = re.compile(r"([一-鿿々〆]+)([ぁ-ゖ]*)[（(]([ぁ-ゖァ-ヶー]+)[）)]")
+_JA_BRACE_FURI_RE = re.compile(r"\{([一-鿿々〆]+)\|([ぁ-ゖァ-ヶー]+)\}")
 
 
 def _katakana_to_hiragana(text):
     return "".join(chr(ord(ch) - 0x60) if 0x30A1 <= ord(ch) <= 0x30F6 else ch for ch in text)
+
+
+def _resolve_furigana(text, use_reading=True):
+    """Bind kana only to the immediately preceding kanji and its matching okurigana."""
+    def inline(match):
+        word, tail, reading = match.groups()
+        kana = _katakana_to_hiragana(reading)
+        if not kana.endswith(tail) or len(kana) <= len(tail):
+            return match.group(0)
+        return kana if use_reading else word + tail
+
+    # Handle brace readings last. Their replacement must not become part of
+    # the surface text of the next inline annotation.
+    text = _JA_INLINE_FURI_RE.sub(inline, text)
+    return _JA_BRACE_FURI_RE.sub(lambda m: m.group(2 if use_reading else 1), text)
 
 
 def ja_reading_tokens(text):
@@ -723,8 +738,7 @@ def ja_kanji_to_kana(text):
     if not raw.strip():
         return raw
     # 1. Explicit inline furigana like 大丈夫（だいじょうぶ） or {切|き} takes top priority.
-    replaced = _JA_BRACE_FURI_RE.sub(lambda m: m.group(1).strip(), raw)
-    replaced = _JA_INLINE_FURI_RE.sub(lambda m: m.group(2).strip(), replaced)
+    replaced = _resolve_furigana(raw)
     if not _JA_KANJI_RE.search(replaced):
         return replaced
     try:
@@ -746,11 +760,19 @@ def ja_kanji_to_kana(text):
 
 
 def _normalize_ja_tts(text, kanji_to_kana=False):
+    text = re.sub(r"[（(]\s*[_＿]*\s*[）)]|[_＿]{2,}|…+|\.{3,}", "、", text)
+    text = re.sub(r"[。！？!?]+(?=[」』”][ぁ-ゖァ-ヶ、。！？!?])", "", text)
+    text = re.sub(r"[「『“][っッ][」』”]", "ちいさいつ", text)
+    text = re.sub(r"[「『“]ー[」』”]", "ちょうおん", text)
+    text = re.sub(r"[「」『』“”]", "", text)
+    if re.fullmatch(r"[っッ][。！？!?]*", text):
+        return "ちいさいつ"
+    if re.fullmatch(r"ー+[。！？!?]*", text):
+        return "ちょうおん"
     if kanji_to_kana:
         cleaned = ja_kanji_to_kana(text)
     else:
-        # Strip inline furigana readings like 大丈夫（だいじょうぶ） so TTS does not read kanji twice.
-        cleaned = re.sub(r"([\u4e00-\u9fff々])[（(][\u3040-\u30ffー・\s]+[）)]", r"\1", text)
+        cleaned = _resolve_furigana(text, use_reading=False)
     cleaned = re.sub(r"[［］\[\]（）()　]+", " ", cleaned)
     return re.sub(r"\s+", " ", cleaned).strip()
 
@@ -817,6 +839,8 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
         if not cleaned or not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
         effective_zh = req_voice_lower or DEFAULT_ZH_VOICE.strip().lower()
+        if effective_zh.startswith(("qwen17b:", "clone:")) and re.fullmatch(r"[一-鿿]", cleaned):
+            effective_zh = "zf_xiaoxiao"
         zh_vid = req_voice or DEFAULT_ZH_VOICE.strip()
         if effective_zh.startswith("qwen17b:"):
             try:
@@ -882,6 +906,10 @@ def _synth_segment_pcm_meta(text, language, speed=1.0, voice="", blend_voice="",
         if not cleaned or not re.search(r"[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]", cleaned):
             return None, 0, "silent"
         effective_ja = req_voice_lower or DEFAULT_JA_VOICE.strip().lower()
+        # Generative voices can continue a lone particle such as を for several seconds.
+        # Keep its exact sound and avoid guessing the rest of an unfinished sentence.
+        if effective_ja.startswith(("qwen17b:", "clone:")) and re.fullmatch(r"[ぁ-ゖァ-ヶ][。！？!?]*", cleaned):
+            effective_ja = "jf_alpha"
         ja_vid = req_voice or DEFAULT_JA_VOICE.strip()
         if effective_ja.startswith("qwen17b:"):
             try:

@@ -39,6 +39,38 @@ def wave_bytes(silent=False):
 
 
 class SpeechTests(unittest.TestCase):
+    def test_annotated_japanese_preserves_the_leading_phrase_and_particles(self):
+        for source, surface, kana in (
+            ("私は学生（がくせい）です。", "私は学生です。", "わたしはがくせいです。"),
+            ("わたしは東京（とうきょう）に行（い）きます。", "わたしは東京に行きます。", "わたしはとうきょうにいきます。"),
+            ("私（わたし）は{学生|がくせい}です。", "私は学生です。", "わたしはがくせいです。"),
+            ("切符を買う（かう）。", "切符を買う。", "きっぷをかう。"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(_normalize_ja_tts(source, False), surface)
+                self.assertEqual(_normalize_ja_tts(source, True), kana)
+        self.assertEqual(_normalize_ja_tts("私は（　）です。", True), "わたしは、です。")
+        self.assertEqual(_normalize_ja_tts("「切符です。」と言ってください。"), "切符ですと言ってください。")
+        self.assertEqual(_normalize_ja_tts("「っ」"), "ちいさいつ")
+
+    def test_isolated_sounds_do_not_start_a_generative_voice(self):
+        samples = np.ones(7200, dtype=np.float32) * 500
+        with patch.object(engine, "_synth_kokoro", return_value=(samples, 24000)) as kokoro, \
+             patch.object(engine, "_synth_qwen17b") as qwen, \
+             patch.object(engine, "_synth_voice_clone") as clone:
+            for text, lang, voice, expected in (
+                ("で", "ja", "qwen17b:Ono_Anna", "jf_alpha"),
+                ("を。", "ja", "qwen17b:Ono_Anna", "jf_alpha"),
+                ("が", "ja", "clone:sample", "jf_alpha"),
+                ("和", "zh", "qwen17b:Serena", "zf_xiaoxiao"),
+            ):
+                with self.subTest(text=text):
+                    _, tag = reference_wav_with_meta(text, lang, voice=voice)
+                    self.assertEqual(tag, f"kokoro-{lang}:{expected}")
+                    self.assertEqual(kokoro.call_args.kwargs['voice'], expected)
+            qwen.assert_not_called()
+            clone.assert_not_called()
+
     @unittest.skipUnless(os.name == "nt", "Windows eSpeak path handling")
     def test_espeak_uses_ascii_relative_bundled_dictionary_under_unicode_root(self):
         root = Path("D:/学习/语言课堂")

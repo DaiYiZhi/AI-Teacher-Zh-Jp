@@ -12,6 +12,14 @@ import { getVoxCPMProviderOptions } from '@/lib/audio/voxcpm-voices';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useTeacherDefaults } from '@/lib/teacher-defaults';
 import type { Pair, Section } from './lesson';
+import {
+  cleanForSpeech,
+  isolatedSound,
+  maxSpeechSeconds,
+  resolveReadings,
+  spokenPiece,
+} from './speech-text';
+export { cleanForSpeech } from './speech-text';
 
 export type SpeechLine = { lang: 'ja' | 'zh'; text: string; segmentIndex?: number };
 export type ClassroomVoiceEngine = 'local' | 'openmaic-tts';
@@ -393,14 +401,25 @@ export async function warmLocalVoices(
   }
 }
 
-const SENTENCE_SPLIT_RE = /[^。！？!?\n]+[。！？!?\n]+[」』”’）\)]*|[^。！？!?\n]+/gu;
+const SENTENCE_SPLIT_RE = /[^。！？!?\n]+[。！？!?\n]+[」』”’"）\)]*|[^。！？!?\n]+/gu;
+
+function continuesQuote(previous: string, next: string) {
+  return /[」』”"][\s*_\x60]*$/u.test(previous) &&
+    /^[\s*_\x60]*(?:と|を|に|で|が|は|も|の|から|って)/u.test(next);
+}
 
 function splitSentencesSimple(raw: string): string[] {
   const cleaned = raw.replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
-  return (cleaned.match(SENTENCE_SPLIT_RE) || [cleaned])
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const sentences: string[] = [];
+  for (const part of cleaned.match(SENTENCE_SPLIT_RE) || [cleaned]) {
+    const text = part.trim();
+    if (!text) continue;
+    if (continuesQuote(sentences.at(-1) || '', text))
+      sentences[sentences.length - 1] += text;
+    else sentences.push(text);
+  }
+  return sentences;
 }
 
 /**
@@ -413,9 +432,16 @@ export function alignBilingualSegments(
   explicitSegments?: SubtitleSegment[] | null,
 ): SubtitleSegment[] {
   if (Array.isArray(explicitSegments) && explicitSegments.length > 0) {
-    const valid = explicitSegments
-      .map((s) => ({ ja: (s.ja || '').trim(), zh: (s.zh || '').trim() }))
-      .filter((s) => s.ja || s.zh);
+    const valid: SubtitleSegment[] = [];
+    for (const segment of explicitSegments) {
+      const line = { ja: (segment.ja || '').trim(), zh: (segment.zh || '').trim() };
+      if (!line.ja && !line.zh) continue;
+      const previous = valid.at(-1);
+      if (previous && continuesQuote(previous.ja, line.ja)) {
+        previous.ja += line.ja;
+        previous.zh += line.zh;
+      } else valid.push(line);
+    }
     if (valid.length > 0) return valid;
   }
 
@@ -630,36 +656,6 @@ export function lectureSpeech(section: Section): SpeechLine[] {
   ];
 }
 
-export function cleanForSpeech(raw: string, calmTone = true, lang?: 'ja' | 'zh'): string {
-  let out = raw
-    .replace(/[*_`#]+/g, '')
-    .replace(/\p{Extended_Pictographic}+/gu, '')
-    .replace(/[①②③④⑤⑥⑦⑧⑨⑩]/g, (ch) => String('①②③④⑤⑥⑦⑧⑨⑩'.indexOf(ch) + 1))
-    .replace(/[→⇒]/g, '，');
-
-  if (lang === 'zh') {
-    // Strip dictionary POS tags like 【他动1】【自动2】【名】 and trailing English example glosses
-    // so Mandarin TTS only reads the actual Japanese term and Chinese meaning.
-    out = out
-      .replace(/【[^】]{1,10}】/gu, '')
-      .replace(/\s*[·•]\s*[A-Za-z][A-Za-z0-9\s,'"’.;:!?()\-]{4,}$/u, '');
-  }
-
-  if (calmTone) {
-    // Soften theatrical prosody triggers only for TTS audio (on-screen text stays unchanged).
-    out = out
-      .replace(/[（(【\[](?:笑|微笑|轻笑|哈哈|叹气|兴奋|开心|大笑)[）)】\]]/gu, '')
-      .replace(/[！!]+[？?]+|[？?]+[！!]+/gu, '？')
-      .replace(/[！!]+/gu, '。')
-      .replace(/[～〜~]+/gu, ' ')
-      .replace(/……+|\.{3,}/gu, '，')
-      .replace(/。{2,}/gu, '。')
-      .replace(/，{2,}/gu, '，');
-  }
-
-  return out.replace(/\s+/g, ' ').trim();
-}
-
 function hasSpeakableContent(text: string, lang: 'ja' | 'zh'): boolean {
   if (lang === 'ja') {
     return /[A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff]/u.test(text);
@@ -707,7 +703,8 @@ function splitUnitByBudget(text: string, limit: number): string[] {
       buf += part;
       continue;
     }
-    // Single clause still exceeds budget: split at minor pauses (、 or spaces), then hard-slice.
+    // Use minor pauses, then balance the last two pieces instead of leaving
+    // an orphaned syllable or punctuation-only tail.
     const minorParts = part.match(MINOR_CLAUSE_RE) || [part];
     for (const sub of minorParts) {
       if (buf && buf.length + sub.length > limit) {
@@ -717,8 +714,9 @@ function splitUnitByBudget(text: string, limit: number): string[] {
         buf += sub;
       } else {
         flush();
-        for (let i = 0; i < sub.length; i += limit) {
-          const slice = sub.slice(i, i + limit).trim();
+        const count = Math.ceil(sub.length / limit);
+        for (let i = 0; i < count; i++) {
+          const slice = sub.slice(Math.ceil(i * sub.length / count), Math.ceil((i + 1) * sub.length / count)).trim();
           if (slice) out.push(slice);
         }
       }
@@ -740,7 +738,10 @@ function splitPieceIntoNaturalChunks(
 
   const chunks: SpeechLine[] = [];
   for (const sentence of rawSentences) {
-    const limit = isFirstGlobal() && chunks.length === 0 ? opts.firstChunkMax : opts.maxChunk;
+    // Avoid cutting a complete Japanese sentence just to hit the start-up
+    // budget. Tiny trailing segments (e.g. ます。) sound like a new utterance.
+    const limit =
+      isFirstGlobal() && chunks.length === 0 && lang !== 'ja' ? opts.firstChunkMax : opts.maxChunk;
     const pieces = splitUnitByBudget(sentence, limit).filter((s) => hasSpeakableContent(s, lang));
     for (const p of pieces) {
       const prev = chunks[chunks.length - 1];
@@ -762,7 +763,7 @@ function splitPieceIntoNaturalChunks(
 }
 
 const ZH_PREFIX_BOUNDARY_RE = /[词是说用接加把被给对从向将并及或与像叫在里中如为作比第课语形体动名促拨音]/u;
-const ZH_ONLY_HINT_RE = /[与见绍词语说学练习题课简释们这那个为给请谢吗呢吧啊哦啦的了把被须必读听讲促拨浊]/u;
+const ZH_ONLY_HINT_RE = /[与见绍词语说练习题课简释们这那个为给请谢吗呢吧啊哦啦的了把被须必读听讲促拨浊]/u;
 const JA_OKURIGANA_SINGLE_RE = /^[るくぐすつぬぶむういたてだで]$/u;
 const JA_DELIMITER_CHAR_RE = /^[\s「」『』【】（）()、，,。；;：:·•・/｜|\-—]$/u;
 
@@ -779,8 +780,7 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
   const out: SpeechLine[] = [];
 
   const pushPiece = (lang: 'ja' | 'zh', rawText: string) => {
-    const trimmed =
-      lang === 'zh' ? rawText.replace(/^[\s：:·•・｜|]+/u, '').trim() : rawText.trim();
+    const trimmed = rawText.trim();
     if (!trimmed) return;
     if (lang === 'zh' && /^[\s：:，,、。；;（）()·•・/｜|\-—]+$/u.test(trimmed)) return;
     const prev = out[out.length - 1];
@@ -792,8 +792,15 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
   };
 
   const splitPlainSegment = (segment: string) => {
+    // A complete Japanese example can also appear unquoted after a Chinese label.
+    if (/^[\p{Script=Han}々ぁ-ヿ（）()、。！？\s]+$/u.test(segment) &&
+        /[ぁ-ゖ](?:[\p{Script=Han}々]+[（(][ぁ-ヿ]+[）)]|[ぁ-ゖ])[ぁ-ヿ]+[。！？\s]*$/u.test(segment) &&
+        !ZH_ONLY_HINT_RE.test(segment) && !/[是指换加]/u.test(segment)) {
+      pushPiece('ja', resolveReadings(segment));
+      return;
+    }
     // 1. Handle inline `Word（pure-kana）` furigana first so `切る（きる）` never splits or reads twice.
-    const furiRe = /([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
+    const furiRe = /([一-鿿々〆]+[ぁ-ゖ]*|[ぁ-ゖァ-ヶー]+)[（(]([ぁ-ゖァ-ヶー]+)[）)]/gu;
     let cursor = 0;
     let match: RegExpExecArray | null;
     while ((match = furiRe.exec(segment)) !== null) {
@@ -808,8 +815,12 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
         splitNoFuriganaSegment(segment.slice(cursor, fullStart));
       }
 
-      const hasKanaInBefore = /[\u3040-\u30ff]/u.test(before);
-      if (hasKanaInBefore) {
+      const hasKanaInBefore = /[ぁ-ヿ]/u.test(before);
+      const prefix = /^(.+(?:跟读|请读|发音是|比如|用)|跟读|请读|动词|名词)(?=[一-鿿])/u.exec(before)?.[0];
+      if (prefix) {
+        pushPiece('zh', prefix);
+        pushPiece('ja', reading);
+      } else if (hasKanaInBefore) {
         // E.g. `切る（きる）`, `ゆっくり（ゆっくり）`, or `动词食べる（たべる）`
         let splitIdx = 0;
         if (!atBoundary || ZH_PREFIX_BOUNDARY_RE.test(before)) {
@@ -828,7 +839,7 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
         const isShortJaKanjiHeadword =
           before.length <= 4 &&
           !ZH_ONLY_HINT_RE.test(before) &&
-          (atBoundary || afterChar === '：' || afterChar === ':');
+          (atBoundary || /[ぁ-ヿ]/u.test(prevChar) || afterChar === '：' || afterChar === ':');
         if (isShortJaKanjiHeadword) {
           pushPiece('ja', reading);
         } else {
@@ -860,7 +871,7 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
       if (kanjiPart && kanaAfterKanji) {
         const prevChar = idx > 0 ? segment[idx - 1] : '';
         const nextChar = segment[tokenRe.lastIndex] || '';
-        const prevIsDelimiter = idx === 0 || JA_DELIMITER_CHAR_RE.test(prevChar);
+        const prevIsDelimiter = idx === 0 || JA_DELIMITER_CHAR_RE.test(prevChar) || /[ぁ-ヿ]/u.test(prevChar);
         const nextIsDelimiter = !nextChar || JA_DELIMITER_CHAR_RE.test(nextChar);
         const kanaLooksLikeWord =
           kanaAfterKanji.length >= 2 || (JA_OKURIGANA_SINGLE_RE.test(kanaAfterKanji) && nextIsDelimiter);
@@ -889,24 +900,30 @@ function splitZhSegmentIntoLangPieces(cleaned: string): SpeechLine[] {
     }
   };
 
-  for (const part of cleaned.split(/(「[^」]*[ぁ-ヿ][^」]*」)/u)) {
+  // The teacher uses Japanese corner quotes even for words written only in
+  // kanji. Do not route a quoted Chinese explanation through the Japanese voice.
+  const marked = cleaned
+    .replace(/\{[\p{Script=Han}々]+\|([ぁ-ゖァ-ヶー]+)\}/gu, '「$1」')
+    .replace(/[『“"]([^』”"\n]*[ぁ-ヿ][^』”"\n]*)[』”"]/gu, '「$1」');
+  for (const part of marked.split(/(「[^」]*」)/u)) {
     if (!part) continue;
-    if (/^「[^」]*[ぁ-ヿ][^」]*」$/u.test(part)) {
-      const inner = part
-        .slice(1, -1)
-        .replace(/([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu, '$2');
-      pushPiece('ja', inner);
-    } else {
-      splitPlainSegment(part);
+    if (part.startsWith('「') && part.endsWith('」')) {
+      const inner = part.slice(1, -1).trim();
+      if (/[ぁ-ヿ]/u.test(inner) ||
+          (/^[\p{Script=Han}々]{1,8}$/u.test(inner) && !/[这说词读写练请动语课们为个问]/u.test(inner))) {
+        pushPiece('ja', resolveReadings(inner));
+        continue;
+      }
     }
+    splitPlainSegment(part);
   }
   return out;
 }
 
 export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): SpeechLine[] {
   const opts = {
-    firstChunkMax: options?.firstChunkMax ?? 28,
-    maxChunk: options?.maxChunk ?? 52,
+    firstChunkMax: Math.max(1, options?.firstChunkMax ?? 28),
+    maxChunk: Math.max(1, options?.maxChunk ?? 52),
     minMerge: options?.minMerge ?? 10,
   };
   const preserveMixed = Boolean(options?.preserveMixedLang);
@@ -922,7 +939,7 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
 
     for (const piece of rawPieces) {
       const lang = piece.lang;
-      const text = piece.text.trim();
+      const text = spokenPiece(piece.text, lang);
       if (!hasSpeakableContent(text, lang)) continue;
       const subChunks = splitPieceIntoNaturalChunks(
         text,
@@ -943,14 +960,10 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
 }
 
 const JA_KANJI_RE = /[\u4e00-\u9fff々〆ヵヶ]/u;
-const JA_INLINE_FURI_RE = /([\u4e00-\u9fff々〆ヵヶ\u3040-\u30ffー]+)[（(]([\u3040-\u30ffー・\s]+)[）)]/gu;
-const JA_BRACE_FURI_RE = /\{[^|{}]+\|([ぁ-ヿー・\s]+)\}/gu;
 const jaKanaCache = new Map<string, string>();
 
 export async function convertJaKanjiToKana(text: string, signal?: AbortSignal): Promise<string> {
-  const inlineResolved = text
-    .replace(JA_BRACE_FURI_RE, (_, reading: string) => reading.trim())
-    .replace(JA_INLINE_FURI_RE, (_, _word: string, reading: string) => reading.trim());
+  const inlineResolved = resolveReadings(text);
   if (!JA_KANJI_RE.test(inlineResolved)) {
     return inlineResolved;
   }
@@ -1067,8 +1080,8 @@ async function synthesizeOpenMAICChunk(
   const providerOptions = {
     ...(calmTone && providerId === 'minimax-tts' ? { emotion: 'calm' } : {}),
     ...(calmTone && providerId === 'elevenlabs-tts' ? { stability: 0.72 } : {}),
-    ...qwenLangOpt,
     ...(baseProviderOptions || {}),
+    ...qwenLangOpt,
   };
   const hasProviderOptions = Object.keys(providerOptions).length > 0;
 
@@ -1093,7 +1106,13 @@ async function synthesizeOpenMAICChunk(
   );
 }
 
-async function playBlob(blob: Blob, signal: AbortSignal) {
+class AbnormalSpeech extends Error {
+  constructor() {
+    super('这段语音相对原文过长，已停止播放。可以重听或换用本机音色。');
+  }
+}
+
+async function playBlob(blob: Blob, signal: AbortSignal, limit: number) {
   signal.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const player = new Audio(url);
@@ -1104,6 +1123,12 @@ async function playBlob(blob: Blob, signal: AbortSignal) {
       signal.addEventListener('abort', abort, { once: true });
       player.onended = () => resolve();
       player.onerror = () => reject(new Error('示范音频未能播放。'));
+      player.onloadedmetadata = () => {
+        if (Number.isFinite(player.duration) && player.duration > limit) reject(new AbnormalSpeech());
+      };
+      player.ontimeupdate = () => {
+        if (player.currentTime > limit) reject(new AbnormalSpeech());
+      };
       player.play().catch(reject);
     });
   } finally {
@@ -1217,6 +1242,9 @@ async function decodeBlobBuffer(ctx: AudioContext, blob: Blob): Promise<AudioBuf
 }
 
 export interface ParallelQueueOptions {
+  /** Speed-adjusted duration limit and optional offline recovery for one faulty clip. */
+  durationLimit?: (chunk: SpeechLine) => number;
+  recover?: (chunk: SpeechLine) => Promise<Blob>;
   /** Number of chunks launched immediately at t=0 in parallel */
   initialParallel: number;
   /** Maximum lookahead chunks kept synthesizing in parallel */
@@ -1290,16 +1318,22 @@ export async function runParallelSpeechQueue(
     activeSources.clear();
   };
 
+  let consumed = 0;
   const ensureQueued = (index: number) => {
-    if (index >= chunks.length || inflight.has(index) || signal.aborted) return;
-    const p = synthesize(chunks[index]).then(async (blob): Promise<DecodedItem> => {
+    if (index < consumed || index >= chunks.length || inflight.has(index) || signal.aborted) return;
+    const chunk = chunks[index];
+    const p = synthesize(chunk).then(async (blob): Promise<DecodedItem> => {
       if (!ctx || signal.aborted) return { blob, buffer: null };
-      try {
-        const buffer = await decodeBlobBuffer(ctx, blob);
-        return { blob, buffer };
-      } catch {
-        return { blob, buffer: null };
+      const limit = options.durationLimit?.(chunk) ?? maxSpeechSeconds(chunk);
+      let buffer = await decodeBlobBuffer(ctx, blob).catch(() => null);
+      if (buffer && buffer.duration > limit) {
+        signal.throwIfAborted();
+        if (!options.recover) throw new AbnormalSpeech();
+        blob = await options.recover(chunk);
+        buffer = await decodeBlobBuffer(ctx, blob);
+        if (buffer.duration > limit) throw new AbnormalSpeech();
       }
+      return { blob, buffer };
     });
     // Prevent unhandled rejection noise when user stops playback mid-prefetch
     p.catch(() => {});
@@ -1334,6 +1368,7 @@ export async function runParallelSpeechQueue(
       ensureQueued(i);
       const currentItem = await inflight.get(i)!;
       inflight.delete(i);
+      consumed = i + 1;
       signal.throwIfAborted();
 
       // Keep the sliding parallel synthesis window full ahead of playback.
@@ -1397,7 +1432,7 @@ export async function runParallelSpeechQueue(
         await lastEndedPromise;
         scheduledEnd = 0;
         options.onChunkStart?.(i, chunks[i]);
-        await playBlob(currentItem.blob, signal);
+        await playBlob(currentItem.blob, signal, options.durationLimit?.(chunks[i]) ?? maxSpeechSeconds(chunks[i]));
       }
     }
 
@@ -1517,7 +1552,12 @@ async function speakQwenRealtimeHybrid(
     return false;
   }
 
-  const sampleRate = Number(res.headers.get('X-Sample-Rate') || '24000') || 24000;
+  const sampleRate = Number(res.headers.get('X-Sample-Rate'));
+  if (res.headers.get('X-Audio-Format') !== 'pcm_s16le' || sampleRate !== 24000) {
+    await res.body.cancel();
+    return false;
+  }
+  const firstLimit = maxSpeechSeconds(firstChunk, speedForLang(prefs, firstChunk.lang));
   const activeSources = new Set<AudioBufferSourceNode>();
   const syncTimers: ReturnType<typeof setTimeout>[] = [];
   const scheduleChunkCallback = (idx: number, chunk: SpeechLine, delayMs: number) => {
@@ -1586,6 +1626,7 @@ async function speakQwenRealtimeHybrid(
     const MIN_SLICE_BYTES = Math.floor(sampleRate * 0.12) * 2;
     let pending: Uint8Array[] = [];
     let pendingBytes = 0;
+    let received = 0;
 
     const flushPending = () => {
       if (pendingBytes < 2) return;
@@ -1618,6 +1659,11 @@ async function speakQwenRealtimeHybrid(
       const { value, done } = await reader.read();
       if (done) break;
       if (!value || value.byteLength === 0) continue;
+      received += value.byteLength;
+      if (received > firstLimit * sampleRate * 2) {
+        void reader.cancel().catch(() => {});
+        throw new AbnormalSpeech();
+      }
 
       let piece = value;
       if (carryByte !== null) {
@@ -1654,7 +1700,9 @@ async function speakQwenRealtimeHybrid(
       signal.throwIfAborted();
       for (let offset = 1; offset <= maxAhead; offset++) ensureQueued(i + offset);
 
+      const limit = maxSpeechSeconds(chunks[i],speedForLang(prefs,chunks[i].lang));
       if (item.buffer) {
+        if (item.buffer.duration > limit) throw new AbnormalSpeech();
         const gap = chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025;
         const startAt = scheduleBuffer(item.buffer, gap);
         scheduleChunkCallback(i, chunks[i], Math.max(0, (startAt - ctx.currentTime) * 1000));
@@ -1662,7 +1710,7 @@ async function speakQwenRealtimeHybrid(
         await lastEndedPromise;
         scheduledEnd = 0;
         callbacks?.onChunkStart?.(i, chunks[i]);
-        await playBlob(item.blob, signal);
+        await playBlob(item.blob, signal, limit);
       }
     }
 
@@ -1705,6 +1753,20 @@ export async function speak(
   const useExternal = prefs.engine === 'openmaic-tts';
   const parallelOn = prefs.parallelSynthesis !== false;
   const { services, personal } = useTeacherDefaults.getState();
+  const offline = ({ text, lang }: SpeechLine) =>
+    synthesizeLocalChunk(
+      text, lang, { ...prefs, jaVoice: 'jf_alpha', zhVoice: 'zf_xiaoxiao', crossBlend: 0 }, signal,
+    );
+  const guard = {
+    durationLimit: (chunk: SpeechLine) => maxSpeechSeconds(chunk, speedForLang(prefs, chunk.lang)),
+    recover: local ? offline : undefined,
+  };
+  const externalOptions = {
+    ...guard,
+    initialParallel: parallelOn ? 4 : 1,
+    maxInflight: parallelOn ? 4 : 1,
+    onChunkStart: callbacks?.onChunkStart,
+  };
   if (services.tts && !personal.tts) {
     const chunks = speechChunks(lines, {
       firstChunkMax: 30, maxChunk: 58, minMerge: 10,
@@ -1714,6 +1776,8 @@ export async function speak(
     await runParallelSpeechQueue(
       chunks,
       async ({ text, lang }) => {
+        if (local && services.tts?.provider === 'qwen-tts' && isolatedSound({ text, lang }))
+          return offline({ text, lang });
         const spoken = lang === 'ja' && prefs.jaKanjiToKana !== false
           ? await convertJaKanjiToKana(text, signal) : text;
         return fetchTTSRecording(
@@ -1721,7 +1785,7 @@ export async function speak(
           'jp-' + lang, signal,
         );
       },
-      { initialParallel: parallelOn ? 4 : 1, maxInflight: parallelOn ? 4 : 1, onChunkStart: callbacks?.onChunkStart },
+      externalOptions,
       signal,
     );
     return;
@@ -1730,7 +1794,8 @@ export async function speak(
   if (useExternal) {
     const providerId = useSettingsStore.getState().ttsProviderId;
     const splitDiffSpeed = Math.abs(speedForLang(prefs, 'zh') - speedForLang(prefs, 'ja')) > 0.01;
-    const needsLangSplit = !prefs.sharedExternalVoice || splitDiffSpeed || prefs.jaKanjiToKana !== false;
+    const needsLangSplit = providerId === 'qwen-tts' || providerId === 'browser-native-tts' ||
+      !prefs.sharedExternalVoice || splitDiffSpeed || prefs.jaKanjiToKana !== false;
     const externalChunks = speechChunks(lines, {
       firstChunkMax: 30,
       maxChunk: 58,
@@ -1745,7 +1810,8 @@ export async function speak(
     }
     // Fast-start live PCM streaming for Qwen3-TTS-Flash-Realtime (~380ms first audio!)
     const activeQwenModel = useSettingsStore.getState().ttsProvidersConfig['qwen-tts']?.modelId || '';
-    if (providerId === 'qwen-tts' && /realtime/i.test(activeQwenModel)) {
+    if (providerId === 'qwen-tts' && /realtime/i.test(activeQwenModel) &&
+        !externalChunks.some(isolatedSound)) {
       try {
         const streamed = await speakQwenRealtimeHybrid(
           externalChunks,
@@ -1756,16 +1822,16 @@ export async function speak(
         );
         if (streamed) return;
       } catch (err) {
-        if (signal.aborted) throw err;
+        if (signal.aborted || err instanceof AbnormalSpeech) throw err;
         // Fall through cleanly to standard parallel queue on transient stream error
       }
     }
     await runParallelSpeechQueue(
       externalChunks,
-      (chunk) => synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal),
-      parallelOn
-        ? { initialParallel: 4, maxInflight: 4, onChunkStart: callbacks?.onChunkStart }
-        : { initialParallel: 1, maxInflight: 1, onChunkStart: callbacks?.onChunkStart },
+      (chunk) => local && providerId === 'qwen-tts' && isolatedSound(chunk)
+        ? offline(chunk)
+        : synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal),
+      externalOptions,
       signal,
     );
     return;
@@ -1805,7 +1871,7 @@ export async function speak(
   await runParallelSpeechQueue(
     chunks,
     (chunk) => synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal),
-    queueOpts,
+    { ...queueOpts, ...guard },
     signal,
   );
 }

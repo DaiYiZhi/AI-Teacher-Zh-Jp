@@ -1,4 +1,5 @@
 import { ensureVoicesLoaded, playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
+import { englishSpeech } from '@/lib/audio/classroom-speech';
 import { getTTSProvider, resolveTTSModelForVoice } from '@/lib/audio/constants';
 import { isTTSProviderConfigured } from '@/lib/audio/provider-enablement';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
@@ -120,6 +121,8 @@ export async function getRecording(
   settings?: EnglishVoice,
 ) {
   // Browser speech is live-only. Printable tests and downloads need actual recordings.
+  text = englishSpeech(text);
+  if (!/[a-z0-9]/i.test(text.replace(/^[AB]:/gm, ''))) throw new Error('没有可朗读的英文。');
   if (settings && !settings.offlineVoice && settings.providerId !== 'browser-native-tts')
     return providerRecording(text, slow, signal, settings);
   const body = new FormData();
@@ -165,7 +168,7 @@ async function browserReading(
   const main =
     voices.find((v) => v.voiceURI === settings?.voice || v.name === settings?.voice) ?? voices[0];
   const partner = voices.find((v) => v !== main) ?? main;
-  for (const row of text.split('\n')) {
+  for (const row of englishSpeech(text).split('\n')) {
     const voice = /^B:/.test(row) ? partner : main;
     for (const sentence of row.replace(/^[AB]:\s*/, '').split(/(?<=[.!?])\s+/)) {
       signal.throwIfAborted();

@@ -588,6 +588,8 @@ describe('bilingual outline-based classes', () => {
     const body = await res.json();
     expect(llm).toHaveBeenCalledTimes(1);
     expect(llm.mock.calls[0][0].system).toContain('全日语沉浸授课模式');
+    expect(llm.mock.calls[0][0].system).toContain('直接说出口的纯文本');
+    expect(llm.mock.calls[0][0].system).toContain('引号里面不要加句号或省略号');
     expect(body.result.segments).toEqual([
       { ja: 'こんにちは。', zh: '你好。' },
       { ja: '今日はいい天気ですね。', zh: '今天天气真不错。' },

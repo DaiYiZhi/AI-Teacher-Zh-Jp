@@ -14,6 +14,21 @@ const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('classroom TTS', () => {
+  it('strips display markup while keeping speakers, contractions, decimals and prices', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ format: 'wav', base64: btoa('audio') }),
+    );
+    vi.stubGlobal('fetch', request);
+    const raw = "**B：** I'll pay **$3.50**. 🎧";
+    await getRecording(raw, false, signal, voice);
+    await getRecording("**A：** It's fine.\n" + raw, false, signal);
+    const sent = JSON.parse(String(request.mock.calls[0][1].body));
+    expect(sent.text).toBe("I'll pay $3.50.");
+    expect(sent.ttsVoice).not.toBe(voice.voice);
+    expect((request.mock.calls[1][1].body as FormData).get('referenceText')).toBe(
+      "A: It's fine.\nB: I'll pay $3.50.",
+    );
+  });
   it('routes previews and English recordings through the same shared path', async () => {
     vi.stubGlobal('window', { location: { pathname: '/ai/teacher/english' } });
     const request = vi.fn(async (_url: string, _init: RequestInit) =>
