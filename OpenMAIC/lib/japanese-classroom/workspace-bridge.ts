@@ -1,10 +1,18 @@
 import { makeUnitLesson, partCount, splitUnit } from './hour-lesson';
+import { createHash } from 'node:crypto';
+import {
+  applyGuide,
+  guideOutline,
+  normalizeGuide,
+  parseCurriculumGuide,
+  protocolRules,
+} from './curriculum-guide';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type { DueReviewHint, Lesson, SrsSignal } from './lesson';
+import type { DueReviewHint, Lesson, Phase, SrsSignal } from './lesson';
 
 const execFileAsync = promisify(execFile);
 
@@ -119,9 +127,7 @@ export async function runSrsScript<T>(workspaceRoot: string, args: string[]): Pr
 }
 
 export async function readWorkspaceIndex(root: string) {
-  return JSON.parse(
-    await readFile(path.join(root, 'curriculum', 'index.json'), 'utf-8'),
-  ) as {
+  return JSON.parse(await readFile(path.join(root, 'curriculum', 'index.json'), 'utf-8')) as {
     summary: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
     total_units: number;
     units: WorkspaceUnitSummary[];
@@ -242,22 +248,6 @@ function mapDueHints(selected: {
 
 const VALID_UNIT_ID = /^N[1-5]-\d{2}$/;
 
-function cleanVocabMeaningZh(raw: string | undefined, fallbackEn?: string): string {
-  const cleaned = (raw || '')
-    .replace(/【[^】]{1,12}】/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (cleaned) {
-    // Keep the first 1-2 core meanings so beginners are not overwhelmed by rare dictionary senses.
-    const senses = cleaned
-      .split(/[；;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    return senses.slice(0, 2).join('；');
-  }
-  return (fallbackEn || '').trim();
-}
-
 export function buildInstantUnitLesson(
   unit: WorkspaceUnitFile,
   dueReviews: DueReviewHint[] = [],
@@ -276,66 +266,103 @@ export async function readWorkspaceUnitFile(root: string, unitId: string) {
   return JSON.parse(await readFile(unitPath, 'utf-8')) as WorkspaceUnitFile;
 }
 
-export async function loadWorkspaceUnit(unitId: string, part: number = 1, mode: 'owner' | 'shared' = 'owner') {
+export async function teachingProtocol(phase?: Phase) {
+  const root = resolveCurriculumWorkspaceRoot();
+  const file = root && path.join(root, 'curriculum', 'shared', 'teaching-protocol.md');
+  const source = file && existsSync(file) ? await readFile(file, 'utf8') : '';
+  return protocolRules(source, phase);
+}
+
+export async function readUnitGuide(root: string, unit: WorkspaceUnitFile) {
+  if (!unit.lesson_guide) return;
+  if (!/^curriculum\/N[1-5]\/lesson-\d{2}-[\w-]+\.md$/.test(unit.lesson_guide)) {
+    throw new Error('单元的精编教案路径无效。');
+  }
+  const source = normalizeGuide(await readFile(path.join(root, unit.lesson_guide), 'utf8'));
+  const guide = parseCurriculumGuide(source);
+  if (guide?.unitId !== unit.unit_id || guide.parts.length !== partCount(unit.counts)) {
+    throw new Error('精编教案的单元编号或课次与课库不一致。');
+  }
+  return { guide, digest: createHash('sha256').update(source).digest('hex') };
+}
+
+export async function loadWorkspaceUnit(
+  unitId: string,
+  part: number = 1,
+  mode: 'owner' | 'shared' = 'owner',
+) {
   const root = resolveCurriculumWorkspaceRoot();
   if (!root) return null;
   const unit = await readWorkspaceUnitFile(root, unitId);
-  if (!unit || !Number.isInteger(part) || part < 1 || part > partCount(unit.counts)) return null;
-  let guideMarkdown = '';
-  if (unit.lesson_guide) {
-    const guidePath = path.join(root, unit.lesson_guide);
-    if (existsSync(guidePath)) {
-      guideMarkdown = await readFile(guidePath, 'utf-8');
-    }
-  }
+  if (!unit?.order || !Number.isInteger(part) || part < 1 || part > partCount(unit.counts))
+    return null;
+  const compiled = await readUnitGuide(root, unit);
 
   const today = new Date().toISOString().slice(0, 10);
-  const due = mode === 'shared' ? null : await runSrsScript<{
-    selected: {
-      grammar: Record<string, unknown>[];
-      vocab: Record<string, unknown>[];
-      kanji: Record<string, unknown>[];
-    };
-  }>(root, [
-    'due',
-    '--today',
-    today,
-    '--unit',
-    unitId,
-    '--max-vocab',
-    '6',
-    '--max-grammar',
-    '2',
-    '--json',
-  ]);
+  const due =
+    mode === 'shared'
+      ? null
+      : await runSrsScript<{
+          selected: {
+            grammar: Record<string, unknown>[];
+            vocab: Record<string, unknown>[];
+            kanji: Record<string, unknown>[];
+          };
+        }>(root, [
+          'due',
+          '--today',
+          today,
+          '--unit',
+          unitId,
+          '--max-vocab',
+          '6',
+          '--max-grammar',
+          '2',
+          '--json',
+        ]);
 
   const dueHints = due ? mapDueHints(due.selected) : [];
-  const instantLesson = buildInstantUnitLesson(unit, dueHints, part);
+  const initial = buildInstantUnitLesson(unit, dueHints, part);
+  const instantLesson = compiled ? applyGuide(initial, compiled.guide, part) : initial;
+  if (
+    compiled &&
+    ((unitId === 'N5-01' && part === 1) || (unitId === 'N4-01' && part === 2)) &&
+    compiled.guide.lines.length === 6
+  ) {
+    instantLesson.sections[4].examples = compiled.guide.lines;
+  }
   const scope = splitUnit(unit, part);
 
-  // Build compact outline markdown for LLM `turn` & optional `lesson` re-generation
+  // A single part is the boundary for both re-preparation and saved courses.
   const outlineText = [
-    `# ${unit.unit_id} ${unit.title}`,
+    compiled ? guideOutline(compiled.guide, part) : '# ' + instantLesson.title,
     `第 ${part}/${instantLesson.partCount} 课，每课 60 分钟。只教本课范围。级别 ${unit.level}，主题 ${unit.theme}。`,
     ...instantLesson.goals,
-    `教学约束：严格遵守 ${unit.level} 词汇范围（i+1），例句除目标新词外只用 ${unit.level} 及以下最基础日常词，分组教授本课词汇和短搭配，再进语法与对话。`,
+    ...(!compiled
+      ? [
+          ...(instantLesson.guardrails ?? []),
+          ...instantLesson.sections.map(
+            (sec, i) => 'P' + (i + 1) + ' ' + sec.title + ' · ' + sec.goal,
+          ),
+        ]
+      : []),
     '',
     '## 核心语法',
     ...scope.grammar.map(
       (g) =>
-        `- **${g.title}**（${g.structure}）：${g.meaning_zh}。例：${g.example_jp}（${g.example_zh}）${g.common_mistake_zh ? `｜易错：${g.common_mistake_zh}` : ''}`,
+        `- **${g.title}**（${g.structure}）：${g.meaning_zh}。${g.common_mistake_zh ? `｜易错：${g.common_mistake_zh}` : ''}`,
     ),
     '',
-    '## 本单元核心词汇（精选，不含超纲例句）',
-    ...scope.vocab.map(
-      (v) =>
-        `- ${v.word}${v.reading && v.reading !== v.word ? `（${v.reading}）` : ''}：${cleanVocabMeaningZh(v.meaning_zh, v.meanings_en[0])}`,
-    ),
-    guideMarkdown,
+    '## 本课词汇（前十个精讲，后续只辨认）',
+    ...instantLesson.sections[1].examples.map((v) => `- ${v.ja}（${v.kana}） · ${v.zh}`),
+    '## 本课听读',
+    ...instantLesson.sections[4].examples.map((v) => [v.ja, v.kana, v.zh].join(' | ')),
   ].join('\n');
 
   return {
     unit,
+    guideDigest: compiled?.digest,
+    partTitles: compiled?.guide.parts.map((p) => p.title),
     dueReviews: dueHints,
     outlineText,
     instantLesson,

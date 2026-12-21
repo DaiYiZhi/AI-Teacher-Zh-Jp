@@ -15,6 +15,7 @@ import {
   Pause,
   Play,
   KeyRound,
+  Volume2,
 } from 'lucide-react';
 import { TeacherKeys } from './teacher-keys';
 import type { HistoryEntry, Learner } from '@/lib/teacher-activity';
@@ -211,10 +212,21 @@ export function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [share, toggleShare] = useState(false);
-  const [keys, showKeys] = useState(false);
+  const [keys, showKeys] = useState<'all' | 'tts' | null>();
   useEffect(() => {
-    if (window.location.hash === '#shared-keys') queueMicrotask(() => showKeys(true));
+    const openPanel = () => {
+      const hash = window.location.hash;
+      showKeys(hash === '#shared-keys' ? 'all' : hash === '#shared-tts' ? 'tts' : null);
+    };
+    queueMicrotask(openPanel);
+    window.addEventListener('hashchange', openPanel);
+    return () => window.removeEventListener('hashchange', openPanel);
   }, []);
+  function panel(next: 'all' | 'tts' | null) {
+    const hash = next === 'tts' ? '#shared-tts' : next === 'all' ? '#shared-keys' : '';
+    window.history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    showKeys(next);
+  }
   const [time, setTime] = useState(0);
   useEffect(() => {
     const ctl = new AbortController();
@@ -286,7 +298,21 @@ export function Dashboard() {
             <h1>课堂管理</h1>
             <p>{time ? '名单更新于 ' + date(time) + ' · 每 30 秒自动更新' : '正在连接本机课堂…'}</p>
           </div>
-          <button onClick={() => showKeys(!keys)} aria-expanded={keys} aria-controls="shared-keys">
+          <button
+            disabled={keys === undefined}
+            onClick={() => panel(keys === 'tts' ? null : 'tts')}
+            aria-expanded={keys === 'tts'}
+            aria-controls="shared-keys"
+          >
+            <Volume2 size={15} />
+            共享 TTS 音色
+          </button>
+          <button
+            disabled={keys === undefined}
+            onClick={() => panel(keys === 'all' ? null : 'all')}
+            aria-expanded={keys === 'all'}
+            aria-controls="shared-keys"
+          >
             <KeyRound size={15} />
             共享 API 设置
           </button>
@@ -301,7 +327,9 @@ export function Dashboard() {
           )}
         </div>
         {error && <p role="alert">{error}</p>}
-        {keys && <TeacherKeys sharing={!!host} close={() => showKeys(false)} />}
+        {keys && (
+          <TeacherKeys sharing={!!host} voicesOnly={keys === 'tts'} close={() => panel(null)} />
+        )}
         <div className={s.stats}>
           {(
             [

@@ -155,11 +155,29 @@ export async function openWorkspaceUnitLesson(input: {
     const existing = await store.lessons.get(lessonId);
     if (!existing) {
       await store.lessons.add(fresh(courseId, 0, input.material));
-    } else if (input.replaceMaterial) {
+    } else if (input.replaceMaterial || (!existing.step && !existing.finished && !existing.archivedAt &&
+        !existing.turns.length && !Object.keys(existing.answers).length &&
+        !Object.keys(existing.scores).length && !existing.materialRev)) {
       await store.lessons.put({
         ...fresh(courseId, 0, input.material),
         materialRev: (existing.materialRev ?? 0) + 1,
       });
+    } else {
+      // Refresh guidance without invalidating saved scores or exercise indexes.
+      const prior = existing.material;
+      if (prior.sections.every((s, i) => s.phase === input.material.sections[i]?.phase)) {
+        await store.lessons.put({
+          ...existing,
+          material: {
+            ...prior,
+            title: input.material.title,
+            goals: input.material.goals,
+            guardrails: input.material.guardrails,
+            dueReviews: input.material.dueReviews,
+            sections: prior.sections.map((s, i) => ({ ...s, goal: input.material.sections[i].goal })),
+          },
+        });
+      }
     }
     await store.position.put({ id: 'current', lessonId });
   });

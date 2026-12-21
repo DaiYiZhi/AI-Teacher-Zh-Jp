@@ -12,6 +12,8 @@ export type EnglishVoice = {
   voice: string;
   speed: number;
   shared?: boolean;
+  /** When present, synthesize recordings locally, including WAVs for browser speech. */
+  offlineVoice?: string;
   config: SettingsState['ttsProvidersConfig'][SettingsState['ttsProviderId']];
 };
 
@@ -118,12 +120,13 @@ export async function getRecording(
   settings?: EnglishVoice,
 ) {
   // Browser speech is live-only. Printable tests and downloads need actual recordings.
-  if (settings && settings.providerId !== 'browser-native-tts')
+  if (settings && !settings.offlineVoice && settings.providerId !== 'browser-native-tts')
     return providerRecording(text, slow, signal, settings);
   const body = new FormData();
   body.set('language', 'en');
   body.set('referenceText', text);
-  body.set('speed', String(readingRate(slow)));
+  if (settings?.offlineVoice) body.set('voice', settings.offlineVoice);
+  body.set('speed', String(readingRate(slow, settings?.offlineVoice ? settings.speed : undefined)));
   const response = await fetch(classroomPath('/api/pronunciation/local/reference'), {
     method: 'POST',
     body,
@@ -151,20 +154,28 @@ async function playRecording(blob: Blob, signal: AbortSignal) {
   }
 }
 
-async function browserReading(text: string, slow: boolean, signal: AbortSignal, speed?: number) {
+async function browserReading(
+  text: string,
+  slow: boolean,
+  signal: AbortSignal,
+  settings?: EnglishVoice,
+) {
   const voices = (await ensureVoicesLoaded()).filter((v) => v.lang.toLowerCase().startsWith('en'));
   if (!voices.length) throw new Error('No browser voice');
+  const main =
+    voices.find((v) => v.voiceURI === settings?.voice || v.name === settings?.voice) ?? voices[0];
+  const partner = voices.find((v) => v !== main) ?? main;
   for (const row of text.split('\n')) {
-    const voice = voices[/^B:/.test(row) && voices.length > 1 ? 1 : 0];
+    const voice = /^B:/.test(row) ? partner : main;
     for (const sentence of row.replace(/^[AB]:\s*/, '').split(/(?<=[.!?])\s+/)) {
       signal.throwIfAborted();
       if (!sentence.trim()) continue;
       const audio = playBrowserTTSPreview({
         text: sentence,
         language: voice.lang,
-        voice: voice.name,
+        voice: voice.voiceURI || voice.name,
         voices,
-        rate: readingRate(slow, speed),
+        rate: readingRate(slow, settings?.speed),
       });
       signal.addEventListener('abort', audio.cancel, { once: true });
       try {
@@ -202,11 +213,11 @@ export function readEnglish(
 ) {
   return withPlayback(signal, async (combined) => {
     if (settings?.providerId === 'browser-native-tts')
-      return browserReading(text, slow, combined, settings.speed);
+      return browserReading(text, slow, combined, settings);
     try {
       await playRecording(await recording(combined), combined);
     } catch (error) {
-      if (settings) throw error;
+      if (settings && !settings.offlineVoice) throw error;
       if (!combined.aborted) await browserReading(text, slow, combined);
     }
   });

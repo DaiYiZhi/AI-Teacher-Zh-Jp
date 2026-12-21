@@ -149,6 +149,8 @@ export async function fetchWorkspaceUnit(
   part = 1,
 ): Promise<{
   unit: WorkspaceUnitMeta & { grammar: unknown[]; vocab: unknown[] };
+  guideDigest?: string;
+  partTitles?: string[];
   dueReviews: DueReviewHint[];
   outlineText: string;
   instantLesson: Lesson;

@@ -1,6 +1,8 @@
 import type { DueReviewHint, Example, Exercise, Lesson, Section } from './lesson';
 import type { WorkspaceUnitFile } from './workspace-bridge';
 import { station } from './station';
+import { introduction } from './introduction';
+import { commonLimits } from './curriculum-guide';
 
 export const MINUTES = [5, 10, 16, 10, 6, 8, 5] as const;
 export const PHASE_NAMES = ['热身', '词汇', '语法', '练习', '听读', '实战', '测验'];
@@ -243,6 +245,7 @@ export function makeUnitLesson(
   const count = partCount(unit.counts);
   const special = unit.unit_id === 'N4-01' ? station(part === 1 ? 1 : 2) : undefined;
   const first = unit.unit_id === 'N5-01';
+  const intro = first ? introduction(part) : undefined;
   const words = scope.vocab.map((v) =>
     line(
       (v.word || v.reading).slice(0, 80),
@@ -280,6 +283,7 @@ export function makeUnitLesson(
   const extra = vocab.slice(10);
   const rules =
     special?.rules ??
+    intro?.rules ??
     scope.grammar.map((g) => ({
       ...line(
         (g.example_jp || g.title).slice(0, 250),
@@ -304,7 +308,7 @@ export function makeUnitLesson(
       .filter(Boolean);
     return {
       prompt: pair(
-        (g.example_jp || g.title).slice(0, 248),
+        (intro?.rules.find((r) => r.itemId === g.id)?.ja || g.example_jp || g.title).slice(0, 248),
         '选择「' + g.title + '」在这里的意思。',
       ),
       choices: [...new Set([...choices, '表示说话的时间', '表示人物的数量'])].slice(0, 3),
@@ -314,22 +318,41 @@ export function makeUnitLesson(
     };
   });
   const repeats = unit.grammar.length === 1 && part > 1;
-  const native = first
-    ? [
-        line('はじめまして。', 'はじめまして。', '初次见面。'),
-        line('わたしはリンです。', 'わたしはりんです。', '我是林。'),
-        line('日本語学校の学生です。', 'にほんごがっこうのがくせいです。', '我是日语学校的学生。'),
-        line('会社員じゃありません。', 'かいしゃいんじゃありません。', '我不是公司职员。'),
-        line('中国から来ました。', 'ちゅうごくからきました。', '我来自中国。'),
-        line('どうぞよろしくお願いします。', 'どうぞよろしくおねがいします。', '请多关照。'),
-      ]
-    : [];
-  const hearing = special?.listening ?? unique([...rules, ...native, ...core]).slice(0, 6);
+  const native =
+    first && part === 2
+      ? [
+          line('お名前は何ですか。', 'おなまえはなんですか。', '请问您叫什么名字？'),
+          line('わたしはリンです。', 'わたしはりんです。', '我是林。'),
+          line('リンさんは学生ですか。', 'りんさんはがくせいですか。', '林同学是学生吗？'),
+          line('はい、大学の学生です。', 'はい、だいがくのがくせいです。', '是的，我是大学生。'),
+          line('わたしも学生です。', 'わたしもがくせいです。', '我也是学生。'),
+          line(
+            'こちらは学校の先生です。',
+            'こちらはがっこうのせんせいです。',
+            '这位是学校的老师。',
+          ),
+        ]
+      : first
+        ? [
+            line('はじめまして。', 'はじめまして。', '初次见面。'),
+            line('わたしはリンです。', 'わたしはりんです。', '我是林。'),
+            line(
+              '日本語学校の学生です。',
+              'にほんごがっこうのがくせいです。',
+              '我是日语学校的学生。',
+            ),
+            line('会社員じゃありません。', 'かいしゃいんじゃありません。', '我不是公司职员。'),
+            line('中国から来ました。', 'ちゅうごくからきました。', '我来自中国。'),
+            line('どうぞよろしくお願いします。', 'どうぞよろしくおねがいします。', '请多关照。'),
+          ]
+        : [];
+  const hearing = special?.listening ?? unique([...native, ...rules, ...core]).slice(0, 6);
   const wordBank = wordQuestions([...extra, ...core]);
   const drills = special
     ? [...special.practice, ...wordBank.slice(0, Math.max(extra.length, 4))]
     : [...wordBank.slice(0, -3), ...ruleChoices, ...grammarQuestions(rules).slice(0, 3)];
-  const exam = special?.exam ?? [...grammarQuestions(hearing).slice(0, 2), ...wordBank.slice(-3)];
+  const exam = special?.exam ??
+    intro?.exam ?? [...grammarQuestions(hearing).slice(0, 2), ...wordBank.slice(-3)];
   const previousTargets =
     part > 1
       ? splitUnit(unit, part - 1)
@@ -362,10 +385,7 @@ export function makeUnitLesson(
             ? '通过后继续本单元第 ' + (part + 1) + ' 课。'
             : '本课综合复用前面学过的内容。'),
       ],
-      guardrails: [
-        '只教本课列出的结构。除新词外，例句使用学过的基础词。先解释再使用生词。',
-        '每轮最多纠正两点，接受自然的等价表达。',
-      ],
+      guardrails: commonLimits,
       dueReviews,
     },
     {
@@ -389,7 +409,7 @@ export function makeUnitLesson(
               '今日はどうですか。',
               ('结合「' + focus + '」选择一个生活场景，一起对话。').slice(0, 240),
             ),
-      tasks: special?.goals ?? tasks,
+      tasks: special?.goals ?? intro?.tasks ?? tasks,
     },
   );
 }
@@ -423,15 +443,16 @@ export function pacePreparedLesson(prepared: Lesson, unitLesson?: Lesson): Lesso
       : [],
   );
   if (unitLesson) {
+    const guided = unitLesson.unitId === 'N4-01' || unitLesson.unitId === 'N5-01';
     const sections = unitLesson.sections.map((s) => {
       if (s.phase === 'grammar')
         return {
           ...s,
           teacher: select('explain')[0].teacher,
-          examples: unique([...s.examples, ...rules]).slice(0, 12),
+          examples: guided ? s.examples : unique([...s.examples, ...rules]).slice(0, 12),
         };
       if (s.phase === 'listen')
-        return { ...s, examples: unique([...voice, ...s.examples]).slice(0, 6) };
+        return guided ? s : { ...s, examples: unique([...voice, ...s.examples]).slice(0, 6) };
       if (s.phase === 'drill')
         return { ...s, exercises: [...s.exercises!, ...questions].slice(0, 32) };
       if (s.phase === 'roleplay') return { ...s, question: select('review')[0].question };

@@ -9,6 +9,7 @@ import * as dbModule from '@/lib/server/teacher-database';
 import { GET, PUT, POST, PATCH, DELETE } from '@/app/api/teacher-admin/keys/route';
 import { GET as activity } from '@/app/ai/teacher/api/activity/route';
 import { sharedCredential, sharedServices } from '@/lib/server/teacher-credentials';
+import { teacherSpeech } from '@/lib/server/teacher-provider';
 import { POST as english } from '@/app/api/english-classroom/route';
 import { POST as japanese } from '@/app/api/japanese-classroom/[action]/route';
 import { POST as speak } from '@/app/api/generate/tts/route';
@@ -74,7 +75,7 @@ it('treats the dashboard as local only and blocks forged origin or shared-state 
     { 'x-forwarded-for': '192.0.2.1' },
     { 'x-teacher-shared': '1' },
     { host: 'example.org' },
-  ] as Record<string,string>[]) {
+  ] as Record<string, string>[]) {
     expect((await GET(admin('en', 'GET', undefined, headers))).status).toBe(404);
   }
   expect(
@@ -166,6 +167,51 @@ it('supports four independent settings, redacted output, key rotation, pausing a
   expect((await DELETE(admin('en', 'DELETE', ref()))).status).toBe(200);
   expect(db.service('en:chat')).toBeUndefined();
   expect(sharedCredential(new Headers(shared), 'ja', 'chat')?.apiKey).toBe('private-jachat');
+});
+
+it('uses each saved Qwen speaker and its classroom language after a voice-only change', async () => {
+  const initial = {
+    ...voice,
+    provider: 'qwen-tts',
+    model: 'qwen3-tts-flash',
+    voices: { en: 'Cherry', partner: 'Ethan', ja: 'Ono Anna', zh: 'Serena' },
+  } as const;
+  const headers = new Headers(shared);
+  for (const lang of ['en', 'ja'] as const) {
+    const slot = `${lang}:tts` as const;
+    db.saveService(slot, initial, 'fixture-' + lang);
+    const before = db.service(slot)!.revision;
+    const voices =
+      lang === 'en'
+        ? { ...initial.voices, en: 'Jennifer', partner: 'Aiden' }
+        : { ...initial.voices, ja: 'Serena', zh: 'Kai' };
+    const response = await PUT(
+      admin(lang, 'PUT', {
+        config: { ...initial, voices },
+        revision: before,
+        apiKey: '',
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(sharedServices(lang).tts?.revision).not.toBe(before);
+    expect(await response.text()).not.toContain('fixture-');
+  }
+  for (const [lang, role, id, languageType] of [
+    ['en', 'en', 'Jennifer', 'English'],
+    ['en', 'partner', 'Aiden', 'English'],
+    ['ja', 'ja', 'Serena', 'Japanese'],
+    ['ja', 'zh', 'Kai', 'Chinese'],
+  ] as const) {
+    const service = sharedCredential(headers, lang, 'tts');
+    if (service?.kind !== 'tts') throw Error('Missing classroom TTS');
+    expect(teacherSpeech(service, role, 1, new AbortController().signal)).toMatchObject({
+      providerId: 'qwen-tts',
+      modelId: initial.model,
+      voice: id,
+      apiKey: 'fixture-' + lang,
+      providerOptions: { languageType },
+    });
+  }
 });
 
 it('persists encrypted credentials and reopens them without exposing them in SQLite', () => {
@@ -315,6 +361,21 @@ it('routes real SDK requests to separate local chat and audio fixtures, ignoring
       'ja-tts',
     ]);
     expect(seen.slice(-4).map((r) => r.voice)).toEqual(['alloy', 'echo', 'ash', 'nova']);
+    for (const [lang, preview, expected] of [
+      ['en', 'partner', 'echo'],
+      ['ja', 'zh', 'nova'],
+    ] as const) {
+      const saved = db.service(`${lang}:tts`)!;
+      const args = { config: saved.config, revision: saved.revision, preview };
+      const played = await POST(admin(lang, 'POST', args));
+      expect(played.status).toBe(200);
+      expect((await played.json()).base64).toBeTruthy();
+      expect(seen.at(-1)?.voice).toBe(expected);
+      expect(db.service(`${lang}:tts`)?.revision).toBe(saved.revision);
+      expect((await PUT(admin(lang, 'PUT', args))).status).toBe(400);
+      const otherClass = lang === 'en' ? 'ja' : 'en';
+      expect((await POST(admin(lang, 'POST', { ...args, preview: otherClass }))).status).toBe(400);
+    }
     for (const request of seen) {
       const lang = request.model.slice(0, 2);
       expect(request.path.startsWith('/' + lang + '/v1/')).toBe(true);

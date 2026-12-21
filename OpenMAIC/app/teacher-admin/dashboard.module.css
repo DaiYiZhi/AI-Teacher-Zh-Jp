@@ -83,6 +83,7 @@
   justify-content: center;
 }
 .room button:hover,
+.heading button[aria-expanded='true'],
 .room button[aria-pressed='true'] {
   border-color: #cad9ff;
   background: #eef4ff;
@@ -208,13 +209,35 @@
 .fields .actions {
   margin-top: 5px;
 }
-.voices summary {
-  cursor: pointer;
-  color: var(--blue);
-  font-size: 13px;
+.voices {
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
 }
-.voices[open] .row {
-  margin-top: 10px;
+.voicePanel .voices {
+  padding-block: 16px;
+}
+.voicePanel .speaker {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.voicePanel .speaker input {
+  grid-column: 1;
+}
+.voices .unsaved {
+  color: #925107;
+  margin: 10px 0 0;
+}
+.speaker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 6px;
+  align-content: start;
+}
+.speaker button {
+  justify-self: start;
+  color: var(--blue);
 }
 .editor .warn {
   color: #9d3427;
@@ -222,7 +245,7 @@
 .editor .ok {
   color: #11654f;
 }
-.editor button:disabled {
+.room button:disabled {
   opacity: 0.55;
   cursor: default;
 }
@@ -232,6 +255,9 @@
   }
   .keys {
     padding: 14px;
+  }
+  .voicePanel .speaker {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 510px) {

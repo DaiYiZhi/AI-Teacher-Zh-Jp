@@ -1,11 +1,11 @@
-import type { FocusCard, Section } from './lesson';
+import type { FocusCard, Reply, Section } from './lesson';
 
 const JA_PUNCT_SPACE_RE = /[\s。、！？!?「」『』（）()・·,.\-—～〜]+/gu;
 const HAS_KANA_RE = /[\u3040-\u30ff]/u;
 const HAS_JA_OR_KANJI_RE = /[\u3040-\u30ff\u4e00-\u9fff]/u;
-const QUOTED_JA_RE = /「([^」]{1,60})」/gu;
+const QUOTED_JA_RE = /[「『“"]([^」』”"\n]{1,240})[」』”"]/gu;
 const SHADOW_PROMPT_HINT_RE =
-  /(読んで|言って|発音|繰り返|リピート|まねして|声に出して|跟读|读一遍|念一遍|说一遍|试着读)/u;
+  /(読んで|読みましょう|言って|発音して|繰り返|リピート|まねして|声に出して|跟读|读一遍|念一遍|说一遍|试着读)/u;
 
 export function normalizeJaForMatch(text: string | undefined | null): string {
   if (!text) return '';
@@ -32,7 +32,7 @@ export function extractPrimaryQuotedJa(
   while ((m = re.exec(text)) !== null) {
     const inner = m[1].trim();
     const validScript = allowKanjiOnly ? HAS_JA_OR_KANJI_RE.test(inner) : HAS_KANA_RE.test(inner);
-    if (inner.length >= 1 && inner.length <= 50 && validScript) {
+    if (inner.length >= 1 && validScript) {
       matches.push(inner);
     }
   }
@@ -48,14 +48,23 @@ export function defaultFocusCardForSection(sec: Section, exampleIdx = 0): FocusC
   const ex = sec.examples[safeIdx] ?? sec.examples[0];
   if (sec.phase === 'warmup') return { kind: 'board', title: sec.title, ...sec.question };
   if (sec.exercises) return { kind: 'quiz', title: sec.title, ...sec.question };
-  if (sec.phase === 'roleplay') return {
-    kind: 'roleplay', title: sec.title, ...sec.question, tip: ex?.zh || sec.goal,
-  };
-  if (sec.phase === 'grammar' && ex) return {
-    kind: 'board', title: ex.speaker || sec.title, ja: ex.ja,
-    kana: ex.kana === ex.ja ? undefined : ex.kana,
-    zh: ex.zh, tip: ex.cue || sec.goal, exampleIndex: safeIdx,
-  };
+  if (sec.phase === 'roleplay')
+    return {
+      kind: 'roleplay',
+      title: sec.title,
+      ...sec.question,
+      tip: ex?.zh || sec.goal,
+    };
+  if (sec.phase === 'grammar' && ex)
+    return {
+      kind: 'board',
+      title: ex.speaker || sec.title,
+      ja: ex.ja,
+      kana: ex.kana === ex.ja ? undefined : ex.kana,
+      zh: ex.zh,
+      tip: ex.cue || sec.goal,
+      exampleIndex: safeIdx,
+    };
   if (sec.kind === 'intro' && ex && ex.speaker === '核心词') {
     return {
       kind: 'vocab',
@@ -136,7 +145,7 @@ export function getShadowTarget(card: FocusCard, sec: Section): string {
   if (typeof card.exampleIndex === 'number' && sec.examples[card.exampleIndex]?.ja) {
     return sec.examples[card.exampleIndex].ja.trim();
   }
-  return (sec.examples[0]?.ja || sec.question.ja || '').trim();
+  return '';
 }
 
 /**
@@ -174,25 +183,35 @@ export function reconcileFocusCard(params: {
   const quotedJa =
     extractPrimaryQuotedJa(replyJa, { allowKanjiOnly: true }) ||
     extractPrimaryQuotedJa(replyZh, { allowKanjiOnly: false });
-  const asksToShadow =
-    SHADOW_PROMPT_HINT_RE.test(replyJa || '') || SHADOW_PROMPT_HINT_RE.test(replyZh || '');
+  const asksToShadow = requestsRepetition(replyJa, replyZh);
+
+  if (
+    quotedJa &&
+    asksToShadow &&
+    !advancedFromPreviousStep &&
+    !section.exercises &&
+    (card?.kind !== 'vocab' ||
+      normalizeJaForMatch(card.collocationJa) !== normalizeJaForMatch(quotedJa)) &&
+    (!card ||
+      !['vocab', 'shadow'].includes(card.kind) ||
+      normalizeJaForMatch(getShadowTarget(card, section)) !== normalizeJaForMatch(quotedJa))
+  ) {
+    const i = section.examples.findIndex(
+      (v) => normalizeJaForMatch(v.ja) === normalizeJaForMatch(quotedJa),
+    );
+    const ex = section.examples[i];
+    return {
+      kind: 'shadow',
+      title: '点名跟读',
+      ja: quotedJa,
+      kana: ex?.kana,
+      zh: ex?.zh,
+      exampleIndex: i < 0 ? undefined : i,
+    };
+  }
 
   // Case 1: LLM omitted focusCard entirely
   if (!card) {
-    if (!advancedFromPreviousStep && quotedJa && asksToShadow) {
-      const matched = section.examples.findIndex(
-        (e) => normalizeJaForMatch(e.ja) === normalizeJaForMatch(quotedJa),
-      );
-      if (matched >= 0) {
-        return defaultFocusCardForSection(section, matched);
-      }
-      return {
-        kind: 'shadow',
-        title: '点名跟读',
-        ja: quotedJa,
-        tip: '先听示范，再按住空格或点麦克风跟读。',
-      };
-    }
     return defaultFocusCardForSection(section);
   }
 
@@ -212,7 +231,8 @@ export function reconcileFocusCard(params: {
   }
 
   // Helper: find an example ONLY when its Japanese text genuinely matches (or card provided NO text at all)
-  const rawCardPrimary = (card.kind === 'vocab' ? card.word || card.ja : card.ja || card.word) || '';
+  const rawCardPrimary =
+    (card.kind === 'vocab' ? card.word || card.ja : card.ja || card.word) || '';
   const rawNorm = normalizeJaForMatch(rawCardPrimary);
 
   let matchedIdx = -1;
@@ -237,7 +257,6 @@ export function reconcileFocusCard(params: {
 
   // Case 4: Vocab spotlight card — keep `ja` aligned with what the teacher actually asked to practice!
   if (card.kind === 'vocab') {
-    const replyCombinedNorm = normalizeJaForMatch(`${replyJa || ''} ${replyZh || ''}`);
     // If the teacher specifically asked the student to shadow the collocation phrase (e.g. 「りんごを切ります」),
     // promote directly to a shadow card targeting that exact collocation so audio/card/scorer match 100%.
     if (
@@ -257,52 +276,28 @@ export function reconcileFocusCard(params: {
       };
     }
 
-    let word = (card.word || card.ja || matchedEx?.ja || quotedJa || section.examples[0]?.ja || '').trim();
-    const wordNorm = normalizeJaForMatch(word);
-    const collNorm = normalizeJaForMatch(card.collocationJa);
-    // If neither the card's word nor collocation appears in the teacher's speech at all,
-    // and the teacher explicitly quoted a different Japanese target to practice, align to the teacher's quote.
-    if (
-      asksToShadow &&
-      quotedJa &&
-      wordNorm &&
-      replyCombinedNorm &&
-      !replyCombinedNorm.includes(wordNorm) &&
-      (!collNorm || !replyCombinedNorm.includes(collNorm))
-    ) {
-      const qNorm = normalizeJaForMatch(quotedJa);
-      const qExIdx = section.examples.findIndex((e) => normalizeJaForMatch(e.ja) === qNorm);
-      if (qExIdx >= 0) {
-        return defaultFocusCardForSection(section, qExIdx);
-      }
-      if (quotedJa.length <= 16) {
-        word = quotedJa;
-      } else {
-        return {
-          kind: 'shadow',
-          title: '点名跟读',
-          ja: quotedJa,
-          tip: '先听示范，再按住空格或点麦克风跟读。',
-          exampleIndex: undefined,
-        };
-      }
-    }
-
+    const word = (
+      card.word ||
+      card.ja ||
+      matchedEx?.ja ||
+      quotedJa ||
+      section.examples[0]?.ja ||
+      ''
+    ).trim();
     const finalWordNorm = normalizeJaForMatch(word);
     const exactEx =
       matchedEx && normalizeJaForMatch(matchedEx.ja) === finalWordNorm
         ? matchedEx
         : section.examples.find((e) => normalizeJaForMatch(e.ja) === finalWordNorm);
     const exactIdx = exactEx ? section.examples.indexOf(exactEx) : -1;
-    const sameWord = finalWordNorm === wordNorm;
 
     return {
       ...card,
       title: card.title || '核心词汇精讲',
       word,
       ja: word,
-      kana: (exactEx?.kana !== word && exactEx?.kana) || (sameWord ? card.kana : undefined),
-      zh: (sameWord ? card.zh : undefined) || exactEx?.zh,
+      kana: (exactEx?.kana !== word && exactEx?.kana) || card.kana,
+      zh: card.zh || exactEx?.zh,
       exampleIndex: exactIdx >= 0 ? exactIdx : undefined,
     };
   }
@@ -313,20 +308,6 @@ export function reconcileFocusCard(params: {
     // If card had no Japanese text at all, prefer the quoted phrase in the teacher's speech before section default
     if (!targetJa) {
       targetJa = quotedJa || matchedEx?.ja || section.examples[0]?.ja || section.question.ja;
-    } else if (
-      asksToShadow &&
-      quotedJa &&
-      HAS_JA_OR_KANJI_RE.test(quotedJa) &&
-      normalizeJaForMatch(quotedJa) !== normalizeJaForMatch(targetJa)
-    ) {
-      // Check whether the card looks like a stale/accidental mismatch:
-      // If `targetJa` doesn't even appear anywhere in `replyJa`, while `quotedJa` is explicitly what
-      // the teacher asked the student to repeat, trust what the teacher actually just spoke!
-      const replyNorm = normalizeJaForMatch(replyJa);
-      const cardInReply = replyNorm.includes(normalizeJaForMatch(targetJa));
-      if (!cardInReply) {
-        targetJa = quotedJa;
-      }
     }
 
     const finalNorm = normalizeJaForMatch(targetJa);
@@ -342,7 +323,9 @@ export function reconcileFocusCard(params: {
           ? `点名跟读 · 第 ${finalExIdx + 1}/${section.examples.length} 句`
           : '点名跟读'),
       ja: targetJa,
-      kana: (finalEx?.kana !== targetJa && finalEx?.kana) || (sameAsOriginalCard ? card.kana : undefined),
+      kana:
+        (finalEx?.kana !== targetJa && finalEx?.kana) ||
+        (sameAsOriginalCard ? card.kana : undefined),
       zh: (sameAsOriginalCard ? card.zh : undefined) || finalEx?.zh,
       exampleIndex: finalExIdx >= 0 ? finalExIdx : undefined,
     };
@@ -360,7 +343,11 @@ export function reconcileFocusCard(params: {
   }
 
   // Case 7: Board / Roleplay card — only enrich kana/zh if matchedEx actually matches card.ja
-  const finalJa = (card.ja || matchedEx?.ja || (card.kind === 'roleplay' ? section.question.ja : '')).trim();
+  const finalJa = (
+    card.ja ||
+    matchedEx?.ja ||
+    (card.kind === 'roleplay' ? section.question.ja : '')
+  ).trim();
   const finalNorm = normalizeJaForMatch(finalJa);
   const exactIdx = finalNorm
     ? section.examples.findIndex((e) => normalizeJaForMatch(e.ja) === finalNorm)
@@ -375,4 +362,202 @@ export function reconcileFocusCard(params: {
     zh: card.zh || exactEx?.zh || (card.kind === 'roleplay' ? section.question.zh : undefined),
     exampleIndex: exactIdx >= 0 ? exactIdx : undefined,
   };
+}
+
+export function requestsRepetition(ja = '', zh = '') {
+  // A substitution or a question about a sound is a response, not mimicry.
+  if (/造句|替换|换成|填空|回答|答えて|入れ替え|文を作|どう言いますか|跟读完|跟读得/u.test(ja + zh))
+    return false;
+  return SHADOW_PROMPT_HINT_RE.test(ja) || SHADOW_PROMPT_HINT_RE.test(zh);
+}
+
+export function canShadow(card: FocusCard) {
+  return (
+    (card.kind === 'shadow' || card.kind === 'vocab') && !!(card.ja?.trim() || card.word?.trim())
+  );
+}
+
+export function suggestedMode(
+  card: FocusCard,
+  utterance: { ja: string; zh: string; responseMode?: Reply['responseMode'] } | null,
+) {
+  if (!canShadow(card)) return 'chat';
+  if (requestsRepetition(utterance?.ja, utterance?.zh)) return 'shadow';
+  const request = (utterance?.ja ?? '') + (utterance?.zh ?? '');
+  if (/造句|替换|换成|填空|回答|答えて|入れ替え|文を作/u.test(request)) return 'chat';
+  if (utterance?.responseMode) return utterance.responseMode;
+  if (/[？?]/u.test(request)) return 'chat';
+  return card.kind === 'shadow' ? 'shadow' : 'chat';
+}
+
+function boardPrompt(section: Section, index: number): Reply & { focusCard: FocusCard } {
+  const focusCard = defaultFocusCardForSection(section, index);
+  const text = getShadowTarget(focusCard, section);
+  if (canShadow(focusCard)) {
+    const identify = section.examples[index]?.cue?.startsWith('辨认词');
+    return {
+      ja: identify
+        ? '「' + text + '」はどんな意味ですか。'
+        : '「' + text + '」を読んでみましょう。',
+      zh: identify ? '请说出「' + text + '」的意思。' : '请跟读「' + text + '」。',
+      responseMode: identify ? 'chat' : 'shadow',
+      focusCard,
+      correction: '',
+    };
+  }
+  if (section.phase === 'grammar' && text) {
+    return {
+      ja: '「' + text + '」はどういう意味ですか。',
+      zh: '请说说「' + text + '」的意思和用法。',
+      focusCard,
+      responseMode: 'chat',
+      correction: '',
+    };
+  }
+  return { ...section.question, focusCard, responseMode: 'chat', correction: '' };
+}
+
+/** Resolve speech, display, and the scoring target together after local task credit is known. */
+export function resolveTeachingTurn(
+  response: Reply,
+  section: Section,
+  index: number,
+  event?: string,
+  advanced = false,
+): Reply & { focusCard: FocusCard } {
+  const same = (a?: string, b?: string) => normalizeJaForMatch(a) === normalizeJaForMatch(b);
+  const segments = response.segments;
+  const aligned =
+    !segments ||
+    (same(segments.map((s) => s.ja).join(''), response.ja) &&
+      same(segments.map((s) => s.zh).join(''), response.zh));
+  const guided = !!section.phase;
+  const reply = {
+    ...response,
+    segments: aligned ? segments : undefined,
+    ...(guided && { readyForNext: false, advanceStep: false }),
+  };
+  const help = event === 'hint_request' || event === 'explain_unknown_words';
+  const target = section.examples[index];
+  const card = reconcileFocusCard({
+    card: reply.focusCard,
+    section,
+    replyJa: reply.ja,
+    replyZh: reply.zh,
+    advancedFromPreviousStep: advanced,
+  });
+  const repeat = requestsRepetition(reply.ja, reply.zh);
+  const spoken =
+    extractPrimaryQuotedJa(reply.ja, { allowKanjiOnly: true }) || extractPrimaryQuotedJa(reply.zh);
+  const primary = getShadowTarget(card, section);
+  const returnToTask = () => {
+    const prompt = boardPrompt(section, index);
+    return {
+      ...reply,
+      ...prompt,
+      segments: undefined,
+      hint: undefined,
+      correction: reply.correction,
+    };
+  };
+  if (
+    guided &&
+    section.phase !== 'warmup' &&
+    (reply.studentIntent === 'off_topic' || reply.studentIntent === 'smalltalk')
+  ) {
+    return { ...returnToTask(), masterySignal: 'not_yet', srsSignals: [], correction: '' };
+  }
+  if (
+    section.phase === 'listen' &&
+    index >= section.examples.length &&
+    event === 'pronunciation_result'
+  ) {
+    const message = {
+      ja: 'ここまでです。次は会話の練習です。',
+      zh: '这组听读已经练完。准备好后进入情景对话。',
+    };
+    return {
+      ...reply,
+      ...message,
+      focusCard: { kind: 'board', title: '听读完成', zh: message.zh },
+      responseMode: 'chat',
+      segments: undefined,
+      hint: undefined,
+    };
+  }
+  if (guided && !help && target && (section.phase === 'listen' || section.phase === 'vocab')) {
+    const collocation =
+      section.phase === 'vocab' &&
+      card.kind === 'shadow' &&
+      normalizeJaForMatch(primary).includes(normalizeJaForMatch(target.ja));
+    const inSpeech =
+      normalizeJaForMatch(reply.ja).includes(normalizeJaForMatch(primary)) ||
+      normalizeJaForMatch(reply.ja).includes(normalizeJaForMatch(target.kana)) ||
+      (!repeat && normalizeJaForMatch(reply.zh).includes(normalizeJaForMatch(primary)));
+    if (
+      section.phase === 'vocab' &&
+      card.kind === 'board' &&
+      !repeat &&
+      normalizeJaForMatch(reply.ja + reply.zh).includes(normalizeJaForMatch(target.ja))
+    ) {
+      return {
+        ...reply,
+        responseMode: 'chat',
+        focusCard: {
+          ...defaultFocusCardForSection(section, index),
+          tip: reply.hint || reply.zh,
+        },
+      };
+    }
+    if (
+      (!same(primary, target.ja) && !collocation) ||
+      !inSpeech ||
+      !canShadow(card) ||
+      (section.phase === 'listen' && !repeat && reply.responseMode === 'chat')
+    ) {
+      return returnToTask();
+    }
+  }
+  if (guided && !help && section.phase === 'grammar' && target && card.kind === 'warmup') {
+    return returnToTask();
+  }
+  if (guided && section.phase === 'roleplay' && !help) {
+    return {
+      ...reply,
+      responseMode: 'chat',
+      focusCard: {
+        kind: 'roleplay',
+        title: section.title,
+        ja: reply.ja,
+        zh: reply.zh,
+        tip: target?.zh,
+      },
+    };
+  }
+  if (
+    guided &&
+    !repeat &&
+    !help &&
+    section.phase === 'grammar' &&
+    (!reply.focusCard ||
+      !primary ||
+      !normalizeJaForMatch(reply.ja + reply.zh).includes(normalizeJaForMatch(primary)) ||
+      (spoken &&
+        !same(spoken, primary) &&
+        !normalizeJaForMatch(primary).includes(normalizeJaForMatch(spoken))))
+  ) {
+    return {
+      ...reply,
+      responseMode: 'chat',
+      focusCard: {
+        kind: 'board',
+        title: section.title,
+        ja: reply.ja,
+        zh: reply.zh,
+        tip: reply.hint,
+      },
+    };
+  }
+  if (repeat && spoken && canShadow(card)) reply.responseMode = 'shadow';
+  return { ...reply, focusCard: card };
 }

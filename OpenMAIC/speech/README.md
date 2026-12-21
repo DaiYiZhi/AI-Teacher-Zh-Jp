@@ -29,4 +29,6 @@ python speech/manage.py start
 4. 在「师生对话」中用中文或日语打字、说话。老师会回应具体问题，给出日语说法和中文解释。选择题可重做，随时可以继续上课。需要单句训练时可打开[独立发音练习](http://127.0.0.1:3000/pronunciation/new)。
 完整 OpenMAIC Agent 工作台使用 `OPENMAIC_AGENT_RUNTIME_ENABLED=true` 和 PostgreSQL `DATABASE_URL`。便携版的双语课堂、按大纲备课和问答直接使用浏览器存储与所选教学模型。
 
-启动器把网页绑定到 `127.0.0.1:3000`，语音接口绑定到 `127.0.0.1:18765`。语音服务提供 `GET /health`、兼容 OpenMAIC FunASR 的 `POST /v1/audio/transcriptions`、`POST /v1/reference` 和 `POST /v1/assess`。按 Ctrl+C 结束本次课堂服务。
+启动器把网页绑定到 `127.0.0.1:3000`，语音接口绑定到 `127.0.0.1:18765`。语音服务提供 `GET /health`、兼容 OpenMAIC FunASR 的 `POST /v1/audio/transcriptions`、`POST /v1/reference` 和 `POST /v1/assess`。
+
+Windows 下两门课共用「AI 语言课堂」控制窗口。关闭网页后，其他学员仍然可以使用服务。按 Q、关闭控制窗口或双击同目录的 `关闭课堂.cmd` 会停止网页、本机语音及启动器拉起的 GPU 语音。也可在该目录执行 `python speech/manage.py stop`。在其他系统上，按 Ctrl+C 结束课堂。

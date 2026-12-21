@@ -16,8 +16,7 @@ import styles from './room.module.css';
 
 export function ListeningTest({ clips, code }: { clips: Clip[]; code: string }) {
   const cache = useRef<ListeningCache>({ decoded: [] });
-  const settings = useContext(EnglishVoiceContext);
-  const voice = settings?.providerId === 'browser-native-tts' ? undefined : settings;
+  const voice = useContext(EnglishVoiceContext);
   const [progress, setProgress] = useState({ count: 0, voice });
   const loaded = progress.voice === voice ? progress.count : 0;
   const [playing, setPlaying] = useState(false);

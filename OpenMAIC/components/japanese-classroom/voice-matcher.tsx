@@ -280,7 +280,8 @@ export function VoiceMatcher({
   }
   const blendPct = Math.round(prefs.crossBlend * 100);
   const keepPct = 100 - blendPct;
-  const externalVoicesList = activeProviderMeta?.voices || [];
+  const externalVoicesList = activeProviderMeta?.voices ?? [];
+  const providerVoices = openmaicConfigs[openmaicProviderId]?.customVoices ?? externalVoicesList;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) close(); }}>
@@ -878,6 +879,22 @@ export function VoiceMatcher({
                 </button>
               </div>
 
+              {prefs.sharedExternalVoice && providerVoices.length > 0 &&
+                !['qwen-tts', 'doubao-tts', 'voxcpm-tts', 'browser-native-tts'].includes(openmaicProviderId) && (
+                <label className="jp-voice-field">
+                  <span>服务商音色</span>
+                  <select value={openmaicVoice} onChange={(e) => setTTSVoice(e.target.value)}>
+                    {!providerVoices.some((v) => v.id === openmaicVoice) && (
+                      <option value={openmaicVoice}>{openmaicVoice}</option>
+                    )}
+                    {providerVoices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}{'language' in v && typeof v.language === 'string' ? ' · ' + v.language : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {openmaicProviderId === 'qwen-tts' && (
                 <div className="jp-voice-pair-grid">
                   <label className="jp-voice-field">

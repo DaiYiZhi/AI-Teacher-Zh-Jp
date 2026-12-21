@@ -123,7 +123,13 @@ const variations = [
   '给一个相反的条件，让学生自行修正原句。',
 ];
 
-export function studyState(material: Lesson, record: Progress, step: number, clock: Clock) {
+export function studyState(
+  material: Lesson,
+  record: Progress,
+  step: number,
+  clock: Clock,
+  focused?: number,
+) {
   const sec = material.sections[step];
   const phaseMinutes = sec.durationMinutes || 1;
   const phaseSeconds = clock[step] || 0;
@@ -133,8 +139,9 @@ export function studyState(material: Lesson, record: Progress, step: number, clo
   const minimum = required(sec);
   const done = doneTasks(sec, step, record, material.passThreshold ?? 80);
   const pending = Array.from({ length: minimum }, (_, i) => i).filter((i) => !done.has(i));
-  const item = pending[0] ?? completed;
-  const nextItem = pending[1] ?? Math.max(completed + 1, minimum);
+  const item =
+    focused !== undefined && pending.includes(focused) ? focused : (pending[0] ?? completed);
+  const nextItem = pending.find((i) => i !== item) ?? Math.max(completed + 1, minimum);
   const endSeconds = material.sections
     .slice(0, step + 1)
     .reduce((n, s) => n + (s.durationMinutes ?? 0) * 60, 0);
@@ -193,7 +200,10 @@ export function studyState(material: Lesson, record: Progress, step: number, clo
     const index = at % Math.max(1, sec.examples.length);
     const ex = sec.examples[index];
     if (sec.exercises) {
-      const n = nextQuestion(sec, step, record.answers);
+      const n =
+        focused !== undefined && sec.exercises[focused]
+          ? focused
+          : nextQuestion(sec, step, record.answers);
       return n < 0
         ? '本组已完成，复盘易错点。'
         : '解释当前题的规则，先不透露答案。' +
@@ -219,7 +229,9 @@ export function studyState(material: Lesson, record: Progress, step: number, clo
         (trap ? '在新情境里暗测之前卡住的「' + trap + '」。' : '')
       );
     }
-    if (sec.phase === 'listen') return '听示范再跟读「' + ex.ja + '」。';
+    if (sec.phase === 'listen') return '只示范并请学生原句跟读「' + ex.ja + '」。不得改写或换句。';
+    if (sec.phase === 'vocab' && ex.cue?.startsWith('辨认词'))
+      return '只做辨认。请学生说出「' + ex.ja + '」的意思，不要求造句。';
     const type =
       sec.phase === 'grammar'
         ? at < sec.examples.length
@@ -234,6 +246,8 @@ export function studyState(material: Lesson, record: Progress, step: number, clo
     targetMinutes,
     phaseMinutes,
     completed,
+    item,
+    nextItem,
     required: minimum,
     extension,
     instruction: strategy + instruction(item),

@@ -63,6 +63,8 @@ import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { createLogger } from '@/lib/logger';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
+import { ensureVoicesLoaded } from '@/lib/audio/browser-tts-preview';
+import { englishKokoroVoice, englishKokoroVoices } from '@/lib/audio/classroom-voices';
 import { isTTSProviderConfigured, isTTSProviderEnabled } from '@/lib/audio/provider-enablement';
 import { isCustomTTSProvider } from '@/lib/audio/types';
 import {
@@ -99,17 +101,65 @@ interface TTSSettingsProps {
   classroom?: ClassroomTTS;
 }
 
-function classroomTTSDescription(classroom: ClassroomTTS, browser: boolean, unavailable: boolean) {
+function classroomTTSDescription(
+  classroom: ClassroomTTS,
+  provider: TTSProviderId,
+  unavailable: boolean,
+) {
   if (!classroom.active) {
-    return classroom.language === 'en'
-      ? '当前使用本机 Kokoro。开启后跟随所选服务商。'
-      : '当前使用本机声线。开启后跟随所选服务商。';
+    if (classroom.language === 'ja')
+      return '当前使用「音色语速」中的本机声线。开启后使用所选服务商。';
+    return provider === 'lemonade-tts'
+      ? '本机 Kokoro 的音色和语速用于示范、单词和听力。开启后改用 Lemonade 接口。'
+      : '当前使用本机 Kokoro。开启后才会用下方服务商朗读。';
   }
   if (unavailable) return '请先配置可用的语音服务商。';
   if (classroom.language === 'ja') return '在「音色语速」中可分别调节中文和日语的声音与语速。';
-  return browser
+  return provider === 'browser-native-tts'
     ? '示范使用浏览器英语语音。整卷听力和 WAV 仍使用本机 Kokoro。'
     : '示范和听力试卷都会将朗读文本发送给当前服务商。入门课稍慢。';
+}
+
+function BrowserVoiceSelect({
+  language,
+  voice,
+  change,
+}: {
+  language: ClassroomTTS['language'];
+  voice: string;
+  change: (voice: string) => void;
+}) {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  useEffect(() => {
+    let disposed = false;
+    const update = () =>
+      void ensureVoicesLoaded().then((items) => {
+        if (!disposed) setVoices(items.filter((v) => v.lang.toLowerCase().startsWith(language)));
+      });
+    update();
+    window.speechSynthesis?.addEventListener('voiceschanged', update);
+    return () => {
+      disposed = true;
+      window.speechSynthesis?.removeEventListener('voiceschanged', update);
+    };
+  }, [language]);
+  return (
+    <label className="block space-y-2">
+      <span>浏览器{language === 'en' ? '英语' : '日语'}音色</span>
+      <select
+        className="w-full rounded-md border bg-background p-2"
+        value={voice}
+        onChange={(e) => change(e.target.value)}
+      >
+        <option value="default">自动选择{voices.length ? '' : '（浏览器尚未提供可选音色）'}</option>
+        {voices.map((v) => (
+          <option key={v.voiceURI || v.name} value={v.voiceURI || v.name}>
+            {v.name} · {v.lang}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps) {
@@ -119,7 +169,9 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
   const classroomLabel = english ? '英语课堂使用当前 TTS' : '日语课堂使用当前 TTS';
   const sample = english
     ? 'Hello, welcome to your English lesson.'
-    : t('settings.ttsTestTextDefault');
+    : classroom
+      ? 'こんにちは。今日も一緒に日本語を勉強しましょう。'
+      : t('settings.ttsTestTextDefault');
 
   const ttsVoice = useSettingsStore((state) => state.ttsVoice);
   const ttsSpeed = useSettingsStore((state) => state.ttsSpeed);
@@ -156,8 +208,13 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
 
   // When testing a non-active provider, use that provider's default voice
   // instead of the active provider's voice (which may be incompatible).
-  const effectiveVoice =
-    selectedProviderId === activeProviderId
+  const englishLemonade = english && selectedProviderId === 'lemonade-tts';
+  const kokoroVoice = englishKokoroVoice(
+    englishLemonade ? ttsVoice : ttsProvidersConfig['lemonade-tts']?.preferredVoice,
+  );
+  const effectiveVoice = englishLemonade
+    ? kokoroVoice
+    : selectedProviderId === activeProviderId
       ? ttsVoice
       : isCustomTTSProvider(selectedProviderId)
         ? ((providerConfig?.customVoices as Array<{ id: string }> | undefined) || [])[0]?.id ||
@@ -204,7 +261,7 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
     setShowApiKey(false);
     setTestStatus('idle');
     setTestMessage('');
-  }, [selectedProviderId, stopPreview]);
+  }, [selectedProviderId, effectiveVoice, stopPreview]);
 
   const handleTestTTS = async () => {
     if (!testText.trim()) return;
@@ -303,7 +360,11 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
           </p>
           <p className="text-xs text-muted-foreground">
             {classroom
-              ? classroomTTSDescription(classroom, browser, providerEnableLocked || incompletePair)
+              ? classroomTTSDescription(
+                  classroom,
+                  selectedProviderId,
+                  providerEnableLocked || incompletePair,
+                )
               : t('settings.ttsEnabledDescription')}
           </p>
         </div>
@@ -313,6 +374,35 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
           aria-label={classroom ? classroomLabel : t('settings.enableTTS')}
         />
       </div>
+
+      {english && (!classroom.active || englishLemonade || browser) && (
+        <label className="block space-y-2">
+          <span>{classroom.active && browser ? '听力与 WAV 音色' : '英语音色'} · Kokoro</span>
+          <select
+            className="w-full rounded-md border bg-background p-2"
+            value={kokoroVoice}
+            onChange={(e) =>
+              englishLemonade
+                ? setTTSVoice(e.target.value)
+                : setTTSProviderConfig('lemonade-tts', { preferredVoice: e.target.value })
+            }
+          >
+            {englishKokoroVoices.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} · {v.language === 'en-GB' ? '英式' : '美式'} ·{' '}
+                {v.gender === 'male' ? '男声' : '女声'}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {classroom && browser && (
+        <BrowserVoiceSelect
+          language={classroom.language}
+          voice={effectiveVoice}
+          change={setTTSVoice}
+        />
+      )}
 
       {/* Browser-native TTS can't produce managed audio files, so the Pro-mode
           timeline's per-line audio (preview / regenerate / bulk voiceover) is
@@ -349,7 +439,9 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
       {/* Server-configured notice */}
       {isServerConfigured && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 p-3 text-sm text-blue-700 dark:text-blue-300">
-          {t('settings.serverConfiguredNotice')}
+          {classroom
+            ? '服务地址和密钥由服务器管理。你可以在这里选择音色和试听。'
+            : t('settings.serverConfiguredNotice')}
         </div>
       )}
 
@@ -747,26 +839,31 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
         </div>
       )}
 
-      {classroom && !isDoubao && selectedProviderId !== 'qwen-tts' && !browser && !isVoxCPM && (
-        <label className="block space-y-2">
-          <span>{t('settings.ttsVoice')}</span>
-          <select
-            className="w-full rounded-md border bg-background p-2"
-            value={effectiveVoice}
-            onChange={(e) => setTTSVoice(e.target.value)}
-          >
-            {!(providerConfig?.customVoices ?? ttsProvider?.voices)?.some(
-              (v) => v.id === effectiveVoice,
-            ) && <option value={effectiveVoice}>{effectiveVoice}</option>}
-            {(providerConfig?.customVoices ?? ttsProvider?.voices)?.map((voice) => (
-              <option key={voice.id} value={voice.id}>
-                {voice.name}
-                {'language' in voice && ` · ${voice.language}`}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      {classroom &&
+        !englishLemonade &&
+        !isDoubao &&
+        selectedProviderId !== 'qwen-tts' &&
+        !browser &&
+        !isVoxCPM && (
+          <label className="block space-y-2">
+            <span>{t('settings.ttsVoice')}</span>
+            <select
+              className="w-full rounded-md border bg-background p-2"
+              value={effectiveVoice}
+              onChange={(e) => setTTSVoice(e.target.value)}
+            >
+              {!(providerConfig?.customVoices ?? ttsProvider?.voices)?.some(
+                (v) => v.id === effectiveVoice,
+              ) && <option value={effectiveVoice}>{effectiveVoice}</option>}
+              {(providerConfig?.customVoices ?? ttsProvider?.voices)?.map((voice) => (
+                <option key={voice.id} value={voice.id}>
+                  {voice.name}
+                  {'language' in voice && ` · ${voice.language}`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">

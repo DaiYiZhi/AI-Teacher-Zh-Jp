@@ -6,6 +6,7 @@ import { POST } from '@/app/api/japanese-classroom/[action]/route';
 import { demoLessons, demoPlan } from '@/lib/japanese-classroom/demo';
 import { anchorsMatch, evaluateLessonGate, lesson } from '@/lib/japanese-classroom/lesson';
 import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
+import { studyState } from '@/lib/japanese-classroom/study';
 import { resolveThinkingConfigForPreset } from '@/lib/japanese-classroom/thinking';
 import {
   findMatchingExampleIndex,
@@ -49,6 +50,49 @@ beforeEach(() => {
 });
 
 describe('bilingual outline-based classes', () => {
+  it('parses both guide parts locally and sends only the chosen tasks to lesson preparation', async () => {
+    const outline = readFileSync('../curriculum/N4/lesson-01-explaining-and-asking-help.md', 'utf8');
+    const result = await (await post('plan',{outline})).json();
+    expect(result.result.lessons).toHaveLength(2);
+    expect(llm).not.toHaveBeenCalled();
+    llm.mockResolvedValueOnce({text:JSON.stringify(demoLessons[0])});
+    const response=await post('lesson',{outline,course:result.result.title,selected:result.result.lessons[0]});
+    expect(response.status).toBe(200);
+    const {prompt,system}=llm.mock.calls[0][0];
+    expect(system).toContain('禁止超纲');
+    const lessonInput=JSON.parse(prompt);
+    expect(lessonInput.outline).toContain('解释处境与铺垫求助');
+    expect(lessonInput.outline).not.toContain('征求建议、请人帮忙与请求许可');
+    expect(lessonInput.level).toBe('N4');
+    expect(lessonInput.part).toBe(1);
+  });
+
+  it('keeps the current phase, guide restrictions and exact scored task, even on resumes with old outlines', async () => {
+    const { instantLesson: material } = (await loadWorkspaceUnit('N4-01',1,'shared'))!;
+    const { pacing } = studyState(material,{turns:[],scores:{'4/0':{value:85,hint:'',completeness:90}},answers:{}},4,{});
+    const teacher = {ja:'はい。',zh:'好。',correction:''};
+    llm.mockResolvedValueOnce({text:JSON.stringify(teacher)});
+    const res = await post('turn',{
+      outline:'旧版单元的前言'.repeat(600)+'下节课的独立测验答案',
+      lesson:material,step:4,student:'刚完成第一句',eventType:'pronunciation_result',
+      sessionContext:{pacing,isFirstClassToday:true},
+      history:[{sectionTitle:'上个阶段',teacher,student:'无关的话题'}],
+    });
+    expect(res.status).toBe(200);
+    const {system,prompt}=llm.mock.calls[0][0];
+    const input=JSON.parse(prompt);
+    expect(system).toContain('P5 听辨跟读');
+    expect(input.outline).toContain('完整的敬语系统');
+    expect(input.outline).toContain('拨音与促音');
+    expect(input.currentTask.ja).toBe(material.sections[4].examples[1].ja);
+    expect(input.nextTask).toBeUndefined();
+    expect(input.sessionContext.pacing.next).toBeUndefined();
+    expect(input.sessionContext.isFirstClassToday).toBe(false);
+    expect(input.history).toEqual([]);
+    expect(prompt).not.toContain('下节课的独立测验答案');
+    expect(prompt).not.toContain('"accept"');
+  });
+
   it('keeps editable Markdown in source order and accepts both built-in lessons', async () => {
     const raw = await readOutlineFile(
       new File(['\ufeff' + source.replace(/\r?\n/g, '\r\n')], '校园.MD'),

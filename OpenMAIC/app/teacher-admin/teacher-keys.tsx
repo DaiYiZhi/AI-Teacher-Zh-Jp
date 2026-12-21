@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyRound, CheckCircle2, Download, Loader2, Trash2, Volume2, Bot, X } from 'lucide-react';
 import { PROVIDERS, type ProviderId } from '@/lib/ai/providers';
 import {
@@ -9,6 +9,7 @@ import {
   TTS_PROVIDERS,
 } from '@/lib/audio/constants';
 import type { TTSProviderId } from '@/lib/audio/types';
+import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
 import type { SettingsState } from '@/lib/store/settings';
 import { createKVPersistStorage } from '@/lib/store/kv-persist';
 import { settingsStorageKey } from '@/lib/classroom-path';
@@ -36,6 +37,14 @@ const ttsList = [
   ),
   { id: customSpeech, name: '自定义 OpenAI 兼容语音' },
 ];
+
+const roles: Record<ClassroomLanguage, Speaker[]> = { en: ['en', 'partner'], ja: ['ja', 'zh'] };
+const qwenSuggestions: Record<Speaker, string[]> = {
+  en: ['Jennifer', 'Aiden', 'Cherry'],
+  partner: ['Aiden', 'Jennifer', 'Ethan'],
+  ja: ['Ono Anna'],
+  zh: ['Serena', 'Cherry', 'Ethan'],
+};
 
 function initial(kind: ServiceKind, id = kind === 'chat' ? 'openai' : 'qwen-tts'): TeacherService {
   if (kind === 'chat') {
@@ -83,32 +92,135 @@ function initial(kind: ServiceKind, id = kind === 'chat' ? 'openai' : 'qwen-tts'
   };
 }
 
+function SpeakerField({
+  role,
+  provider,
+  value,
+  onChange,
+  preview,
+  pending,
+  playing,
+}: {
+  role: Speaker;
+  provider: TTSProviderId;
+  value: string;
+  onChange: (voice: string) => void;
+  preview: () => void;
+  pending: boolean;
+  playing: boolean;
+}) {
+  const [editingId, setEditingId] = useState(false);
+  const qwen = provider === 'qwen-tts';
+  const voices = (getTTSProvider(provider)?.voices ?? []).filter(
+    (v) => provider !== 'lemonade-tts' || v.language.startsWith(role === 'partner' ? 'en' : role),
+  );
+  const suggestions = qwen ? qwenSuggestions[role] : [];
+  const manual = editingId || !voices.some((voice) => voice.id === value);
+  const name = speakerNames[role];
+  const option = (v: (typeof voices)[number]) => {
+    const gender = v.gender === 'male' ? '男声' : v.gender === 'female' ? '女声' : '';
+    return (
+      <option key={v.id} value={v.id}>
+        {[v.name, qwen ? gender : v.language].filter(Boolean).join(' · ')}
+      </option>
+    );
+  };
+  return (
+    <div className={s.speaker}>
+      <label>
+        {name}
+        {voices.length > 0 && (
+          <select
+            value={manual ? '' : value}
+            onChange={(e) => {
+              setEditingId(!e.target.value);
+              onChange(e.target.value);
+            }}
+          >
+            {qwen ? (
+              <>
+                <optgroup label="推荐试听">
+                  {voices.filter((v) => suggestions.includes(v.id)).map(option)}
+                </optgroup>
+                <optgroup label="其他音色">
+                  {voices.filter((v) => !suggestions.includes(v.id)).map(option)}
+                </optgroup>
+              </>
+            ) : (
+              voices.map(option)
+            )}
+            <option value="">手动输入音色 ID</option>
+          </select>
+        )}
+        {!voices.length && (
+          <input value={value} onChange={(e) => onChange(e.target.value)} placeholder="音色 ID" />
+        )}
+      </label>
+      {!!voices.length && manual && (
+        <input
+          aria-label={name + ' ID'}
+          value={value}
+          placeholder="音色 ID"
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+      <button type="button" disabled={!value.trim()} onClick={preview}>
+        {pending ? <Loader2 size={14} className="animate-spin" /> : <Volume2 size={14} />}
+        {pending ? '正在合成' : playing ? '停止试听' : '试听'}
+        {name}
+      </button>
+    </div>
+  );
+}
+
 function ServiceEditor({
   kind,
   language,
   services,
   update,
+  focused,
+  visible,
 }: {
   kind: ServiceKind;
   language: ClassroomLanguage;
   services: AdminServices;
   update: (next: AdminServices) => void;
+  focused: boolean;
+  visible: boolean;
 }) {
   const saved = services[kind];
   const [form, set] = useState<TeacherService>(() => saved?.config ?? initial(kind));
   const [secret, enter] = useState('');
-  const [busy, working] = useState('');
+  const [busy, working] = useState<Speaker | 'request' | ''>('');
+  const [playing, setPlaying] = useState<Speaker>();
   const [message, notify] = useState('');
   const [warning, warn] = useState('');
+  const audio = useRef<HTMLAudioElement>(null);
+  useEffect(() => {
+    const player = audio.current;
+    return () => player?.pause();
+  }, [visible]);
   const chat = kind === 'chat';
   const providers = chat ? chatList : ttsList;
   const info = form.kind === 'chat' ? PROVIDERS[form.provider] : getTTSProvider(form.provider);
   const title = chat ? '对话模型' : '语音合成 TTS';
+  const compact =
+    focused &&
+    !!saved &&
+    saved.config.provider === form.provider &&
+    saved.config.baseUrl === form.baseUrl &&
+    saved.config.model === form.model &&
+    !secret;
+  const savedVoices = saved?.config.kind === 'tts' ? saved.config.voices : undefined;
+  const voiceChanged =
+    form.kind === 'tts' &&
+    roles[language].some((role) => savedVoices?.[role] !== form.voices[role]);
   const retain =
     saved?.hasKey &&
     saved.config.provider === form.provider &&
     saved.config.baseUrl === form.baseUrl;
   function clear() {
+    audio.current?.pause();
     notify('');
     warn('');
   }
@@ -144,7 +256,11 @@ function ServiceEditor({
       enter(current.apiKey);
     } else {
       const current = state.ttsProviderId && state.ttsProvidersConfig?.[state.ttsProviderId];
-      if (!state.ttsProviderId || !current?.apiKey?.trim())
+      if (
+        !state.ttsProviderId ||
+        !current ||
+        (!current.apiKey?.trim() && state.ttsProviderId !== 'lemonade-tts')
+      )
         return warn('当前浏览器没有可导入的语音密钥。使用本机语音时可以不启用共享 TTS。');
       const provider = state.ttsProviderId.startsWith('custom-')
         ? customSpeech
@@ -153,29 +269,37 @@ function ServiceEditor({
         return warn('此语音服务商不支持直接导入，请手动选择。');
       const preset = initial('tts', provider);
       if (preset.kind !== 'tts') return;
+      const imported =
+        provider === 'lemonade-tts' && language === 'en'
+          ? englishKokoroVoice(state.ttsVoice)
+          : state.ttsVoice;
+      const voices = { ...preset.voices, [language]: imported || preset.voices[language] };
+      if (provider === 'lemonade-tts' && language === 'ja' && !/^[jz][fm]_/.test(voices.ja)) {
+        voices.ja = preset.voices.ja;
+      }
       set({
         ...preset,
-        baseUrl: current.baseUrl || current.customDefaultBaseUrl || '',
+        baseUrl: current.baseUrl || current.customDefaultBaseUrl || preset.baseUrl,
         model: current.modelId || preset.model,
-        voices: { ...preset.voices, [language]: state.ttsVoice || preset.voices[language] },
+        voices,
       });
-      enter(current.apiKey);
+      enter(current.apiKey || '');
     }
     notify('已从本机课堂填入。请核对设置，保存后才会共享。');
   }
-  async function submit(method: 'PUT' | 'POST' | 'DELETE' | 'PATCH') {
+  async function submit(method: 'PUT' | 'POST' | 'DELETE' | 'PATCH', preview?: Speaker) {
     if (
       method === 'DELETE' &&
       !confirm('清除后台保存的' + title + '设置和密钥？共享课堂将停止使用它。')
     )
       return;
     clear();
-    working(method);
+    working(preview ?? 'request');
     try {
       const body =
         method === 'DELETE' || method === 'PATCH'
           ? { kind, revision: saved?.revision }
-          : { config: form, apiKey: secret, revision: saved?.revision };
+          : { config: form, apiKey: secret, revision: saved?.revision, preview };
       const res = await fetch(api(language), {
         method,
         headers: { 'Content-Type': 'application/json' },
@@ -185,6 +309,16 @@ function ServiceEditor({
       });
       const result = await res.json();
       if (!res.ok) return warn(result.error || '操作失败，请重试。');
+      if (preview && audio.current) {
+        const player = audio.current;
+        if (player.closest('[hidden]')) return;
+        player.src = 'data:audio/' + result.format + ';base64,' + result.base64;
+        await player
+          .play()
+          .then(() => setPlaying(preview))
+          .catch(() => warn('未能播放试听音频，请检查音色和浏览器声音权限。'));
+        return;
+      }
       if (method === 'POST')
         return notify(chat ? '对话模型已返回文字，连接正常。' : '语音合成成功，主声音色可用。');
       update(result);
@@ -194,7 +328,9 @@ function ServiceEditor({
         method === 'DELETE'
           ? '已清除共享设置。'
           : result[kind]?.config.enabled
-            ? '已启用，学员无需填写密钥。'
+            ? chat
+              ? '已启用，学员无需填写密钥。'
+              : '音色已保存。学员切回课堂或刷新后即可使用。'
             : '已停用共享，设置已保留。',
       );
     } catch {
@@ -204,7 +340,7 @@ function ServiceEditor({
     }
   }
   return (
-    <section className={s.editor} aria-label={title}>
+    <section className={s.editor} aria-label={title} hidden={chat && focused}>
       <div className={s.serviceHead}>
         <h3>
           {chat ? <Bot size={18} /> : <Volume2 size={18} />}
@@ -214,113 +350,134 @@ function ServiceEditor({
           {saved?.config.enabled ? '共享中' : saved ? '已停用' : '未设置'}
         </span>
         {saved && (
-          <button disabled={!!busy} type="button" onClick={() => submit('PATCH')}>
+          <button disabled={!!busy || voiceChanged} type="button" onClick={() => submit('PATCH')}>
             {saved.config.enabled ? '暂停共享' : '恢复共享'}
           </button>
         )}
       </div>
-      <p>{chat ? '用于本课程的私教、出题和批改。' : '可选。未启用时仍可使用本机语音。'}</p>
+      <p>
+        {chat
+          ? '用于本课程的私教、出题和批改。'
+          : compact
+            ? [info?.name || '自定义语音', form.model, retain && '沿用已保存的密钥']
+                .filter(Boolean)
+                .join(' · ')
+            : '可选。未启用时仍可使用本机语音。'}
+      </p>
       <fieldset disabled={!!busy} className={s.fields}>
-        <button type="button" className={s.import} onClick={importFromBrowser}>
-          <Download size={15} />
-          从本机课堂导入{chat ? '模型' : '语音'}
-        </button>
-        <div className={s.row}>
-          <label>
-            服务商
-            <select value={form.provider} onChange={(e) => change(initial(kind, e.target.value))}>
-              {providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            模型 ID
-            <input
-              list={'models-' + language + '-' + kind}
-              autoComplete="off"
-              value={form.model}
-              onChange={(e) => change({ ...form, model: e.target.value })}
-              placeholder={chat ? '填写模型名称或部署 ID' : '使用默认模型'}
-            />
-            <datalist id={'models-' + language + '-' + kind}>
-              {info?.models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </datalist>
-          </label>
-        </div>
-        <label>
-          API 地址（Base URL）
-          <input
-            autoComplete="off"
-            spellCheck={false}
-            value={form.baseUrl}
-            onChange={(e) => change({ ...form, baseUrl: e.target.value })}
-            placeholder={info?.defaultBaseUrl || 'https://服务商域名/v1'}
-          />
-        </label>
-        <label>
-          API Key {retain ? ' · 已保存，留空保留' : info?.requiresApiKey === false ? ' · 可选' : ''}
-          <input
-            autoComplete="new-password"
-            type="password"
-            spellCheck={false}
-            value={secret}
-            onChange={(e) => {
-              clear();
-              enter(e.target.value);
-            }}
-            placeholder={retain ? '留空沿用已保存的密钥' : '粘贴密钥'}
-          />
-        </label>
-        {form.provider === 'doubao-tts' && (
-          <p>
-            单密钥直接粘贴，双凭据请填 <code>AppID:AccessKey</code>。
-          </p>
-        )}
         {form.kind === 'tts' && (
-          <details className={s.voices}>
-            <summary>{language === 'en' ? '英语主声与对话搭档' : '日语示范与中文讲解'}</summary>
+          <div className={s.voices}>
+            <audio
+              ref={audio}
+              onPause={() => setPlaying(undefined)}
+              onEnded={() => setPlaying(undefined)}
+            />
             <div className={s.row}>
-              {((language === 'en' ? ['en', 'partner'] : ['ja', 'zh']) as Speaker[]).map((role) => (
-                <label key={role}>
-                  {speakerNames[role]}
-                  <input
-                    list={'teacher-voices-' + language}
-                    value={form.voices[role]}
-                    onChange={(e) =>
-                      change({ ...form, voices: { ...form.voices, [role]: e.target.value } })
-                    }
-                  />
-                </label>
+              {roles[language].map((role) => (
+                <SpeakerField
+                  key={form.provider + role + saved?.revision}
+                  role={role}
+                  provider={form.provider}
+                  value={form.voices[role]}
+                  pending={busy === role}
+                  playing={playing === role}
+                  onChange={(voice) =>
+                    change({ ...form, voices: { ...form.voices, [role]: voice } })
+                  }
+                  preview={() => {
+                    if (playing === role && !audio.current?.paused) audio.current?.pause();
+                    else void submit('POST', role);
+                  }}
+                />
               ))}
             </div>
-            <datalist id={'teacher-voices-' + language}>
-              {getTTSProvider(form.provider)?.voices.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </datalist>
-          </details>
+            {saved && voiceChanged && (
+              <p className={s.unsaved}>音色尚未保存，学员仍使用原来的设置。</p>
+            )}
+          </div>
+        )}
+        {!compact && (
+          <>
+            <button type="button" className={s.import} onClick={importFromBrowser}>
+              <Download size={15} />
+              从本机课堂导入{chat ? '模型' : '语音'}
+            </button>
+            <div className={s.row}>
+              <label>
+                服务商
+                <select
+                  value={form.provider}
+                  onChange={(e) => change(initial(kind, e.target.value))}
+                >
+                  {providers.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                模型 ID
+                <input
+                  list={'models-' + language + '-' + kind}
+                  autoComplete="off"
+                  value={form.model}
+                  onChange={(e) => change({ ...form, model: e.target.value })}
+                  placeholder={chat ? '填写模型名称或部署 ID' : '使用默认模型'}
+                />
+                <datalist id={'models-' + language + '-' + kind}>
+                  {info?.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </datalist>
+              </label>
+            </div>
+            <label>
+              API 地址（Base URL）
+              <input
+                autoComplete="off"
+                spellCheck={false}
+                value={form.baseUrl}
+                onChange={(e) => change({ ...form, baseUrl: e.target.value })}
+                placeholder={info?.defaultBaseUrl || 'https://服务商域名/v1'}
+              />
+            </label>
+            <label>
+              API Key{' '}
+              {retain ? ' · 已保存，留空保留' : info?.requiresApiKey === false ? ' · 可选' : ''}
+              <input
+                autoComplete="new-password"
+                type="password"
+                spellCheck={false}
+                value={secret}
+                onChange={(e) => {
+                  clear();
+                  enter(e.target.value);
+                }}
+                placeholder={retain ? '留空沿用已保存的密钥' : '粘贴密钥'}
+              />
+            </label>
+            {form.provider === 'doubao-tts' && (
+              <p>
+                单密钥直接粘贴，双凭据请填 <code>AppID:AccessKey</code>。
+              </p>
+            )}
+          </>
         )}
         <div className={s.actions}>
           <button className={s.primary} onClick={() => submit('PUT')}>
             {form.enabled ? '保存并共享' : '保存设置'}
           </button>
-          <button onClick={() => submit('POST')}>测试连接</button>
-          {saved && (
+          {!compact && <button onClick={() => submit('POST')}>测试连接</button>}
+          {saved && !compact && (
             <button aria-label={'清除' + title} onClick={() => submit('DELETE')}>
               <Trash2 size={15} />
               清除
             </button>
           )}
-          {busy && <Loader2 className="animate-spin" size={16} />}
+          {busy === 'request' && <Loader2 className="animate-spin" size={16} />}
         </div>
       </fieldset>
       {warning && (
@@ -338,7 +495,15 @@ function ServiceEditor({
   );
 }
 
-function LanguageServices({ language }: { language: ClassroomLanguage }) {
+function LanguageServices({
+  language,
+  focused,
+  visible,
+}: {
+  language: ClassroomLanguage;
+  focused: boolean;
+  visible: boolean;
+}) {
   const [data, load] = useState<AdminServices>();
   const [failed, fail] = useState(false);
   useEffect(() => {
@@ -357,13 +522,15 @@ function LanguageServices({ language }: { language: ClassroomLanguage }) {
   if (!data)
     return <p role="status">{failed ? '未能加载设置，请关闭后重试。' : '正在读取本机配置…'}</p>;
   return (
-    <div className={s.services}>
+    <div className={focused ? s.voicePanel : s.services}>
       {(['chat', 'tts'] as const).map((kind) => (
         <ServiceEditor
           key={kind}
           language={language}
           kind={kind}
           services={data}
+          focused={focused}
+          visible={visible}
           update={(result) => load((old) => ({ ...old, [kind]: result[kind] }))}
         />
       ))}
@@ -371,22 +538,32 @@ function LanguageServices({ language }: { language: ClassroomLanguage }) {
   );
 }
 
-export function TeacherKeys({ close, sharing }: { close: () => void; sharing: boolean }) {
+export function TeacherKeys({
+  close,
+  sharing,
+  voicesOnly,
+}: {
+  close: () => void;
+  sharing: boolean;
+  voicesOnly: boolean;
+}) {
   const [language, select] = useState<ClassroomLanguage>('en');
   return (
     <section className={s.keys} id="shared-keys">
       <div className={s.serviceHead}>
         <h2>
-          <KeyRound size={19} />
-          共享 API 设置
+          {voicesOnly ? <Volume2 size={19} /> : <KeyRound size={19} />}
+          {voicesOnly ? '共享 TTS 音色' : '共享 API 设置'}
         </h2>
         <button onClick={close} aria-label="关闭共享设置">
           <X size={16} />
         </button>
       </div>
       <p>
-        给通过访问验证的学员统一配置。密钥保存在本机服务器，学员浏览器只收到服务商和模型信息。已打开的课堂约
-        30 秒内同步。测试和使用可能产生服务商费用。
+        {voicesOnly
+          ? '分别选择音色并试听，保存后约 30 秒内同步给跟随课堂的学员。更换服务商请打开「共享 API 设置」。'
+          : '给通过访问验证的学员统一配置。密钥保存在本机服务器，学员浏览器只收到服务商和模型信息。已打开的课堂约 30 秒内同步。'}
+        云端试听和使用可能产生费用。
       </p>
       <div className={s.languages} role="group" aria-label="配置课堂">
         {(['en', 'ja'] as const).map((id) => (
@@ -409,7 +586,7 @@ export function TeacherKeys({ close, sharing }: { close: () => void; sharing: bo
       </div>
       {(['en', 'ja'] as const).map((id) => (
         <div key={id} hidden={language !== id}>
-          <LanguageServices language={id} />
+          <LanguageServices language={id} focused={voicesOnly} visible={language === id} />
         </div>
       ))}
     </section>

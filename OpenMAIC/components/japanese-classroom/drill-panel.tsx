@@ -15,6 +15,7 @@ export function DrillPanel({
   busy,
   record,
   read,
+  onAdvance,
 }: {
   section: Section;
   step: number;
@@ -23,6 +24,7 @@ export function DrillPanel({
   busy: boolean;
   record: (key: string, correct: boolean, q: Exercise, student: string) => Promise<void>;
   read: (ja: string) => void;
+  onAdvance: (index: number, question: Exercise) => void;
 }) {
   const bank = section.exercises!;
   const [current, setCurrent] = useState(() => nextQuestion(section, step, answers));
@@ -61,6 +63,8 @@ export function DrillPanel({
   }
 
   function advance() {
+    if (busy || saving || !bank[following]) return;
+    onAdvance(following, bank[following]);
     setFeedback(null);
     setShowChoices(false);
     setText('');

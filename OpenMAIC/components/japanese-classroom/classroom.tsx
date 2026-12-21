@@ -79,6 +79,9 @@ import {
   findMatchingExampleIndex,
   getShadowTarget,
   reconcileFocusCard,
+  canShadow,
+  resolveTeachingTurn,
+  suggestedMode,
 } from '@/lib/japanese-classroom/stage-sync';
 import {
   observeClassroom,
@@ -229,6 +232,7 @@ function buildSessionContext(stored: StoredDailyState, skipWarmup = false): Sess
 }
 
 interface LiveUtterance {
+  responseMode?: Reply['responseMode'];
   ja: string;
   zh: string;
   segments?: SubtitleSegment[];
@@ -711,7 +715,7 @@ function LiveCallRoom({
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState<'' | 'listening' | 'transcribing' | 'thinking' | 'scoring' | 'archiving'>('');
   const [canStop, setCanStop] = useState(false);
-  const [micMode, setMicMode] = useState<'chat' | 'shadow'>('chat');
+  const [manualMode, setManualMode] = useState<Reply['responseMode']>();
   const [asrLang, setAsrLang] = useState<ClassroomAsrLanguage>('zhja');
   const [showTextInput, setShowTextInput] = useState(false);
   const [showDrawer, setShowDrawer] = useState(false);
@@ -719,6 +723,10 @@ function LiveCallRoom({
   const [liveUtterance, setLiveUtterance] = useState<LiveUtterance | null>(null);
   const [activeSegIdx, setActiveSegIdx] = useState(-1);
   const [liveCard, setLiveCard] = useState<FocusCard>(() => defaultFocusCardForSection(block));
+  const canShadowCard = canShadow(liveCard) && !block.exercises;
+  const micMode = local && canShadowCard
+    ? manualMode ?? suggestedMode(liveCard, liveUtterance)
+    : 'chat';
   const [adHocScore, setAdHocScore] = useState<{ ja: string; value: number; hint: string } | null>(null);
   const [dailyState, setDailyState] = useState<StoredDailyState>(() => loadDailyState());
   const [error, setError] = useState('');
@@ -738,6 +746,7 @@ function LiveCallRoom({
   const audioRef = useRef<AbortController | null>(null);
   const taskRef = useRef<AbortController | null>(null);
   const turnSeqRef = useRef(0);
+  const drillItem = useRef<number | undefined>(undefined);
   const finishRef = useRef<(() => void) | null>(null);
   const spaceActiveRef = useRef(false);
   const spaceDownAtRef = useRef(0);
@@ -787,6 +796,7 @@ function LiveCallRoom({
   }, []);
 
   const cancelTask = useCallback(() => {
+    turnSeqRef.current += 1;
     taskRef.current?.abort();
     taskRef.current = null;
     finishRef.current = null;
@@ -804,7 +814,11 @@ function LiveCallRoom({
       audioRef.current = ctl;
       setPlaying(true);
       setVoiceError('');
-      void speak(lines, local, ctl.signal, voicePrefs, onChunkStart ? { onChunkStart } : undefined)
+      void speak(lines, local, ctl.signal, voicePrefs, onChunkStart ? {
+        onChunkStart: (index, chunk) => {
+          if (audioRef.current === ctl && !ctl.signal.aborted) onChunkStart(index, chunk);
+        },
+      } : undefined)
         .catch((e) => {
           if (!ctl.signal.aborted) setVoiceError(message(e));
         })
@@ -821,6 +835,7 @@ function LiveCallRoom({
 
   useEffect(
     () => () => {
+      turnSeqRef.current += 1;
       audioRef.current?.abort();
       taskRef.current?.abort();
     },
@@ -885,34 +900,24 @@ function LiveCallRoom({
 
   const applyTeacherReply = useCallback(
     async (
-      response: Reply,
+      rawReply: Reply,
       targetStep: number,
       studentTextForHistory: string | null,
+      current: ReturnType<typeof studyState>,
+      sequence: number,
       studentEcho?: string,
       eventType?: string,
       selfStudy = false,
     ) => {
       const sec = material.sections[targetStep];
       const snapshot = stateRef.current;
-      const current = studyState(material, snapshot.record, targetStep, snapshot.clock);
-      const credit = sec.phase && studentTextForHistory && earnsTask(sec, eventType || '', studentTextForHistory, response, snapshot.record.turns, targetStep);
-      const advanced = Boolean(!sec.phase && response.advanceStep && targetStep + 1 < material.sections.length);
+      const credit = sec.phase && studentTextForHistory && earnsTask(sec, eventType || '', studentTextForHistory, rawReply, snapshot.record.turns, targetStep);
+      const advanced = Boolean(!sec.phase && rawReply.advanceStep && targetStep + 1 < material.sections.length);
       const nextStep = advanced ? targetStep + 1 : targetStep;
       const targetSec = material.sections[nextStep];
       const nextItem = credit ? current.nextItem : current.item;
-      const pinned = sec.phase && ['vocab', 'grammar', 'listen'].includes(sec.phase)
-        && nextItem < current.minimum && !['hint_request', 'explain_unknown_words'].includes(eventType || '');
-      const proposed = reconcileFocusCard({
-        card: response.focusCard,
-        section: targetSec,
-        replyJa: response.ja,
-        replyZh: response.zh,
-        advancedFromPreviousStep: advanced,
-      });
-      const nextCard = pinned && proposed.exampleIndex !== nextItem % sec.examples.length &&
-        !(sec.phase === 'grammar' && nextItem >= sec.examples.length && response.focusCard)
-        ? defaultFocusCardForSection(sec, nextItem % sec.examples.length)
-        : proposed;
+      const response = resolveTeachingTurn(rawReply, targetSec, nextItem, eventType, advanced);
+      const nextCard = response.focusCard;
 
       if (studentTextForHistory && eventType !== 'quiz_answer') {
         recordActivity({
@@ -922,6 +927,7 @@ function LiveCallRoom({
         });
       }
       await updateLesson(record.id, (v) => {
+        if (turnSeqRef.current !== sequence) return;
         if (studentTextForHistory) {
           v.turns.push({
             step: targetStep,
@@ -947,6 +953,7 @@ function LiveCallRoom({
         }
       });
 
+      if (turnSeqRef.current !== sequence) return;
       if (response.warmupComplete) {
         const today = getLocalTodayString();
         setDailyState((prev) => {
@@ -963,9 +970,11 @@ function LiveCallRoom({
 
       if (advanced) {
         setAdHocScore(null);
+        setManualMode(undefined);
       }
 
       const utterance: LiveUtterance = {
+        responseMode: response.responseMode,
         ja: response.ja,
         zh: response.zh,
         segments: response.segments,
@@ -978,7 +987,6 @@ function LiveCallRoom({
       };
       setLiveUtterance(utterance);
       setLiveCard(nextCard);
-      setMicMode(nextCard.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
       speakUtterance(utterance);
     },
     [isJaOnly, material, record.id, speakUtterance],
@@ -1000,10 +1008,13 @@ function LiveCallRoom({
       targetStep?: number;
       choiceText?: string;
       sessionContextOverride?: SessionContext;
+      scoredRecord?: ClassRecord;
+      retryIndex?: number;
       fallback?: () => { utterance: LiveUtterance; card: FocusCard };
     }) => {
       const targetStep = params.targetStep ?? stateRef.current.step;
       const sec = material.sections[targetStep];
+      if (taskRef.current) return;
       stopVoice();
       setError('');
       setSoftNotice('');
@@ -1013,7 +1024,12 @@ function LiveCallRoom({
       setBusy('thinking');
       const session = params.sessionContextOverride ?? buildSessionContext(loadDailyState());
       const snapshot = stateRef.current;
-      const pace = studyState(material, snapshot.record, targetStep, snapshot.clock);
+      const progress = params.scoredRecord ?? snapshot.record;
+      const focused = (params.eventType === 'student_speech' || params.eventType === 'hint_request') &&
+        (sec.phase === 'vocab' || sec.phase === 'listen')
+        ? findMatchingExampleIndex(snapshot.liveCard, sec) : undefined;
+      const pace = studyState(material, progress, targetStep, snapshot.clock,
+        sec.exercises ? drillItem.current : params.retryIndex ?? focused);
       const liveSessionCtx = sec.phase ? { ...session, pacing: pace.pacing } : session;
       if (sec.exercises && !params.historyStudentLabel) {
         const utterance = { ...sec.teacher };
@@ -1034,7 +1050,8 @@ function LiveCallRoom({
             eventType: params.eventType,
             sessionContext: liveSessionCtx,
             teachingMode: voicePrefs.teachingMode,
-            history: stateRef.current.record.turns
+            history: progress.turns
+              .filter((turn) => !sec.phase || turn.step === targetStep)
               .slice(-6)
               .map(({ sectionTitle, student: st, teacher }) => ({
                 sectionTitle,
@@ -1051,13 +1068,14 @@ function LiveCallRoom({
             choice:
               params.choiceText ??
               sec.check?.choices[stateRef.current.record.answers[String(targetStep)]],
-            pronunciationSummary: stepScoresSummary || undefined,
+            pronunciationSummary: targetStep === snapshot.record.step && !params.scoredRecord
+              ? stepScoresSummary.slice(0, 500) || undefined : undefined,
             dueReviews: activeDueReviews.slice(0, 8),
           },
           ctl.signal,
           {
             thinkingConfig: getActiveClassroomThinkingConfig(thinkingPreset),
-            onTiming: (meta) => setLastTiming(meta),
+            onTiming: (meta) => { if (turnSeqRef.current === mySeq) setLastTiming(meta); },
           },
         );
         ctl.signal.throwIfAborted();
@@ -1066,6 +1084,8 @@ function LiveCallRoom({
           response,
           targetStep,
           params.historyStudentLabel,
+          pace,
+          mySeq,
           params.studentEcho,
           params.eventType,
         );
@@ -1083,12 +1103,11 @@ function LiveCallRoom({
           await applyTeacherReply({
             ja: card.ja || '', zh: ('本地自练，未判定对错。' + (tip || '')).slice(0, 580),
             focusCard: card, correction: '', studentIntent: 'answer',
-          }, targetStep, params.historyStudentLabel,params.studentEcho,params.eventType,true);
+          }, targetStep, params.historyStudentLabel,pace,mySeq,params.studentEcho,params.eventType,true);
         } else if (params.fallback) {
           const fb = params.fallback();
           setLiveUtterance(fb.utterance);
           setLiveCard(fb.card);
-          setMicMode(fb.card.kind === 'shadow' && stateRef.current.local ? 'shadow' : 'chat');
           setSoftNotice('当前未连上对话大模型，已切至本地陪练脚本；右上角「模型设置」配好 API Key 后可开启自由对话。');
           speakUtterance(fb.utterance);
         } else {
@@ -1152,7 +1171,7 @@ function LiveCallRoom({
         };
         setLiveCard(resumedCard);
         setLiveUtterance(resumedUtterance);
-        setMicMode(resumedCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+        setManualMode(undefined);
         if (voice) {
           if (isJaOnly) {
             const segs = alignBilingualSegments(
@@ -1192,7 +1211,7 @@ function LiveCallRoom({
           }
         : defaultFocusCardForSection(sec, study.item % Math.max(1, sec.examples.length));
       setLiveCard(initialCard);
-      setMicMode('chat');
+      setManualMode(undefined);
       setLiveUtterance({
         ja: wantDailyWarmup
           ? 'こんにちは。今日も来てくれてありがとうございます。今日はどうですか。'
@@ -1246,7 +1265,7 @@ function LiveCallRoom({
               },
       });
     },
-    [callTeacherEvent, isJaOnly, local, material.level, material.sections, material.title, material.unitId, play, record.turns, step, study.item, voice],
+    [callTeacherEvent, isJaOnly, material.level, material.sections, material.title, material.unitId, play, record.turns, step, study.item, voice],
   );
 
   // Move to another lesson phase (and let the teacher immediately lead it!)
@@ -1264,9 +1283,9 @@ function LiveCallRoom({
         return;
       }
 
-      turnSeqRef.current += 1;
       stopVoice();
       cancelTask();
+      drillItem.current = undefined;
       setShowDrawer(false);
       setError('');
       setSoftNotice('');
@@ -1291,7 +1310,7 @@ function LiveCallRoom({
         v.finished = false;
       });
       setLiveCard(nextCard);
-      setMicMode(nextCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+      setManualMode(undefined);
 
       if (!shouldEnterCall) return;
 
@@ -1331,7 +1350,7 @@ function LiveCallRoom({
         }),
       });
     },
-    [callTeacherEvent, cancelTask, isJaOnly, local, material, saveRecord, stopVoice],
+    [callTeacherEvent, cancelTask, isJaOnly, material, saveRecord, stopVoice],
   );
 
   // Send spoken or typed student text straight to teacher
@@ -1459,10 +1478,12 @@ function LiveCallRoom({
 
         const passed = result.scores.pronScore >= passThreshold;
         let attemptNumber = 1;
+        let scoredRecord = stateRef.current.record;
         setAdHocScore({ ja: targetJa, value: result.scores.pronScore, hint: localHint });
         if (exIdx >= 0) {
           const key = `${curStep}/${exIdx}`;
           await updateLesson(record.id, (v) => {
+            if (ctl.signal.aborted) return;
             const prevAttempts = v.scores[key]?.attempts ?? 0;
             attemptNumber = prevAttempts + 1;
             v.scores[key] = {
@@ -1473,35 +1494,40 @@ function LiveCallRoom({
               edits: edits.slice(0, 6),
               attempts: attemptNumber,
             };
+            scoredRecord = { ...v, scores: { ...v.scores } };
             if (passed) {
               v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(curStep)]: true };
             }
           });
-        } else if (passed) {
+        } else if (passed && !sec.phase) {
           await updateLesson(record.id, (v) => {
             v.unlockedSteps = { ...(v.unlockedSteps ?? {}), [String(curStep)]: true };
           });
         }
 
-        if (taskRef.current === ctl) {
-          taskRef.current = null;
-          finishRef.current = null;
-          setCanStop(false);
-          setBusy('');
-        }
-
+        ctl.signal.throwIfAborted();
+        if (taskRef.current !== ctl || stateRef.current.step !== curStep) return;
+        taskRef.current = null;
+        finishRef.current = null;
+        setCanStop(false);
         const editSummary = edits.length
           ? edits
               .slice(0, 3)
               .map((ed) => `#${ed.at + 1} ${formatPhoneSymbol(ed.expected)}→${formatPhoneSymbol(ed.heard)}`)
               .join('，')
           : '无明显音素偏差';
-        const nextExampleIdx = exIdx + 1 < sec.examples.length ? exIdx + 1 : -1;
+        const retryIndex = !passed && attemptNumber < 2 && exIdx >= 0 ? exIdx : undefined;
+        const after = studyState(material, scoredRecord, curStep, stateRef.current.clock, retryIndex);
+        const nextExampleIdx = sec.phase
+          ? after.ready ? -1 : after.item
+          : exIdx + 1 < sec.examples.length ? exIdx + 1 : -1;
 
         await callTeacherEvent({
           eventType: 'pronunciation_result',
           targetStep: curStep,
-          studentPrompt: `【跟读评测回报】学生第 ${attemptNumber} 次跟读「${targetJa}」，本机音素匹配度 ${result.scores.pronScore}%（过关线 ${passThreshold}%，${passed ? '已达标' : '未达标'}），识别结果「${result.recognizedText || '未识别'}」，音素差异：${editSummary}。请立刻用平淡自然的私教口语点评，并决定是否再练一次或切到下一句（${nextExampleIdx >= 0 ? `下一句 exampleIndex=${nextExampleIdx}：「${sec.examples[nextExampleIdx].ja}」` : '本环节例句已练完，可切入随堂题或下一环节'}）。`,
+          scoredRecord,
+          retryIndex,
+          studentPrompt: `第 ${attemptNumber} 次跟读「${targetJa}」，本机音素匹配度 ${result.scores.pronScore}%（过关线 ${passThreshold}%，${passed ? '已达标' : '未达标'}）。音素差异：${editSummary}。只点评一处。${sec.phase ? '分数已入账，接下来严格执行 pacing.instruction。' : '再练或继续下一句。'}`.slice(0,1000),
           historyStudentLabel: `跟读「${targetJa}」（音素匹配 ${result.scores.pronScore}%）`,
           studentEcho: `跟读「${result.recognizedText || targetJa}」 · ${result.scores.pronScore}%`,
           fallback: () => {
@@ -1515,6 +1541,7 @@ function LiveCallRoom({
             return {
               utterance: {
                 ja: shouldMoveNext && nextCard.ja ? nextCard.ja : targetJa,
+                responseMode: nextCard.kind === 'shadow' || nextCard.kind === 'vocab' ? 'shadow' : 'chat',
                 zh: passed
                   ? `这句音素匹配 ${result.scores.pronScore}%，读得很稳。${nextExampleIdx >= 0 ? '我们接着练下一句。' : '这部分跟读过关了。'}`
                   : `这次匹配 ${result.scores.pronScore}%，主要注意${localHint}。${attemptNumber >= 2 ? '先记下来，我们继续下一句。' : '听我示范一遍，再试一次。'}`,
@@ -1538,15 +1565,13 @@ function LiveCallRoom({
   }, [
     callTeacherEvent,
     isJaOnly,
-    material.sections,
+    material,
     passThreshold,
     record.id,
     registerStop,
     startVoiceChatTurn,
     stopVoice,
   ]);
-
-  const canShadowCard = liveCard.kind === 'shadow' || liveCard.kind === 'vocab';
 
   const handlePrimaryMicClick = useCallback(() => {
     if (busy === 'listening' && canStop) {
@@ -1575,14 +1600,11 @@ function LiveCallRoom({
       if (!st.inCall || st.record.finished || st.suspended || st.showDrawer || !st.local) return;
       if (isTypingTarget(e.target)) return;
       e.preventDefault();
-      if (st.busy || spaceActiveRef.current) return;
+      if (st.busy || taskRef.current || spaceActiveRef.current) return;
       spaceActiveRef.current = true;
       pendingSpaceStopRef.current = false;
       spaceDownAtRef.current = performance.now();
-      if (
-        st.micMode === 'shadow' &&
-        (st.liveCard.kind === 'shadow' || st.liveCard.kind === 'vocab')
-      ) {
+      if (st.micMode === 'shadow') {
         startShadowTurn();
       } else {
         startVoiceChatTurn();
@@ -1804,12 +1826,15 @@ function LiveCallRoom({
   const focusExampleOnStage = useCallback(
     (idx: number) => {
       if (!block.examples.length) return;
+      cancelTask();
+      stopVoice();
       const safeIdx = ((idx % block.examples.length) + block.examples.length) % block.examples.length;
       const nextCard = defaultFocusCardForSection(block, safeIdx);
+      if (nextCard.kind === 'board' && nextCard.ja) nextCard.kind = 'shadow';
       const nextTarget = getShadowTarget(nextCard, block);
       setAdHocScore(null);
       setLiveCard(nextCard);
-      setMicMode(local && (nextCard.kind === 'shadow' || nextCard.kind === 'vocab') ? 'shadow' : 'chat');
+      setManualMode(undefined);
       if (nextTarget) {
         const nextZh = nextCard.zh || block.examples[safeIdx]?.zh || '';
         const promptJa =
@@ -1831,7 +1856,7 @@ function LiveCallRoom({
         }
       }
     },
-    [block, isJaOnly, local, play, voice],
+    [block, cancelTask, isJaOnly, play, stopVoice, voice],
   );
 
   const shadowTarget = getShadowTarget(liveCard, block);
@@ -2280,7 +2305,16 @@ function LiveCallRoom({
             {block.exercises ? <div className="jp-focus-card is-quiz">
               <DrillPanel key={step} section={block} step={step} answers={record.answers} errors={record.errors || {}}
                 busy={!!busy} read={ja=>play([{lang:'ja',text:ja}])}
+                onAdvance={(index, question) => {
+                  stopVoice();
+                  drillItem.current = index;
+                  setLiveUtterance(question.testsReading
+                    ? { ja: '読み方を書いてください。', zh: question.prompt.zh }
+                    : question.prompt);
+                }}
                 record={async (key, correct, q, student) => {
+                  const sequence = turnSeqRef.current;
+                  drillItem.current = Number(key.split('/')[1]);
                   stopVoice();
                   recordActivity({
                     language:'ja',kind:'answer',title:material.title+' · '+block.title,
@@ -2294,6 +2328,7 @@ function LiveCallRoom({
                       v.errors[key] = (v.errors[key] ?? 0) + 1;
                     }
                   });
+                  if (turnSeqRef.current !== sequence || stateRef.current.step !== step) return;
                   const feedback = { ja: correct ? '正解です。' : 'もう一度考えてみましょう。', zh: q.explanation };
                   setLiveUtterance(feedback);
                   speakUtterance(feedback);
@@ -2363,7 +2398,7 @@ function LiveCallRoom({
                           ],
                           speakOrder: isJaOnly ? 'ja_first' : 'zh_first',
                         });
-                        setMicMode('shadow');
+                        setManualMode(undefined);
                         if (voice) play([{ lang: 'ja', text: targetJa }]);
                       }}
                     >
@@ -2376,13 +2411,16 @@ function LiveCallRoom({
                       className="jp-chip-btn"
                       disabled={!!busy}
                       onClick={() => {
+                        stopVoice();
                         setAdHocScore(null);
                         setLiveCard({
                           ...liveCard,
                           kind: 'shadow',
                           ja: shadowTarget,
                         });
-                        setMicMode('shadow');
+                        setLiveUtterance({ja: '「' + shadowTarget + '」を読んでください。', zh: '请跟读「' + shadowTarget + '」。', responseMode: 'shadow'});
+                        setManualMode(undefined);
+                        if (voice) play([{lang:'ja',text:shadowTarget}]);
                       }}
                     >
                       <Mic size={12} /> 跟读这句
@@ -2402,7 +2440,8 @@ function LiveCallRoom({
                           ja: block.question.ja,
                           zh: block.question.zh,
                         });
-                        setMicMode('chat');
+                        setLiveUtterance({...block.question, responseMode:'chat'});
+                        setManualMode(undefined);
                       }}
                     >
                       去做随堂小测
@@ -2416,9 +2455,7 @@ function LiveCallRoom({
                       onClick={() => {
                         stopVoice();
                         setAdHocScore(null);
-                        const nextCard = defaultFocusCardForSection(block, 0);
-                        setLiveCard(nextCard);
-                        setMicMode(nextCard.kind === 'shadow' && local ? 'shadow' : 'chat');
+                        focusExampleOnStage(0);
                       }}
                     >
                       切回例句跟读
@@ -2669,17 +2706,25 @@ function LiveCallRoom({
             <div className="jp-dock-mode-row">
               {canShadowCard && (
                 <div className="jp-mode-switch" role="group" aria-label="麦克风模式">
+                  <button type="button" disabled={!!busy} aria-pressed={!manualMode}
+                    className={!manualMode ? 'is-active' : ''} onClick={() => setManualMode(undefined)}>
+                    自动{!manualMode && (micMode === 'shadow' ? ' · 跟读' : ' · 对话')}
+                  </button>
                   <button
                     type="button"
-                    className={micMode === 'shadow' ? 'is-active' : ''}
-                    onClick={() => setMicMode('shadow')}
+                    disabled={!!busy}
+                    aria-pressed={manualMode === 'shadow'}
+                    className={manualMode === 'shadow' ? 'is-active' : ''}
+                    onClick={() => setManualMode('shadow')}
                   >
                     跟读评测
                   </button>
                   <button
                     type="button"
-                    className={micMode === 'chat' ? 'is-active' : ''}
-                    onClick={() => setMicMode('chat')}
+                    disabled={!!busy}
+                    aria-pressed={manualMode === 'chat'}
+                    className={manualMode === 'chat' ? 'is-active' : ''}
+                    onClick={() => setManualMode('chat')}
                   >
                     语音对话
                   </button>
@@ -2763,6 +2808,7 @@ function LiveCallRoom({
                     micMode === 'shadow' && canShadowCard ? 'is-shadow' : ''
                   }`}
                   disabled={!!busy && !(busy === 'listening' && canStop)}
+                  aria-label={busy === 'listening' ? '结束录音' : micMode === 'shadow' ? '跟读评测「' + shadowTarget + '」' : '开始语音对话'}
                   onClick={handlePrimaryMicClick}
                 >
                   {busy === 'listening' && canStop ? (
@@ -2863,6 +2909,18 @@ function LiveCallRoom({
             </header>
 
             <div className="jp-drawer-body">
+              {guided && (
+                <section className="jp-drawer-sec">
+                  <h4>本阶段目标 · {PHASE_NAMES[step]}</h4>
+                  <p>{block.goal}</p>
+                  {!!material.guardrails?.length && (
+                    <details>
+                      <summary>本课授课规范</summary>
+                      <ul>{material.guardrails.map((rule, i) => <li key={i}>{rule}</li>)}</ul>
+                    </details>
+                  )}
+                </section>
+              )}
               <section className="jp-drawer-sec">
                 <h4>本课环节（点击可让老师直接带你跳到该步）</h4>
                 <div className="jp-drawer-steps">

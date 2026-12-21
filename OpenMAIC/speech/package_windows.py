@@ -300,7 +300,8 @@ def create_zip(output, vc_redist):
             "unidic-lite dictionary (MIT / BSD / GPL, see runtime/python/Lib/site-packages/unidic_lite-*)\n",
             encoding="utf-8",
         )
-        for name in ("server.py", "engine.py", "manage.py", "smoke.py", "mandarin-files.json"):
+        for name in ("server.py", "engine.py", "manage.py", "windows_control.py", "classroom.cmd",
+                     "smoke.py", "mandarin-files.json"):
             copy(HERE / name, bundle / "speech" / name)
         for extension in ("md", "docx"):
             copy(ROOT / "public/course-outlines" / ("campus." + extension),
@@ -350,7 +351,7 @@ def create_zip(output, vc_redist):
                 [sys.executable, "-X", "utf8", str(bundle / "tools" / "srs.py"), "--root", str(bundle), "sync-docs"],
                 check=True,
             )
-        for launcher in ("启动日语课堂.cmd", "启动英语课堂.cmd"):
+        for launcher in ("启动日语课堂.cmd", "启动英语课堂.cmd", "关闭课堂.cmd"):
             copy(ROOT / launcher, bundle / launcher)
         copy(ROOT / "LICENSE", bundle / "licenses/OpenMAIC-LICENSE.txt")
         for name in DOWNLOADS:

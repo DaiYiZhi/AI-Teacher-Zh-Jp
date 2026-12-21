@@ -1120,6 +1120,7 @@ async function playBrowserChunks(
   signal: AbortSignal,
   callbacks?: SpeakCallbacks,
 ) {
+  const browserVoice = prefs.engine === 'openmaic-tts' ? useSettingsStore.getState().ttsVoice : '';
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const { lang, text } = chunk;
@@ -1132,7 +1133,7 @@ async function playBrowserChunks(
         : text;
     const playback = playBrowserTTSPreview({
       text: spoken,
-      voice: language,
+      voice: lang === 'ja' && browserVoice && browserVoice !== 'default' ? browserVoice : language,
       language,
       rate: speedForLang(prefs, lang),
     });

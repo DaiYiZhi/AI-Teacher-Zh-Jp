@@ -102,10 +102,12 @@ export async function readOutlineFile(file: File): Promise<string> {
         .resume();
     });
     raw = wordOutline(decodeText(bytes));
-  } else if (suffix === 'md' || suffix === 'markdown' || suffix === 'txt') {
+  } else if (suffix === 'json' && file.name.toLowerCase() === 'item_index.json') {
+    throw new Error('item_index.json 是复习索引。请选择级别目录里的单元文件，例如 N4-01.json。');
+  } else if (suffix === 'md' || suffix === 'markdown' || suffix === 'txt' || suffix === 'json') {
     if (file.size > 1024 * 1024) throw new Error('文本超过 1 MB，请按单元拆分后导入。');
     raw = decodeText(new Uint8Array(await file.arrayBuffer()));
-  } else throw new Error('请选择 .md、.markdown、.txt 或 .docx 格式的大纲。');
+  } else throw new Error('请选择课库单元 .json、.md、.markdown、.txt 或 .docx 格式的大纲。');
   const result = raw.replace(/\r\n?/g, '\n').trim();
   if (!result) throw new Error('没有读到正文。请使用包含文字或表格的文档。');
   return result;

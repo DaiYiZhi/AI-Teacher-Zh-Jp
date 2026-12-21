@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getRecording, type EnglishVoice } from '@/app/english/audio';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
+import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
 
 const voice: EnglishVoice = {
   providerId: 'qwen-tts',
@@ -55,6 +56,31 @@ describe('classroom TTS', () => {
         return form.get('speed');
       }),
     ).toEqual(['0.96', '0.84']);
+  });
+
+  it('uses the chosen offline speaker and rate for demonstrations and browser-speech WAVs', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) => new Response('audio'));
+    vi.stubGlobal('fetch', request);
+    for (const providerId of ['lemonade-tts', 'browser-native-tts'] as const) {
+      await getRecording('A: Good morning.', true, signal, {
+        ...voice,
+        providerId,
+        voice: providerId === 'lemonade-tts' ? 'bm_george' : 'browser:english',
+        offlineVoice: englishKokoroVoice('bm_george'),
+      });
+    }
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [url, init] of request.mock.calls) {
+      expect(url).toBe('/api/pronunciation/local/reference');
+      expect(Object.fromEntries(init.body as FormData)).toEqual({
+        language: 'en',
+        referenceText: 'A: Good morning.',
+        voice: 'bm_george',
+        speed: '1.05',
+      });
+    }
+    expect(englishKokoroVoice('jf_alpha')).toBe('bf_emma');
+    expect(englishKokoroVoice('unknown')).toBe('bf_emma');
   });
 
   it('uses a second voice for dialogue without changing the model or reading the role labels', async () => {

@@ -42,6 +42,7 @@ const base = {
 const change = z
   .object({
     revision: z.string().uuid().optional(),
+    preview: z.enum(['en', 'partner', 'ja', 'zh']).optional(),
     apiKey: z
       .string()
       .trim()
@@ -110,6 +111,15 @@ async function edit(req: Request, test: boolean) {
   const data = change.safeParse(await req.json().catch(() => null));
   if (!data.success) return problem('请检查服务商、模型和音色是否填写完整。');
   const config = data.data.config as TeacherService;
+  const preview = data.data.preview;
+  if (
+    preview &&
+    (!test ||
+      config.kind !== 'tts' ||
+      (language === 'en' ? !['en', 'partner'].includes(preview) : !['ja', 'zh'].includes(preview)))
+  ) {
+    return problem('请选择本课堂的试听角色。');
+  }
   const { provider, baseUrl, model } = config;
   const db = teacherDatabase();
   const slot = `${language}:${config.kind}` as const;
@@ -147,15 +157,15 @@ async function edit(req: Request, test: boolean) {
   }
   try {
     let key = data.data.apiKey;
-    if (!key && old?.hasKey) {
-      if (provider !== old.config.provider || baseUrl !== old.config.baseUrl)
-        return problem('更换服务商或 API 地址时，请重新填写密钥。');
-      key = db.serviceKey(slot, old.revision);
-    }
     const keyless =
       config.kind === 'chat'
         ? PROVIDERS[config.provider]?.requiresApiKey === false
         : config.provider === 'lemonade-tts';
+    if (!key && old?.hasKey) {
+      if (provider === old.config.provider && baseUrl === old.config.baseUrl)
+        key = db.serviceKey(slot, old.revision);
+      else if (!keyless) return problem('更换服务商或 API 地址时，请重新填写密钥。');
+    }
     if (!key && !keyless) return problem('请填写 API Key，或从本机课堂导入。');
     if (provider === 'doubao-tts' && (key.endsWith(':') || key.startsWith(':')))
       return problem('请填写完整的豆包凭据。');
@@ -179,11 +189,22 @@ async function edit(req: Request, test: boolean) {
         );
         if (!response.text.trim()) return problem('模型没有返回文字，请检查模型 ID。', 502);
       } else {
+        const speaker = preview ?? language;
         const speech = await generateTTS(
-          teacherSpeech({ ...config, apiKey: key }, language, 1, signal),
-          language === 'en' ? 'Welcome to class.' : 'こんにちは。',
+          teacherSpeech({ ...config, apiKey: key }, speaker, 1, signal),
+          {
+            en: 'Welcome to class.',
+            partner: 'Good morning. Nice to meet you.',
+            ja: 'こんにちは。今日も一緒に勉強しましょう。',
+            zh: '你好，我们开始今天的日语课。',
+          }[speaker],
         );
         if (!speech.audio.length) return problem('语音服务未返回音频。', 502);
+        if (preview)
+          return json({
+            base64: Buffer.from(speech.audio).toString('base64'),
+            format: speech.format,
+          });
       }
       return json({ ok: true });
     }

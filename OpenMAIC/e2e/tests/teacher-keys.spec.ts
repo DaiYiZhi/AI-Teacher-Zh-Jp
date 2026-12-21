@@ -1,6 +1,85 @@
 import { test, expect } from '../fixtures/base';
 import { createSettingsStorage, SETTINGS_KV_KEY } from '../fixtures/test-data/settings';
 
+test('shared TTS lets a teacher audition and save each language without re-entering a key', async ({
+  page,
+}) => {
+  const original = { en: 'Cherry', partner: 'Ethan', ja: 'Ono Anna', zh: 'Serena' };
+  const seed = () => ({
+    revision: 'saved',
+    hasKey: true,
+    config: {
+      kind: 'tts',
+      enabled: true,
+      provider: 'qwen-tts',
+      model: 'qwen3-tts-flash',
+      baseUrl: '',
+      voices: { ...original },
+    },
+  });
+  const saved = { en: seed(), ja: seed() };
+  const previews: string[] = [];
+  await page.route('**/api/teacher-admin', (r) =>
+    r.fulfill({ json: { host: 'school.example', learners: [] } }),
+  );
+  await page.route('**/api/teacher-admin/keys**', async (r) => {
+    const req = r.request();
+    const lang = new URL(req.url()).searchParams.get('language') as 'en' | 'ja';
+    if (req.method() !== 'GET') {
+      const { config, revision, preview, apiKey } = req.postDataJSON();
+      expect(apiKey).toBe('');
+      expect(revision).toBe(saved[lang].revision);
+      expect(config.provider).toBe('qwen-tts');
+      if (req.method() === 'POST') {
+        previews.push([lang, preview, config.voices[preview]].join('/'));
+        return r.fulfill({
+          json: {
+            format: 'wav',
+            base64: 'UklGRigAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQQAAAAAAAAA',
+          },
+        });
+      }
+      expect(req.method()).toBe('PUT');
+      saved[lang] = { config, revision: 'new-' + lang, hasKey: true };
+    }
+    return r.fulfill({ json: { tts: saved[lang] } });
+  });
+  await page.goto('/teacher-admin');
+  const panel = page.getByRole('region', { name: '语音合成 TTS' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const select = (name: string) => panel.getByRole('combobox', { name, exact: true });
+  await button('共享 TTS 音色').click();
+  await expect(select('英语主声')).toHaveValue('Cherry');
+  await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+  await select('英语主声').selectOption('');
+  const manual = panel.getByLabel('英语主声 ID', { exact: true });
+  await manual.pressSequentially('Li-test-id');
+  await expect(manual).toHaveValue('Li-test-id');
+  await select('英语主声').selectOption('Jennifer');
+  await select('英语对话搭档').selectOption('Aiden');
+  await button('试听英语对话搭档').click();
+  await expect.poll(() => previews).toEqual(['en/partner/Aiden']);
+  expect(saved.en.config.voices).toEqual(original);
+  await button('日语课堂').click();
+  await select('中文讲解').selectOption('Kai');
+  await button('试听中文讲解').click();
+  await expect.poll(() => previews.at(-1)).toEqual('ja/zh/Kai');
+  await button('保存并共享').click();
+  await expect(panel.getByText(/音色已保存/)).toBeVisible();
+  await button('英语课堂').click();
+  await expect(select('英语主声')).toHaveValue('Jennifer');
+  await button('保存并共享').click();
+  await expect(panel.getByText(/音色已保存/)).toBeVisible();
+  expect(saved.en.config.voices).toEqual({ ...original, en: 'Jennifer', partner: 'Aiden' });
+  expect(saved.ja.config.voices).toEqual({ ...original, zh: 'Kai' });
+  await page.reload();
+  await expect(select('英语对话搭档')).toHaveValue('Aiden');
+  await button('日语课堂').click();
+  await expect(select('中文讲解')).toHaveValue('Kai');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('admin imports the selected language and keeps the other three configurations intact', async ({
   page,
 }) => {
@@ -54,7 +133,6 @@ test('admin imports the selected language and keeps the other three configuratio
       await expect(section.getByText('共享中')).toBeVisible();
       await expect(section.locator('input[type="password"]')).toHaveValue('');
     }
-    await speech.locator('summary').click();
     await expect(speech.getByLabel(lang === 'en' ? '英语主声' : '日语示范')).toHaveValue(
       lang === 'en' ? 'alloy' : 'echo',
     );
@@ -70,6 +148,47 @@ test('admin imports the selected language and keeps the other three configuratio
   await expect(chat.getByLabel('模型 ID')).toHaveValue('model-en');
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('local English voice is applied to the lesson and retained after provider changes and reload', async ({
+  page,
+}) => {
+  const voices: string[] = [];
+  await page.route('**/api/pronunciation/local/reference', async (route) => {
+    const data = route.request().postDataBuffer()?.toString('utf8');
+    voices.push(data?.match(/name="voice"\r\n\r\n([^\r]+)/)?.[1] ?? '');
+    await route.fulfill({
+      contentType: 'audio/wav',
+      body: Buffer.from(
+        'UklGRigAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQQAAAAAAAAA',
+        'base64',
+      ),
+    });
+  });
+  await page.goto('/english');
+  const settings = page.locator('[data-slot=dialog-content]').last();
+  const open = page.getByRole('button', { name: 'TTS 设置', exact: true });
+  await open.click();
+  const lemonade = settings.getByRole('button', { name: /Lemonade TTS/ }).first();
+  await lemonade.click();
+  const voice = settings.getByRole('combobox', { name: /英语音色/ });
+  await voice.selectOption('bm_george');
+  await settings
+    .getByRole('button', { name: /OpenAI TTS/ })
+    .first()
+    .click();
+  await lemonade.click();
+  await expect(voice).toHaveValue('bm_george');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '听示范', exact: true }).first().click();
+  await expect.poll(() => voices).toEqual(['bm_george']);
+  await page.reload();
+  await open.click();
+  await expect(voice).toHaveValue('bm_george');
+  await voice.selectOption('af_bella');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '听示范', exact: true }).first().click();
+  await expect.poll(() => voices.at(-1)).toBe('af_bella');
 });
 
 test('each language retains its own browser API key and voice when navigating between classrooms', async ({

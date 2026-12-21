@@ -7,6 +7,7 @@ import { recordActivity } from '@/lib/teacher-activity';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useTeacherService } from '@/lib/teacher-defaults';
 import type { TTSProviderId } from '@/lib/audio/types';
+import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
 import {
   ArrowLeft,
   ArrowRight,
@@ -773,7 +774,12 @@ export default function Room() {
   const [useProvider, setUseProvider] = useSaved('tts', z.boolean(), false);
   const providerId = useSettingsStore((s) => s.ttsProviderId);
   const config = useSettingsStore((s) => s.ttsProvidersConfig[s.ttsProviderId]);
-  const voice = useSettingsStore((s) => s.ttsVoice);
+  const selectedVoice = useSettingsStore((s) => s.ttsVoice);
+  const localConfig = useSettingsStore((s) => s.ttsProvidersConfig['lemonade-tts']);
+  const localVoice = englishKokoroVoice(
+    providerId === 'lemonade-tts' ? selectedVoice : localConfig?.preferredVoice,
+  );
+  const voice = providerId === 'lemonade-tts' ? localVoice : selectedVoice;
   const speed = useSettingsStore((s) => s.ttsSpeed);
   const sharedVoice = useTeacherService('tts');
   const speech = useMemo(
@@ -793,9 +799,21 @@ export default function Room() {
             },
           }
         : useProvider
-          ? { providerId, config, voice, speed }
-          : undefined,
-    [useProvider, providerId, config, voice, speed, sharedVoice],
+          ? {
+              providerId,
+              config,
+              voice,
+              speed,
+              offlineVoice: providerId === 'browser-native-tts' ? localVoice : undefined,
+            }
+          : {
+              providerId: 'lemonade-tts' as const,
+              config: localConfig,
+              voice: localVoice,
+              speed,
+              offlineVoice: localVoice,
+            },
+    [useProvider, providerId, config, voice, speed, sharedVoice, localVoice, localConfig],
   );
   return (
     <div className={styles.room} lang="zh-CN">
