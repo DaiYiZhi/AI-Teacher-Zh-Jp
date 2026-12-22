@@ -28,9 +28,31 @@ import {
   writeProgress,
   generatedPack,
   authoringPlan,
+  diagnoseObjectiveAttempt,
   lexicon,
   storedSheet,
+  inferProgressLevel,
+  validateGeneralizedSet,
 } from '@/lib/english-classroom/practice';
+import {
+  buildLiveLessonPlan,
+  buildRemediationTasks,
+  evaluateEnglishGate,
+  validateLiveGeneratedBundle,
+} from '@/lib/english-classroom/live-lesson';
+import {
+  clearAllArchiveRecords,
+  deleteArchiveRecord,
+  exportArchiveJson,
+  formatRecordMarkdown,
+  getRecentArchivedTopics,
+  importArchiveJson,
+  listArchiveRecords,
+  saveArchiveRecord,
+  toggleStarArchiveRecord,
+} from '@/lib/english-classroom/archive';
+import { auditMcqQuality } from '@/lib/english-classroom/mcq-quality';
+import { LISTENING_BANK } from '@/lib/english-classroom/listening-bank';
 import { englishPdf } from '@/app/english/pdf';
 const { callLLM } = vi.hoisted(() => ({ callLLM: vi.fn() }));
 vi.mock('@/lib/ai/llm', () => ({ callLLM }));
@@ -52,7 +74,7 @@ describe('English learning sequence', () => {
       expect(all).toHaveLength(1200);
       expect(new Set(all.map((l) => l.module)).size).toBe(106);
       expect(all.flatMap((l) => l.packs)).toHaveLength(2477);
-      expect(all.flatMap((l) => l.packs.flatMap((p) => p.items))).toHaveLength(4278);
+      expect(all.flatMap((l) => l.packs.flatMap((p) => p.items)).length).toBeGreaterThan(7500);
       expect(new Set(all.map((l) => l.id)).size).toBe(all.length);
       for (const [i, level] of levels.entries()) {
         const lessons = all.filter((l) => l.level === level);
@@ -80,6 +102,14 @@ describe('English learning sequence', () => {
           for (const q of p.items) {
             expect(check(q, q.answer)).toBe(q.kind === 'open' ? null : true);
             if (q.kind === 'gap') expect([l.demo, l.contrast]).not.toContain(q.answer);
+            expect(q.prompt).not.toContain('从原文抄出');
+            expect(q.prompt).not.toContain('出现在哪里');
+            if (q.kind === 'choice') {
+              const isJudgement =
+                q.choices!.includes('NOT GIVEN') &&
+                (q.choices!.includes('TRUE') || q.choices!.includes('YES'));
+              expect(q.choices!.length, `${l.id}: ${q.prompt}`).toBe(isJudgement ? 3 : 4);
+            }
           }
         }
         const sheet = localSheet(track, [l], 17);
@@ -89,21 +119,47 @@ describe('English learning sequence', () => {
       }
     }
   }, 20000);
-  it('uses real words from each original passage for the two versions of the cloze exercises', () => {
+  it('provides non-reused long listening scripts and multi-paragraph reading comprehension across every theme module', () => {
     for (const level of levels)
       for (const [id, , , , material] of themes[level]) {
         expect(new Set(material.map((row) => row[1])).size).toBe(4);
         for (const [sentence, word] of material)
           expect(words(sentence.toLowerCase()), id).toContain(word.toLowerCase());
-        for (const task of ['restore', 'notes']) {
-          for (const pack of unit(id + '-' + task).packs)
-            for (const q of pack.items) {
-              const original = q.prompt.split('\n').at(-1)!.replace('___', q.answer);
-              expect(
-                material.some((row) => row[0].toLowerCase() === original.toLowerCase()),
-                id + ' ' + q.prompt,
-              ).toBe(true);
-            }
+
+        const listeningLessons = [
+          unit(id + '-detail'),
+          unit(id + '-speakers'),
+          unit(id + '-notes'),
+        ];
+        const readingLessons = [
+          unit(id + '-locate'),
+          unit(id + '-context'),
+          unit(id + '-scope'),
+        ];
+        const audioScripts = listeningLessons.flatMap((l) => l.packs.map((p) => p.source));
+        const readingPassages = readingLessons.flatMap((l) => l.packs.map((p) => p.source));
+
+        // Zero audio reuse across sibling listening lessons and zero overlap with reading passages
+        expect(new Set(audioScripts).size, id + ' unique listening scripts').toBe(
+          audioScripts.length,
+        );
+        for (const script of audioScripts) {
+          expect(readingPassages).not.toContain(script);
+        }
+        for (const l of listeningLessons) {
+          for (const p of l.packs) {
+            expect(p.items.length, l.id).toBeGreaterThanOrEqual(5);
+          }
+        }
+        for (const l of readingLessons) {
+          for (const p of l.packs) {
+            expect(p.source.split(/\n\s*\n/).length, l.id).toBeGreaterThanOrEqual(2);
+            expect(p.items.length, l.id).toBeGreaterThanOrEqual(4);
+          }
+        }
+        for (const p of unit(id + '-restore').packs) {
+          expect(p.items).toHaveLength(4);
+          expect(p.items.some((q) => Boolean(q.tiles?.length))).toBe(true);
         }
       }
   });
@@ -234,8 +290,16 @@ describe('English learning sequence', () => {
     expect(check(q, 'This is a blue bag.')).toBe(false);
     expect(check(q, ' Ｔｈｉｓ IS　a  RED bag 。')).toBe(true);
     expect(check({ ...q, answer: 'I’m ready.' }, "I'M  ready!")).toBe(true);
+    expect(check({ ...q, answer: 'I’m ready.' }, 'I am ready!')).toBe(true);
+    expect(check({ ...q, answer: 'standardised' }, 'standardized')).toBe(true);
     expect(check({ ...q, answer: '17.5' }, '175')).toBe(false);
     expect(check({ ...q, answer: 'books' }, 'book')).toBe(false);
+    expect(
+      diagnoseObjectiveAttempt({ ...q, answer: 'books' }, 'book').nearMiss,
+    ).toBe(true);
+    expect(
+      diagnoseObjectiveAttempt({ ...q, answer: 'books' }, 'book').socraticHint,
+    ).not.toContain('books');
     expect(check(q, '')).toBe(false);
     const choice = unit('first-numbers').packs[0].items[0];
     expect(itemSchema.parse({ ...choice, answer: 'sAM.' }).answer).toBe('Sam');
@@ -407,6 +471,450 @@ describe('English teacher', () => {
     expect((await ask({ ...cfg, action: 'generate', review: false })).status).toBe(502);
     callLLM.mockRejectedValue(new Error('offline'));
     expect((await ask({ ...cfg, action: 'generate', review: false })).status).toBe(503);
+  });
+  it('supports high-freedom multi-question exam generation and live Scheme A 1-on-1 tutor turns', async () => {
+    const freePlan = authoringPlan('Academic', unit('evidence'), 1, false, [], [], {
+      freeExam: true,
+      blueprint: 'long_reading',
+      itemCount: 5,
+      avoidSources: ['Old reused passage text that must be rejected.'],
+    });
+    const freeSchema = generatedPack(freePlan);
+    const validExamPack = {
+      task: '精读双段学术短文，完成五道阅读理解与证据核查题。',
+      source:
+        'Paragraph one presents a field study of twelve urban roof gardens monitored over two summer months in northern cities.\n\nParagraph two notes that night-time indoor temperatures and winter heating costs were not measured during the pilot phase.',
+      items: [
+        {
+          kind: 'choice',
+          prompt: 'What is the main purpose of the passage?',
+          choices: [
+            'To summarise a pilot study and its measurement scope',
+            'To show winter heating costs dropped across northern cities',
+            'To compare summer monitoring with a twelve-year baseline',
+            'To argue roof gardens lower night-time indoor temperatures',
+          ],
+          answer: 'To summarise a pilot study and its measurement scope',
+          why: '全文第一段介绍试点观测，第二段指出未测量范围。',
+        },
+        {
+          kind: 'choice',
+          prompt: 'Twelve urban roof gardens were monitored in summer.',
+          choices: ['TRUE', 'FALSE', 'NOT GIVEN'],
+          answer: 'TRUE',
+          why: '第一段明确提及 twelve urban roof gardens monitored over two summer months。',
+        },
+        {
+          kind: 'choice',
+          prompt: 'Winter heating costs decreased significantly.',
+          choices: ['TRUE', 'FALSE', 'NOT GIVEN'],
+          answer: 'NOT GIVEN',
+          why: '第二段说明冬季供暖成本未被测量。',
+        },
+        {
+          kind: 'gap',
+          prompt: 'Night-time indoor ___ were not measured. (ONE WORD)',
+          answer: 'temperatures',
+          why: '定位第二段 night-time indoor temperatures。',
+        },
+        {
+          kind: 'choice',
+          prompt: 'Why does the writer include the second paragraph?',
+          choices: [
+            'To define the boundaries of what the pilot data can show',
+            'To explain why northern cities recorded higher winter heating bills',
+            'To summarise extra readings gathered over two summer months',
+            'To link indoor night-time warmth directly to roof garden design',
+          ],
+          answer: 'To define the boundaries of what the pilot data can show',
+          why: '第二段界定试点数据的适用边界。',
+        },
+      ],
+    };
+    expect(freeSchema.safeParse(validExamPack).success).toBe(true);
+    // Rejects 2-option lazy MCQs in freeExam mode
+    expect(
+      freeSchema.safeParse({
+        ...validExamPack,
+        items: [
+          { ...validExamPack.items[0], choices: ['To summarise a pilot study and its measurement scope', 'Other'] },
+          ...validExamPack.items.slice(1),
+        ],
+      }).success,
+    ).toBe(false);
+
+    // Scheme A Live 1-on-1 Tutor: skill-dedicated structures (no forced listening/grammar before reading!)
+    const readingLive = buildLiveLessonPlan(unit('evidence'), 'Academic', 0);
+    expect(readingLive.tasks[0]!.card.kind).toBe('reading');
+    expect(readingLive.tasks.some((t) => t.card.kind === 'listening')).toBe(false);
+
+    const listeningLive = buildLiveLessonPlan(unit('booking'), 'Academic', 0);
+    expect(listeningLive.tasks[0]!.card.kind).toBe('listening');
+    expect(listeningLive.tasks.some((t) => t.card.kind === 'reading')).toBe(false);
+    const listeningAudios = new Set(
+      listeningLive.tasks
+        .map((t) => t.card.audioText)
+        .filter((v): v is string => Boolean(v)),
+    );
+    expect(listeningAudios.size).toBeGreaterThanOrEqual(2);
+
+    const speakingLive = buildLiveLessonPlan(unit('interview'), 'Academic', 0);
+    expect(speakingLive.tasks.some((t) => t.card.kind === 'reading')).toBe(false);
+    expect(speakingLive.tasks.some((t) => t.card.kind === 'listening')).toBe(false);
+
+    const writingLive = buildLiveLessonPlan(unit('task-one'), 'Academic', 0);
+    expect(writingLive.tasks[0]!.card.kind).toBe('board');
+    expect(writingLive.tasks.some((t) => t.card.kind === 'listening')).toBe(false);
+
+    const livePlan = listeningLive;
+    expect(livePlan.tasks.length).toBeGreaterThanOrEqual(8);
+    const passOutcomes: Record<string, 'open_pass' | 'first_try_pass'> = Object.fromEntries(
+      livePlan.tasks.map((t) => [
+        t.id,
+        t.card.item?.kind === 'open' ? ('open_pass' as const) : ('first_try_pass' as const),
+      ]),
+    );
+    expect(evaluateEnglishGate(livePlan, passOutcomes, 0).decision).toBe('PASS');
+    const holdGate = evaluateEnglishGate(livePlan, {}, 0);
+    expect(holdGate.decision).toBe('HOLD');
+    expect(
+      buildRemediationTasks(unit('booking'), livePlan, holdGate.weakestDimension, 1),
+    ).toHaveLength(1);
+
+    const turnReply = {
+      en: 'Actually, check whether Monday was already full.',
+      zh: '注意录音里店员提到周一时的状态词，再排查看看。',
+      correction: '',
+      nativeUpgrade: '',
+      masterySignal: 'not_yet',
+      speakOrder: 'zh_first',
+    };
+    callLLM.mockResolvedValueOnce({ text: JSON.stringify(turnReply) });
+    const turnRes = await ask({
+      ...cfg,
+      id: 'booking',
+      action: 'turn',
+      phase: 'listening',
+      taskTitle: livePlan.tasks[0]!.title,
+      taskGoal: livePlan.tasks[0]!.goal,
+      card: livePlan.tasks[0]!.card,
+      student: 'Monday',
+      attemptCount: 1,
+      eventType: 'socratic_miss',
+      teachingMode: 'bilingual',
+    });
+    expect(turnRes.status).toBe(200);
+    expect((await turnRes.json()).result.masterySignal).toBe('not_yet');
+
+    // Open-world generalized listening & reading generation (no preset scenarios)
+    const prog = record(
+      record({}, 'booking', true, true, ['Check the revised appointment date']),
+      'evidence',
+      false,
+      true,
+    );
+    const inferred = inferProgressLevel('Academic', prog, 'A1');
+    expect(inferred.completedCount).toBe(2);
+    expect(levels.indexOf(inferred.level)).toBeGreaterThanOrEqual(
+      levels.indexOf(unit('evidence').level),
+    );
+    expect(inferred.weakPrompts).toContain('Check the revised appointment date');
+
+    const genReading = {
+      topicTitle: 'How coastal kelp farms buffer local ocean acidity',
+      genreLabel: 'Popular science article',
+      difficultyNote: 'B2 泛化精读：三段科普，正确项全同义改写，干扰项埋入原话词做范围/因果/时序微调。',
+      pack: {
+        task: '通读三段海洋生态科普短文，完成 3 道英文四选一与 2 道原词填空题。',
+        source:
+          'A. Along several cool-water coastlines, marine biologists have begun measuring water chemistry inside commercial kelp farms to see whether dense fronds can temporarily ease local ocean acidification. Because rapidly growing seaweed absorbs dissolved carbon dioxide during daylight photosynthesis, sensors placed among the lines often register slightly higher pH readings than instruments anchored two hundred metres outside the farm.\n\nB. However, researchers caution that these daytime gains do not automatically translate into permanent carbon storage. At night, respiration releases a portion of the gas back into surrounding currents, and strong tidal flushing can disperse the buffered water before nearby shellfish larvae benefit. Long-term trials therefore pair chemical sensors with shell-thickness checks on farmed oysters.\n\nC. Even with those limits, coastal planners view kelp corridors as a practical companion to emissions cuts rather than a replacement for them. Farms require no freshwater or fertiliser, and seasonal harvests supply food and bio-packaging while giving ecologists continuous baseline data across changing seasons. Several regional ports have now funded three-year monitoring grants so local harvesters and university laboratories can share open datasets.',
+        items: [
+          {
+            kind: 'choice',
+            prompt: 'Why does the writer mention measurements taken two hundred metres outside the farm?',
+            choices: [
+              'To establish a comparison point showing how local water readings differ',
+              'To demonstrate that dense fronds permanently lower acidity across the bay',
+              'To explain why commercial kelp farms rely on deeper coastal currents',
+              'To argue that sensors inside the lines release dissolved carbon dioxide',
+            ],
+            answer: 'To establish a comparison point showing how local water readings differ',
+            distractorNotes: {
+              'To demonstrate that dense fronds permanently lower acidity across the bay': '原话词陷阱+范围偷换：原文强调 temporarily 且仅在局部。',
+              'To explain why commercial kelp farms rely on deeper coastal currents': '原话词拼凑：文未提及海带养殖依赖深海洋流。',
+              'To argue that sensors inside the lines release dissolved carbon dioxide': '因果/主体错位：释放气体的是海带夜间呼吸，不是传感器。',
+            },
+            why: '作者提及两百米外的传感器，是为了建立对照基线（comparison point），体现养殖区内部 pH 读数的局部差异。',
+          },
+          {
+            kind: 'choice',
+            prompt: 'What problem makes it hard to judge whether oysters truly gain from daytime pH changes?',
+            choices: [
+              'Water movement may carry improved chemistry away before young shellfish react',
+              'Daylight photosynthesis fails to affect water chemistry near oyster lines',
+              'Night-time respiration prevents chemical sensors from recording higher readings',
+              'Harvesters decline to share baseline data with university laboratories',
+            ],
+            answer: 'Water movement may carry improved chemistry away before young shellfish react',
+            distractorNotes: {
+              'Daylight photosynthesis fails to affect water chemistry near oyster lines': '与A段反证矛盾：白天光合作用确实让内部 pH 略升。',
+              'Night-time respiration prevents chemical sensors from recording higher readings': '因果扭曲：夜间呼吸会释放部分气体，并非导致传感器失灵。',
+              'Harvesters decline to share baseline data with university laboratories': '与C段反证矛盾：港口拨款正是让双方共享开放数据。',
+            },
+            why: '同义改写定位B段：strong tidal flushing can disperse the buffered water before nearby shellfish larvae benefit。',
+          },
+          {
+            kind: 'gap',
+            prompt: 'Strong tidal ___ can carry buffered water away before larvae benefit. (ONE WORD)',
+            answer: 'flushing',
+            why: '定位B段 strong tidal flushing can disperse the buffered water。',
+          },
+          {
+            kind: 'choice',
+            prompt: 'How does paragraph C frame the policy role of coastal kelp corridors?',
+            choices: [
+              'As a secondary measure worth pairing with broader decarbonisation efforts',
+              'As a way to replace emissions cuts across cool-water regional ports',
+              'As a temporary project funded mainly through seasonal food and bio-packaging',
+              'As a freshwater-intensive initiative awaiting three-year approval grants',
+            ],
+            answer: 'As a secondary measure worth pairing with broader decarbonisation efforts',
+            distractorNotes: {
+              'As a way to replace emissions cuts across cool-water regional ports': '范围与逻辑反转：原文是 rather than a replacement for them。',
+              'As a temporary project funded mainly through seasonal food and bio-packaging': '张冠李戴：三年资助来自区域港口，食品与包装是季节性产出。',
+              'As a freshwater-intensive initiative awaiting three-year approval grants': '事实反转：原文明确说 require no freshwater。',
+            },
+            why: '同义改写：a practical companion to emissions cuts 对应 pairing with broader decarbonisation efforts。',
+          },
+          {
+            kind: 'gap',
+            prompt: 'Kelp farms need neither freshwater nor ___. (ONE WORD)',
+            answer: 'fertiliser',
+            why: '定位C段 Farms require no freshwater or fertiliser。',
+          },
+        ],
+      },
+    };
+    const genSchema = validateGeneralizedSet('B2', 'reading', 5, []);
+    expect(genSchema.safeParse(genReading).success).toBe(true);
+    // Rejects duplicate topic in avoidTopics
+    expect(
+      validateGeneralizedSet('B2', 'reading', 5, ['How coastal kelp farms buffer local ocean acidity'])
+        .safeParse(genReading).success,
+    ).toBe(false);
+    // Rejects Chinese MCQ choices at B2 in generalized reading mode
+    expect(
+      genSchema.safeParse({
+        ...genReading,
+        pack: {
+          ...genReading.pack,
+          items: [
+            {
+              ...genReading.pack.items[0]!,
+              choices: ['提供局部对照基线', '证明海洋永久去酸', '依赖深层洋流', '改变传感器数值'],
+              answer: '提供局部对照基线',
+            },
+            ...genReading.pack.items.slice(1),
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    // Rejects verbatim keyword-spotting giveaway (5+ word copied passage clause in answer)
+    expect(
+      genSchema.safeParse({
+        ...genReading,
+        pack: {
+          ...genReading.pack,
+          items: [
+            {
+              ...genReading.pack.items[0]!,
+              choices: [
+                'Because rapidly growing seaweed absorbs dissolved carbon dioxide',
+                'It bans local oyster farming near cool ports',
+                'It shifts regional grants toward inland farms',
+                'It stops tidal storms along coastal piers',
+              ],
+              answer: 'Because rapidly growing seaweed absorbs dissolved carbon dioxide',
+            },
+            ...genReading.pack.items.slice(1),
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    // Rejects asymmetric extreme modifiers & absurd distractors
+    expect(
+      auditMcqQuality(genReading.pack.source, {
+        kind: 'choice',
+        prompt: 'What does paragraph B conclude?',
+        choices: [
+          'Daytime gains may vary under shifting currents',
+          'Night respiration never releases any gas into currents',
+          'All shellfish farms are permanently immune to tides',
+          'Every coastal grant completely ignores chemical sensors',
+        ],
+        answer: 'Daytime gains may vary under shifting currents',
+        why: 'test',
+      }).ok,
+    ).toBe(false);
+    expect(
+      auditMcqQuality('', {
+        kind: 'choice',
+        prompt: '写作目的是什么？',
+        choices: ['平衡介绍现象与条件', '彻底推翻早期结论', '只罗列财务数字', '忽略第二段限制'],
+        answer: '平衡介绍现象与条件',
+        why: 'test',
+      }).ok,
+    ).toBe(false);
+    // Rejects glaring length giveaway
+    expect(
+      auditMcqQuality('', {
+        kind: 'choice',
+        prompt: 'Why was the trial delayed?',
+        choices: [
+          'Because coordinating bus schedules across primary schools and evening clubs required approval from transport offices',
+          'Cost rose',
+          'Rain fell',
+          'Staff quit',
+        ],
+        answer:
+          'Because coordinating bus schedules across primary schools and evening clubs required approval from transport offices',
+        why: 'test',
+      }).ok,
+    ).toBe(false);
+
+    // Audit all built-in listening scenarios and reading lessons for zero absurd/asymmetric/keyword-spotting giveaways
+    const auditFailures: string[] = [];
+    for (const sc of LISTENING_BANK) {
+      for (const q of sc.items) {
+        const res = auditMcqQuality(sc.source, q);
+        if (!res.ok) auditFailures.push(`L:${sc.id}: ${res.reasons.join(',')} | ${q.answer}`);
+      }
+    }
+    for (const track of tracks) {
+      for (const l of course(track).filter((x) => x.skill === 'reading')) {
+        for (const p of l.packs) {
+          for (const q of p.items) {
+            const res = auditMcqQuality(p.source, q, { checkParaphrase: true, level: l.level });
+            if (!res.ok)
+              auditFailures.push(`R:${track}/${l.id}: ${res.reasons.join(',')} | ${q.answer}`);
+          }
+        }
+      }
+    }
+    expect(auditFailures).toEqual([]);
+
+    callLLM.mockResolvedValueOnce({ text: JSON.stringify(genReading) });
+    const genRes = await ask({
+      ...cfg,
+      id: 'evidence',
+      action: 'generalize',
+      mode: 'reading',
+      level: 'B2',
+      itemCount: 5,
+      completedCount: 18,
+      avoidTopics: ['Ancient Roman concrete recipes'],
+      customInterest: 'marine ecology',
+    });
+    expect(genRes.status).toBe(200);
+    const genJson = await genRes.json();
+    expect(genJson.result.pack.items).toHaveLength(5);
+    expect(genJson.result.topicTitle).toContain('kelp');
+
+    // Full-lesson AI live authoring (`action: 'author_live'`) + persistent local archive
+    const liveBundle = {
+      topicTitle: '海带养殖走廊对近岸酸化的缓冲与监测局限',
+      genreLabel: '海洋生态科普阅读',
+      primaryPack: genReading.pack,
+      vocabCards: [
+        {
+          term: 'disperse',
+          gloss: '驱散、冲散',
+          sentence: 'Strong tidal flushing can disperse the buffered water rapidly.',
+          translation: '强劲的潮汐冲洗会迅速冲散缓冲后的海水。',
+          distractors: ['accumulate', 'preserve', 'anchor'],
+        },
+        {
+          term: 'companion',
+          gloss: '配套补充手段',
+          sentence: 'Planners view kelp corridors as a practical companion to emissions cuts.',
+          translation: '规划者将海带走廊视为减排措施的实用配套手段。',
+          distractors: ['obstacle', 'substitute', 'violation'],
+        },
+      ],
+      exitItem: {
+        kind: 'open' as const,
+        prompt: '用 2 句自己的英语概括海带养殖场的白天化学作用与夜间/潮汐限制：',
+        answer:
+          'Kelp absorbs carbon dioxide during daylight, yet respiration and tides limit permanent local storage.',
+        why: '涵盖白天缓冲与夜间/潮汐两层边界。',
+      },
+    };
+    const evidenceUnit = unit('evidence');
+    expect(
+      validateLiveGeneratedBundle(evidenceUnit, 'Academic', []).safeParse(liveBundle).success,
+    ).toBe(true);
+    expect(
+      validateLiveGeneratedBundle(evidenceUnit, 'Academic', [liveBundle.topicTitle]).safeParse(
+        liveBundle,
+      ).success,
+    ).toBe(false);
+
+    callLLM.mockResolvedValueOnce({ text: JSON.stringify(liveBundle) });
+    const liveAuthorRes = await ask({
+      id: 'evidence',
+      track: 'Academic',
+      variant: 1,
+      action: 'author_live',
+      avoidTopics: ['Old topic'],
+      seed: 42,
+    });
+    expect(liveAuthorRes.status).toBe(200);
+    const authored = (await liveAuthorRes.json()).result;
+    const dynamicPlan = buildLiveLessonPlan(
+      evidenceUnit,
+      'Academic',
+      1,
+      undefined,
+      undefined,
+      authored,
+    );
+    expect(dynamicPlan.tasks[0]!.card.passage).toContain('commercial kelp farms');
+    expect(
+      dynamicPlan.tasks.some((t) => t.phase === 'vocab' && t.card.word === 'disperse'),
+    ).toBe(true);
+    expect(dynamicPlan.tasks.at(-1)!.card.item?.prompt).toContain('海带养殖场');
+
+    // Local archive persistence, dedup topic list, starring, markdown & JSON export/import
+    await clearAllArchiveRecords();
+    const saved = await saveArchiveRecord({
+      id: 'live-evidence-test-1',
+      kind: 'live_lesson',
+      track: 'Academic',
+      level: 'B1',
+      skill: 'reading',
+      unitId: 'evidence',
+      unitTitle: '单元 12 · 核对证据',
+      topicTitle: liveBundle.topicTitle,
+      genreLabel: liveBundle.genreLabel,
+      aiGenerated: true,
+      status: 'completed',
+      scoreSummary: { correct: 5, total: 5, gate: 'PASS' },
+      packs: [packSchema.parse(genReading.pack)],
+      answers: { '0-2': 'flushing' },
+      liveBundle: authored,
+    });
+    expect(saved.id).toBe('live-evidence-test-1');
+    expect(await getRecentArchivedTopics()).toContain(liveBundle.topicTitle);
+    expect(await toggleStarArchiveRecord(saved.id)).toBe(true);
+    const md = formatRecordMarkdown((await listArchiveRecords())[0]!);
+    expect(md).toContain(liveBundle.topicTitle);
+    expect(md).toContain('flushing');
+    const exported = await exportArchiveJson();
+    await deleteArchiveRecord(saved.id);
+    expect(await listArchiveRecords()).toHaveLength(0);
+    expect(await importArchiveJson(exported)).toBe(1);
+    expect((await listArchiveRecords())[0]!.starred).toBe(true);
+    await clearAllArchiveRecords();
   });
 });
 

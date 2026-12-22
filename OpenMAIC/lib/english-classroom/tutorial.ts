@@ -6,14 +6,23 @@ import { readingBank } from './reading-bank';
 import { contrasts } from './contrasts';
 import { skillPractice } from './skills';
 import { write } from './items';
+import {
+  buildChunkPuzzle,
+  confusableEnglishOptions,
+  confusableGlossOptions,
+  expandContrastChoices,
+  seededShuffle,
+} from './confusables';
+import { buildLongDetailPacks } from './long-listening';
+import { buildReadingLocatePacks } from './reading-comprehension';
 
 export const phases = [
-  '热身诊断',
+  '热身破冰',
   '词汇与搭配',
-  '句型精讲',
-  '综合听读',
-  '多轮表达',
-  '情境应用',
+  '句法精讲',
+  '长听与精读',
+  '情景对练',
+  '迁移应用',
   '独立测验',
   '错题回练',
 ] as const;
@@ -32,6 +41,7 @@ export type Exercise = {
 export type CourseGuide = z.infer<typeof guideSchema>;
 export type Sequence = ReturnType<typeof buildTutorial>;
 
+const themeMap = new Map(Object.values(themes).flat().map((t) => [t[0], t]));
 const originals = new Map(
   Object.values(themes)
     .flat()
@@ -67,7 +77,9 @@ export function material(unit: Lesson, track: Track) {
       .filter((line) => !lines.some((l) => l[1].toLowerCase() === line[1].toLowerCase())) ?? [];
   const [marked, reason, setting] = contrasts[key];
   const [bracket, correct, wrong] = marked.match(/\[([^\]/]+)\/([^\]]+)\]/)!;
+  const expanded = expandContrastChoices(key, correct, wrong);
   return {
+    key,
     lines,
     specialty,
     expressions,
@@ -75,21 +87,11 @@ export function material(unit: Lesson, track: Track) {
     setting,
     correct,
     wrong,
+    distractors: expanded.distractors,
+    distractorNotes: expanded.distractorNotes,
     stem: marked.replace(bracket, '___'),
     model: marked.replace(bracket, correct),
   };
-}
-
-function shuffled<T>(input: T[], key: string) {
-  let seed = 2166136261;
-  for (const c of key) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
-  const values = input.slice();
-  for (let i = values.length - 1; i > 0; i--) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const j = Math.floor(((i + 1) * seed) / 4294967296);
-    [values[i], values[j]] = [values[j], values[i]];
-  }
-  return values;
 }
 
 function expressionIndex([sentence, term]: Line) {
@@ -120,20 +122,20 @@ function brief(prompt: string, example: string, check: string, task: string, sou
 
 const skills = {
   speaking: [
-    '先把回答分成两个意群，停顿放在意思完整的位置。第二遍收起原句，用自己的话重新说。',
-    '对方能从第一句听出你的意思吗？有没有一句和场景有关的补充？',
+    '先把回答分成两个意群，停顿放在意思完整的位置。第二遍收起原句，用自己的真实经历替换。',
+    '对方能从第一句听出你的立场或意图吗？有没有补上一句具体细节或例证？',
   ],
   listening: [
-    '第一遍只听人物与事件。第二遍只补空缺，听到更正时划掉旧信息。最后对照原文定位听错的词。',
-    '哪条信息来自录音，哪条只是你的推测？可以用原话再次确认吗？',
+    '第一遍预读题干抓主旨与路标词；听到 Actually / Sorry / Instead 改口时立即划掉旧信息。',
+    '哪条信息是说话人最终确认的，哪条只是先提到后被排除的干扰项？',
   ],
   reading: [
-    '先用一两句话概括材料，再从题干倒查原句。划出否定词、范围和时间，判断证据能支持到哪一步。',
-    '先指出证据所在的句子，再核对人物、范围、时间有没有变化。',
+    '先抓每段首句概括功能，再把题干同义改写回溯到原文证据句，警惕绝对化与偷换范围。',
+    '能准确指出支撑该选项的原句，并说明其余三个干扰项错在何处吗？',
   ],
   writing: [
-    '先在草稿里列出对象和需要回应的要点。写完第一版再用第二遍检查主语、动词、词序和标点。',
-    '读者能看出你在回应谁、想表达什么、根据在哪里吗？',
+    '先在草稿里列出读者对象和核心论点。写完先核查任务覆盖与衔接，再检查主谓、时态和搭配。',
+    '读者能清晰看出你的核心判断、论证链条与适用边界吗？',
   ],
 };
 
@@ -146,10 +148,19 @@ export function buildTutorial(
 ) {
   const guide = customGuide ?? unit;
   const lessonKey = unit.id + '-' + variant;
-  const { lines, specialty, expressions, reason, setting, stem, correct, wrong, model } = material(
-    unit,
-    track,
-  );
+  const {
+    key,
+    lines,
+    specialty,
+    expressions,
+    reason,
+    setting,
+    stem,
+    correct,
+    distractors,
+    distractorNotes,
+    model,
+  } = material(unit, track);
   const primary = custom ?? localPart(unit, variant).pack;
   const alternate =
     Array.from({ length: unit.packs.length }, (_, i) => localPart(unit, variant + i + 1).pack).find(
@@ -171,6 +182,7 @@ export function buildTutorial(
   const coaching = specialty?.method ?? strategy;
   const reminder = specialty?.tip ?? criteria;
   const steps: Exercise[] = [];
+
   function add(
     phase: Phase,
     title: string,
@@ -181,6 +193,7 @@ export function buildTutorial(
   ) {
     pack.items.forEach((_, index) => steps.push({ phase, title, mode, pack, index, word, round }));
   }
+
   function quiz(
     phase: Phase,
     title: string,
@@ -192,91 +205,94 @@ export function buildTutorial(
     why: string,
     others: string[] = [],
     word?: Line,
+    extraItem?: Partial<Item>,
   ) {
-    const item: Item = { kind: others.length ? 'choice' : 'gap', prompt, answer, why };
-    if (others.length) item.choices = shuffled([answer, ...others], lessonKey + steps.length);
+    const item: Item = {
+      kind: others.length ? 'choice' : 'gap',
+      prompt,
+      answer,
+      why,
+      ...extraItem,
+    };
+    if (others.length) item.choices = seededShuffle([answer, ...others], lessonKey + steps.length);
     add(phase, title, mode, { source, task, items: [item] }, word);
   }
-  const rows = shuffled(lines, lessonKey);
-  const meaningOptions = (line: Line) =>
-    shuffled(
-      lines.filter((l) => l !== line),
-      lessonKey + line[1],
-    )
-      .slice(0, 3)
-      .map((l) => l[2]);
+
+  const rows = seededShuffle(lines, lessonKey);
   const split =
     unit.exam === 'Writing Task 1'
       ? track === 'Academic'
-        ? '先概括最明显的变化，再找两组可以对比的数值。'
-        : '先确定收信人与写信目的，再列出需要回应的三项内容。'
-      : '先用一句英文回应题目，再写出一个可以展开的理由。';
+        ? '先概括最显著的总体趋势，再选取两组关键极值或反转数据作对比。'
+        : '先明确收信人身份与正式程度，再逐条列出三个任务点的核心事实。'
+      : '先用一句英文亮明核心立场，再写出一个有因果机制支撑的论据。';
+
   if (fullWriting) {
     add(
       0,
-      '审题与构思',
+      '审题与提纲构思',
       'write',
       brief(
         primary.items[0].prompt,
         primary.items[0].answer,
         primary.items[0].why,
-        '只写两三句英文提纲，完整写作安排在第六阶段。' + split,
+        '只写两三句英文提纲，完整限时写作安排在第六阶段。' + split,
         primary.source,
       ),
     );
   } else {
-    add(0, '先试一遍', 'core', primary);
+    add(0, '热身诊断', 'core', { ...primary, items: primary.items.slice(0, 2) });
   }
 
+  // Phase 1: High-confusion POS-aligned lexical & collocation training
   for (const [i, line] of rows.entries()) {
     const [sentence, term, gloss, translation] = line;
     if (i % 4 === 0) {
       quiz(
         1,
-        '词义辨析',
+        '语境词义辨析',
         'read',
-        '读句子，选出目标表达在这里的含义。',
+        '结合上下文搭配，从四个同词性混淆义中选出目标表达的准确含义。',
         sentence,
-        '“' + term + '”在这句话里表示什么？',
+        `“${term}”在这句话里表示什么？`,
         gloss,
         explanation(line),
-        meaningOptions(line),
+        confusableGlossOptions(line, unit.level, lessonKey + '-g-' + i),
         line,
       );
     } else if (i % 4 === 1) {
       quiz(
         1,
-        '听音辨义',
-        'listen',
-        '点击播放，听词或短语。先判断意思，再打开例句核对。',
+        '完形同词性选词',
+        'read',
+        '根据句意与语法搭配，从四个同词性英文混淆词中选出最恰当的一项。',
+        '',
+        `${translation}\n${removeTerm(line)}`,
         term,
-        '听到的表达是什么意思？',
-        gloss,
         explanation(line),
-        meaningOptions(line),
+        confusableEnglishOptions(line, unit.level, lessonKey + '-e-' + i),
         line,
       );
     } else if (i % 4 === 2) {
       quiz(
         1,
-        '搭配填空',
-        'read',
-        '根据中文意思，用本课词卡上的原词或短语补全空格。',
-        translation,
-        removeTerm(line),
+        '听音辨词',
+        'listen',
+        '点击播放听发音，在四个易混词义中选出听到表达的准确意思。',
         term,
+        '听到的英文表达是什么意思？',
+        gloss,
         explanation(line),
-        [],
+        confusableGlossOptions(line, unit.level, lessonKey + '-l-' + i),
         line,
       );
     } else {
       quiz(
         1,
-        '看义拼写',
+        '语境搭配还原',
         'write',
-        '请写出本课例句中相应的英文表达。保留词形，短语要写全。',
-        '',
-        '“' + gloss + '”怎么写？\n' + removeTerm(line),
+        '结合中文句意补全英文原句中缺失的核心词或短语，注意词形准确。',
+        translation,
+        removeTerm(line),
         term,
         explanation(line),
         [],
@@ -287,9 +303,9 @@ export function buildTutorial(
   for (const line of expressions) {
     quiz(
       1,
-      '专项表达',
+      '高阶专项搭配',
       'write',
-      '根据这个场景的专项表达补全句子。只写缺少的单词或短语。',
+      '根据场景专项表达补全句子，注意固定搭配与词尾变化。',
       line[3],
       removeTerm(line),
       line[1],
@@ -298,196 +314,116 @@ export function buildTutorial(
       line,
     );
   }
+
+  // Phase 2: 4-Option Grammar Contrast + Interactive Chunk Assembly with Trap Tile + Guided Rewrite
   quiz(
     2,
-    '识别易错点',
+    '核心易错结构四选一',
     'read',
-    '比较两种表达，按句意选出更合适的一项。',
+    '辨析语法、搭配及母语负迁移陷阱，从四个混淆项中选出唯一地道准确的一项。',
     '',
     stem,
     correct,
     reason,
-    [wrong],
+    [...distractors],
+    undefined,
+    distractorNotes ? { distractorNotes } : undefined,
   );
-  for (const [i, line] of rows.slice(1, 3).entries()) {
-    const candidates = shuffled(
-      lines.filter((l) => l !== line),
-      lessonKey + 'syntax' + i,
-    ).slice(0, 2);
-    quiz(
-      2,
-      '从句意到结构',
-      'read',
-      '先用自己的话说一遍，再选出与中文意思相符的完整表达。',
-      '',
-      '哪一句表达了“' + line[3] + '”？',
-      line[0],
-      explanation(line),
-      candidates.map((l) => l[0]),
-      line,
-    );
-  }
-  const reorder = rows.find((l) => l[0].split(/\s+/).length > 2 && l[0].length <= 64) ?? rows[0];
-  const parts = reorder[0].replace(/[.?!]$/, '').split(/\s+/);
-  const size = Math.ceil(parts.length / 4);
-  const chunks = Array.from({ length: Math.ceil(parts.length / size) }, (_, i) =>
-    parts.slice(i * size, (i + 1) * size).join(' '),
-  );
+
+  const reorder = rows.find((l) => l[0].split(/\s+/).length > 3 && l[0].length <= 80) ?? rows[0];
+  const puzzle = buildChunkPuzzle(reorder[0], lessonKey + '-chunk');
   quiz(
     2,
-    '词块排序',
+    '句法词块重组（含干扰块）',
     'write',
-    '按中文意思排列给出的全部词块，写出完整原句。保留原有缩写和句中标点。',
+    '点击词块按地道英语语序拼出完整句子，注意识别并排除多余的语法干扰词块。',
     reorder[3],
-    '请还原句子。\n' + [...chunks.slice(1), chunks[0]].join('  /  '),
-    reorder[0],
-    explanation(reorder),
+    '请按英文语序拼装原句（排除冗余干扰词块）：',
+    puzzle.answer,
+    `${explanation(reorder)}\n避坑提示：${puzzle.trapNote}`,
+    [],
+    reorder,
+    { tiles: puzzle.tiles },
   );
+
   add(
     2,
-    '改写示范',
+    '结构迁移改写',
     unit.skill === 'speaking' ? 'speak' : 'write',
     brief(
       early
-        ? '仿照示范，换一个人名、物品或细节，再写或说一句。'
-        : '保留示范中的核心结构，改变一个具体条件，写出合乎新情境的一句英语。',
+        ? '保留示范句的核心骨架，替换成你身边真实的人或物品，说或写出一句新表达。'
+        : '保留示范句的核心语法结构，改变其中一个限定条件或主体，写出贴合真实语境的新句子。',
       guide.contrast,
       guide.note,
-      '先找出可以替换的部分，保留其余结构。' + guide.method.slice(0, 160),
+      '先框出核心句法结构，再替换具体语义细节。' + guide.method.slice(0, 160),
       guide.demo,
     ),
   );
 
-  const audio = lines.slice(4);
-  const text = lines.slice(0, 4);
-  const hearing =
-    unit.id === 'first-hello'
-      ? 'A: ' + audio[0][0] + ' ' + audio[1][0] + '\nB: ' + audio[2][0] + ' ' + audio[3][0]
-      : audio.map((l) => l[0]).join(' ');
-  const passage = text.map((l, i) => i + 1 + '. ' + l[0]).join('\n');
-  const offset = (unit.number + variant) % 4;
-  const hear = audio[offset],
-    second = audio[(offset + 1) % 4],
-    third = audio[(offset + 2) % 4];
-  const scan = text[(offset + 1) % 4],
-    other = text[(offset + 2) % 4];
-  const heard = '听完四句话，先记大意，再听细节。需要时可以回放，答完再核对文本。';
-  quiz(
-    3,
-    '听力 · 定位',
-    'listen',
-    heard,
-    hearing,
-    '录音第 ' + (offset + 1) + ' 句表达了什么意思？',
-    hear[3],
-    explanation(hear),
-    audio.filter((l) => l !== hear).map((l) => l[3]),
-    hear,
-  );
-  quiz(
-    3,
-    '听力 · 补全',
-    'listen',
-    '根据录音中的原话填空，注意缩写和词尾。',
-    hearing,
-    removeTerm(second),
-    second[1],
-    explanation(second),
-    [],
-    second,
-  );
-  quiz(
-    3,
-    '听力 · 精听',
-    'listen',
-    '听出下面这句对应的英文。只写原句缺少的部分。',
-    hearing,
-    third[3] + '\n' + removeTerm(third),
-    third[1],
-    explanation(third),
-    [],
-    third,
-  );
-  quiz(
-    3,
-    '阅读 · 找证据',
-    'read',
-    '对照四句文字，选出能直接支持题干的句子编号。',
-    passage,
-    '哪一句表示“' + scan[3] + '”？',
-    String(text.indexOf(scan) + 1),
-    explanation(scan),
-    text.filter((l) => l !== scan).map((l) => String(text.indexOf(l) + 1)),
-  );
-  quiz(
-    3,
-    '阅读 · 精确摘录',
-    'read',
-    '只从指定句子里抄出对应的单词或短语。',
-    passage,
-    '第 ' + (text.indexOf(other) + 1) + ' 句中，哪个表达表示“' + other[2] + '”？',
-    other[1],
-    explanation(other),
-    [],
-    other,
-  );
-  const link = unit.number % 2 ? audio[(offset + 3) % 4] : text[(offset + 3) % 4];
-  const hasTerm = (source: Line[]) =>
-    source.some(([sentence]) => expressionIndex([sentence, link[1], '', '']) !== -1);
-  const location = hasTerm(audio) ? (hasTerm(text) ? '两边都有' : '仅在录音里') : '仅在文字里';
-  quiz(
-    3,
-    '听读对照',
-    'read',
-    '把现在的四句文字与刚才的录音对照，判断目标表达的出处。',
-    passage,
-    '完整的“' + link[1] + '”出现在哪里？',
-    location,
-    explanation(link),
-    ['仅在录音里', '仅在文字里', '两边都有'].filter((v) => v !== location),
-    link,
-  );
+  // Phase 3: Dedicated Non-Reused Long Listening Multi-Q + Multi-Paragraph Reading Comprehension
+  const matchedTheme = themeMap.get(key) ?? [
+    key,
+    unit.title,
+    'How does this apply in practice?',
+    unit.method,
+    lines.slice(0, 4) as [Line, Line, Line, Line],
+  ];
+  const longListenPack = buildLongDetailPacks(unit.level, matchedTheme)[variant % 2]!;
+  const longReadPack = buildReadingLocatePacks(unit.level, matchedTheme, track)[variant % 2]!;
+
+  // Add 3 sequential exam listening tasks from the dedicated non-reused long dialogue
+  add(3, '长听力 · 改口与细节追踪', 'listen', {
+    ...longListenPack,
+    items: longListenPack.items.slice(0, 3),
+  });
+  // Add 3 multi-paragraph reading comprehension tasks (Main Idea, Paraphrased Detail, Cross-Paragraph Inference)
+  add(3, '阅读理解 · 主旨与同义定位', 'read', {
+    ...longReadPack,
+    items: [longReadPack.items[0]!, longReadPack.items[1]!, longReadPack.items[4]!],
+  });
   add(
     3,
-    '综合复述',
+    '听读综合转述',
     'speak',
     brief(
       early
-        ? '用两句英语复述。第一句说一条听到的信息，第二句说一条读到的信息。'
-        : '把录音和文字各取一个要点，用英语说明它们之间的联系或区别。不要加入没有证据的细节。',
-      hear[0] + ' ' + scan[0],
-      '各说出一条可核对的信息。' +
-        (extended ? '标明来源，保留限定词和不确定性。' : '检查关键词和句中的人物是否对应。'),
-      '可以先写关键词，再用麦克风分段口述或打字。',
-      passage,
+        ? '用两句英语分别概括刚才长对话里确认的安排和短文里的关键提醒。'
+        : '综合刚才的长对话与多段短文，用自己的话概括核心事实及其中一项例外/限定条件。',
+      rows[0][0] + ' ' + rows[1][0],
+      '确保引用了可核实的细节，不要照抄整段原文。' +
+        (extended ? '保留情态限定词与证据边界。' : '核对人称、时态与关键条件。'),
+      '可先用关键词打腹稿，再口述或打字提交。',
+      longReadPack.source,
     ),
   );
 
+  // Phase 4: Multi-turn situational role-play / IELTS speaking progression
   const situation = customGuide?.scenario ?? setting;
   const prompts =
     customGuide?.rehearsal ??
     (unit.id === 'first-hello'
       ? [
-          '早晨第一次见到同学 Ana。用一句问候接上自己的名字。',
-          'Ana 说 “Sorry?”。换一种说法再介绍自己，这次用 My name 开头。',
-          '现在你想知道另一位同学的名字。用一句完整的英文问句提问。',
-          '对方回答 “I’m Leo.”。回应他并礼貌结束这次见面。',
-          '不看前面的回答，写出你和新同学的四句对话。双方都要说出名字。',
+          '早晨在迎新前台第一次见到同学 Ana。主动问候并自然介绍自己的名字。',
+          '现场有些嘈杂，Ana 说 “Sorry, I didn’t catch that.” 换用 My name is 句式清晰重述并顺带拼读或确认。',
+          '现在轮到你主动开启话题，用完整英文问句询问站在旁边的另一位新同学叫什么。',
+          '对方回答 “Hi, I’m Leo, nice to meet you.” 自然回应并礼貌收束这段初次寒暄。',
+          '脱稿完成一段完整的四轮迎新破冰对话（包含双方问候、自我介绍、反问与道别）。',
         ]
       : basic
         ? [
-            '进入这个场景，用一句英文开场。先让对方知道要谈什么。',
-            '用上本课的“' + rows[0][2] + '”补充一个具体信息。不要照抄上一句。',
-            '对方没有听懂。用更简单的说法再表达一次，换掉至少一个词。',
-            '现在换你提问。用一个英文问句确认对方的信息，或请求对方重复。',
-            '换到另一个时间、地点或人物，把前几轮连成一段完整的英文表达。',
+            '进入该真实生活场景，用一两句自然得体的英语向对方表明来意或开场。',
+            `对方追问具体情况。请自然融入本课表达“${rows[0][1]}”（${rows[0][2]}）补充一条关键细节。`,
+            '突发小状况：对方误听成了旧安排或表示原方案不可行。请礼貌澄清并提出替代方案。',
+            '现在由你主动向对方确认一个关键限制条件（时间、费用或注意事项），使用完整英文问句。',
+            '综合前四轮信息，脱离提示独立说出一整段连贯得体的解决方案或总结回应。',
           ]
         : [
-            '先表明你的立场或意图，用一两句英语直接回应场景。',
-            '对方追问 “What makes you say that?”。举出一个具体事例，说明它怎样支持你的回答。',
-            '对方希望看到另一种可能。提出一个不同解释或替代方案，并说明它在什么条件下成立。',
-            '回看上一轮，把其中最笼统的一处换成可核实的细节，再提出一个澄清问题。',
-            '综合前几轮，用一段英语给出修订后的答复。回应最强的异议，保留必要的限定。',
+            '面对考官或讨论搭档，开门见山亮明你的核心立场，并给出第一层因果机制。',
+            '对方追问 “What concrete evidence or example supports that?” 举出一个具体案例支撑你的论点。',
+            '对方抛出反方质疑，指出该做法在特定群体中可能失效。请先让步承认合理点，再限定适用边界。',
+            '将你刚才回答中最笼统的一句话升级为更严谨的学术/职场表达，并反问对方一个澄清性问题。',
+            '整合正反视角，完成一段逻辑严密、带条件限定的高质量综合陈述（对标雅思口语 Part 3 / 论证总结）。',
           ]);
   const samples =
     unit.id === 'first-hello' && !customGuide?.rehearsal
@@ -495,39 +431,43 @@ export function buildTutorial(
           'Good morning, Ana. I’m Lin.',
           'My name is Lin.',
           'What is your name?',
-          'Nice to meet you, Leo.',
-          'A: Hello, I am Lin.\nB: Hi, I’m Ben.\nA: Nice to meet you, Ben.\nB: Nice to meet you, Lin.',
+          'Nice to meet you too, Leo. See you in class!',
+          'A: Hello, I am Lin.\nB: Hi, I’m Ben.\nA: Nice to meet you, Ben.\nB: Nice to meet you too, Lin.',
         ]
       : [
           guide.demo,
           rows[0][0],
           guide.contrast,
-          basic ? 'Sorry, could you say that again?' : 'Could you explain what you mean by that?',
+          basic
+            ? 'Just to check, does that include everything we need?'
+            : 'Could you clarify under which conditions that exception applies?',
           (guide.demo + ' ' + guide.contrast).slice(0, 650),
         ];
   for (const [i, prompt] of prompts.entries()) {
     add(
       4,
-      ['开场', '补充细节', '换个说法', '追问确认', '连贯表达'][i],
+      ['切入场景', '细节展开', '应对变故/反驳', '主动核实/升级', '脱稿整合'][i],
       i === 4 && unit.skill === 'writing' ? 'write' : 'speak',
-      brief(prompt, samples[i], reminder + ' 示例用于借用表达，内容可自行替换。', situation),
+      brief(prompt, samples[i], reminder + ' 示例仅供参考，鼓励结合你的真实经历自由作答。', situation),
       undefined,
       i,
     );
   }
+
+  // Phase 5: Transfer to fresh exam material
   if (fullWriting) {
-    add(5, '独立完成全文', 'core', primary);
+    add(5, '限时独立完成全文', 'core', primary);
   } else {
-    add(5, '换材料独立作答', 'core', alternate);
+    add(5, '新语篇真题实战', 'core', alternate);
     add(
       5,
-      '迁移应用',
+      '跨场景迁移输出',
       unit.skill === 'speaking' ? 'speak' : 'write',
       brief(
         early
-          ? '围绕上面的场景，用自己的信息写两句。至少用一个本课短语。'
-          : '把任务转述给一位未在场的人，说明其中一个具体细节。' +
-              (extended ? '补充一条证据不足时应保留的限制。' : '注意对象和语气。'),
+          ? '围绕上面的新材料，结合你自己的生活实际写或说两三句完整英文（至少用上 1 个本课核心搭配）。'
+          : '将上述新材料的核心发现与限制转述给未到场的同事或同学。' +
+              (extended ? '务必保留证据边界与或然性语气。' : '注意符合沟通对象的语气分寸。'),
         guide.contrast,
         criteria,
         situation,
@@ -535,25 +475,40 @@ export function buildTutorial(
       ),
     );
   }
-  const finalTask = '不看提示，独立完成本题。词汇题按这节课学过的原词或短语填写。';
+
+  // Phase 6: Closed-book Exit Check (High-confusion 4-choice + Dictation + Structural Gap + Independent Output)
+  const finalTask = '闭卷独立测验（已收起词卡与提示）。请按考场标准完成以下检测。';
   for (const [i, row] of [rows[3], rows[4], rows[6], rows[7]].entries()) {
-    if (i % 2 === 0)
+    if (i === 0) {
       quiz(
         6,
-        '听写复测',
+        '闭卷完形四选一',
+        'read',
+        finalTask,
+        '',
+        `${row[3]}\n${removeTerm(row)}`,
+        row[1],
+        explanation(row),
+        confusableEnglishOptions(row, unit.level, lessonKey + '-exit-mc'),
+        row,
+      );
+    } else if (i % 2 === 1) {
+      quiz(
+        6,
+        '闭卷听写复测',
         'listen',
         finalTask,
         row[1],
-        '听写这个' + (row[1].includes(' ') ? '短语' : '词') + '。',
+        '听录音，准确拼写出听到的' + (row[1].includes(' ') ? '英文短语' : '英文单词') + '。',
         row[1],
         explanation(row),
         [],
         row,
       );
-    else
+    } else {
       quiz(
         6,
-        '词形复测',
+        '闭卷语境还原',
         'write',
         finalTask,
         row[3],
@@ -563,37 +518,42 @@ export function buildTutorial(
         [],
         row,
       );
+    }
   }
   quiz(
     6,
-    '结构回忆',
-    'write',
-    '按课堂辨析时的原句补全空格，请保留原来的词形。',
+    '闭卷语法陷阱辨析',
+    'read',
+    '闭卷选出符合标准英语语法与逻辑的一项：',
     '',
     stem,
     correct,
     reason,
+    [...distractors],
+    undefined,
+    distractorNotes ? { distractorNotes } : undefined,
   );
   add(
     6,
-    '独立输出',
+    '闭卷独立表达',
     unit.skill === 'writing' ? 'write' : 'speak',
     brief(
       unit.id === 'first-hello'
-        ? '下午见到新同学。用 Hi 开场，报出自己的名字，问对方叫什么，再说很高兴认识对方。'
-        : '不看范例，完成一次新的表达。' +
+        ? '下午在图书馆遇到新同学。用 Hi 开场，介绍自己，主动询问对方姓名并表达很高兴认识对方。'
+        : '完全脱稿完成一次独立英文回应：' +
             (basic
-              ? '请用两三句英语，换掉一个细节。'
-              : '用英语给出结论、支撑它的具体信息和适用条件。'),
+              ? '用两三句自然连贯的英语交代清楚核心信息与一个具体细节。'
+              : '给出明确观点、一条具体论据/事实支撑，以及一个合理的适用条件。'),
       unit.id === 'first-hello'
         ? 'Hi, I’m Alex. What’s your name? Nice to meet you, Jo.'
         : guide.demo,
       unit.id === 'first-hello'
-        ? '核对四个动作，问候、介绍自己、问对方名字、表达很高兴认识对方。'
+        ? '核对四个交际动作：问候、自我介绍、询问对方姓名、礼貌致意。'
         : criteria,
-      unit.id === 'first-hello' ? '换一个名字，不用照搬前面的对话。' : situation,
+      unit.id === 'first-hello' ? '请用你喜欢的名字独立表达，不照抄前文。' : situation,
     ),
   );
+
   return {
     steps,
     times,
@@ -603,12 +563,12 @@ export function buildTutorial(
     strategy: coaching,
     criteria: reminder,
     situation,
-    hearing,
+    hearing: longListenPack.source,
+    readingPassage: longReadPack.source,
   };
 }
 
-// One delayed re-test per missed task. Only the original pass can add items.
-// A missed word reappears as recall in context, not as the same choice again.
+// One delayed re-test per missed task. A missed word reappears as active recall in context.
 export function reviewSteps(sequence: Sequence, marks: Mark[]) {
   return sequence.steps.flatMap((original, i): Exercise[] => {
     if (marks[i] !== 'missed' && marks[i] !== 'review') return [];

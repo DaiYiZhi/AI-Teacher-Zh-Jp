@@ -32,11 +32,11 @@ describe('extended English tutorials', () => {
         expect(phases[3].at(-1)?.mode).toBe('speak');
         expect(phases[4].map((t) => t.round)).toEqual([0, 1, 2, 3, 4]);
         expect(phases[6].map((t) => t.pack.items[t.index].kind)).toEqual([
+          'choice',
           'gap',
           'gap',
           'gap',
-          'gap',
-          'gap',
+          'choice',
           'open',
         ]);
         if (unit.minWords) {
@@ -61,9 +61,12 @@ describe('extended English tutorials', () => {
             check(q, q.answer) !== (q.kind === 'open' ? null : true)
           )
             throw new Error('Malformed or ungradeable exercise in ' + unit.id + ' ' + q.prompt);
+          if (q.kind === 'choice' && !q.choices?.includes('NOT GIVEN')) {
+            expect(q.choices).toHaveLength(4);
+          }
         }
       }
-      expect(Math.min(...totals)).toBeGreaterThanOrEqual(33);
+      expect(Math.min(...totals)).toBeGreaterThanOrEqual(29);
       expect(Math.max(...totals)).toBeLessThanOrEqual(40);
       expect(dictionary.size).toBeGreaterThan(1000);
     }

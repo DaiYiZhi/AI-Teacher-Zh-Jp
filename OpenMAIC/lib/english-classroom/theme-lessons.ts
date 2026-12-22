@@ -1,22 +1,23 @@
 import type { Level, Pack, Track } from './course';
 import type { Study } from './syllabus';
 import type { Line, Theme } from './themes';
-import { read, write } from './items';
-import { evidence } from './evidence';
+import { write } from './items';
 import { writingWorkshop } from './task-one';
 import { perspectives } from './perspectives';
-
-function cloze([text, word]: Line) {
-  return text.replace(new RegExp('\\b' + word + '\\b', 'i'), '___');
-}
+import {
+  buildLongDetailPacks,
+  buildLongNotesPacks,
+  buildLongSpeakersPacks,
+} from './long-listening';
+import {
+  buildReadingContextPacks,
+  buildReadingLocatePacks,
+  buildReadingScopePacks,
+  buildUseOfEnglishRestorePacks,
+} from './reading-comprehension';
 
 const part = (lines: Line[]) => lines.map(([text]) => text).join(' ');
 const summary = (lines: Line[]) => lines.map(([, , , zh]) => zh).join('');
-const paired = (lines: Line[]) =>
-  lines.map(([text], i) => (i % 2 ? 'B: ' : 'A: ') + text).join('\n');
-const explain = ([text, word, gloss, zh]: Line) =>
-  text + '\n' + zh + ' 这里的 ' + word + ' 表示“' + gloss + '”。';
-const letter = (i: number) => 'ABCD'[i];
 
 const output: Record<Level, [string, string, string]> = {
   'Pre-A1': [
@@ -107,28 +108,23 @@ export function themeLessons(level: Level, theme: Theme, track: Track): Study[] 
     lessons.push(lesson);
     return lesson;
   }
-  const reading = label(academic ? 'Reading · 学术材料' : 'Reading · 实用材料');
+  const reading = label(academic ? 'Reading · 学术阅读理解' : 'Reading · 实用阅读理解');
   const listen = advanced ? 'Listening Part 4' : 'Listening Part 2';
   const speaking = advanced ? 'Speaking Part 3' : 'Speaking Part 1';
-  const listenTip = '先看空格前后的词，再听整句确认含义。';
-  const literal = '按原句抄写，保留词尾，空格只写一个单词。';
-  const readTitle = academic ? '精读与证据定位' : '读懂实用信息';
+  const listenTip = '注意捕捉说话人用 Actually / Hold on / Instead 引出的自我更正与排除项。';
+  const readTitle = academic ? '阅读理解 · 细节与同义转换' : '阅读理解 · 实务篇章与细节';
   add(
     'detail',
     'listening',
-    '听辨主旨与细节',
-    '听两句关于“' + title + '”的录音。先选第一句的意思，再按第二句填写一个英文单词。',
-    '第一遍抓大意，第二遍对照空格听细节。',
+    '长听力 · 场景核实与改口追踪',
+    '听一段围绕“' +
+      title +
+      '”的双人长对话（含细节更正与干扰信息）。按录音顺序完成主旨、改口辨析与笔记填空共 6 题。',
+    '先预读题干划出待确认的时间、地点或数量，听到改口信号词时划掉旧信息。',
     c,
     d,
     listenTip,
-    pairs((x, y, _u, v) =>
-      read(
-        part([x, y]),
-        ['第一句传达了哪条信息？', x[3], explain(x), y[3], v[3]],
-        [cloze(y), y[1], explain(y)],
-      ),
-    ),
+    buildLongDetailPacks(level, theme),
     listen,
   );
 
@@ -157,74 +153,45 @@ export function themeLessons(level: Level, theme: Theme, track: Track): Study[] 
   add(
     'locate',
     'reading',
-    foundation ? '精读 · 句子与关键词' : readTitle,
-    '阅读“' + title + '”的短文。判断指定信息位于哪一句，再找到另一个细节。' + literal,
-    '先用中文概括每句的意思，再把题干中的线索和原文一一对应。',
+    foundation ? '阅读理解 · 多段短文与细节推理' : readTitle,
+    '精读关于“' +
+      title +
+      '”的三段连续短文，完成主旨概括、同义细节定位、跨段证据核对、摘要填空与推理判断共 5 题。',
+    '先抓各段首句定位功能，再把题干同义表达回溯到原文证据句，警惕绝对化与偷换范围干扰项。',
     b,
     c,
-    '定位时查找对应概念，注意相同单词在上下文中的含义。',
-    pairs((x, y, u, v) => {
-      const passage = foundation || academic ? [x, y, u, v] : [u, v, x, y];
-      const target = x === a ? y : x;
-      return read(
-        passage.map((line, i) => letter(i) + '. ' + line[0]).join('\n'),
-        [
-          '哪句表达了“' + target[3] + '”？',
-          letter(passage.indexOf(target)),
-          explain(target),
-          ...passage.filter((l) => l !== target).map((l) => letter(passage.indexOf(l))),
-        ],
-        ['文中哪个词表示“' + u[2] + '”？', u[1], explain(u)],
-      );
-    }),
+    '正确选项往往对原句做了同义改写，照抄局部原词却篡改因果或范围的是典型陷阱。',
+    buildReadingLocatePacks(level, theme, track),
     reading ?? '',
   );
 
   add(
     'restore',
     'writing',
-    '根据句意还原词形',
-    '按每题的中文提示还原英文原句。每空写一个本单元学过的单词，检查词形和拼写。',
-    '先判断空格缺少什么成分，再根据中文提示还原词义。',
+    '完形选词与句法重构',
+    '围绕“' +
+      title +
+      '”完成同词性四选一完形、语法易混结构四选一、语境词形还原与含干扰块的句法重组共 4 题。',
+    '先判断空格在句中的词性与语法成分，辨析相邻时态、介词及母语负迁移陷阱。',
     a,
     d,
-    '完成后读出整句，核对每个词和主语的关系。',
-    pairs((x, y) =>
-      read(
-        '',
-        [x[3] + '\n' + cloze(x), x[1], explain(x)],
-        [y[3] + '\n' + cloze(y), y[1], explain(y)],
-      ),
-    ),
-    'Writing · 句子准确性',
+    '完成后通读全句，核对主谓一致、时态呼应与冗余连接词。',
+    buildUseOfEnglishRestorePacks(level, theme, a[0], d[0]),
+    'Writing · 完形与句法准确性',
   );
 
   add(
     'speakers',
     'listening',
-    '听对话 · 谁提到了什么',
-    '听两个人轮流介绍“' +
+    '长对话 · 观点交锋与分工追踪',
+    '听两位同伴围绕“' +
       title +
-      '”。A 先开口，B 接着说。判断哪位说话人提到了目标信息，再选出另一位的原意。',
-    '在纸上画 A、B 两栏。每次听到换人就换栏，每栏只记一个关键词。',
+      '”的多轮讨论录音。区分被否决的提议、双方达成的共识及结尾各自承担的分工（共 5 题）。',
+    '按说话人 A、B 分栏记录：标出谁提议、谁质疑、因何排除，以及最后 I will / while you 对应的实际执行人。',
     b,
     a,
-    '把听见的词和对应的说话人连在一起，不能只凭词熟悉就选。',
-    pairs((x, y, u, v) => {
-      const first = x === a;
-      const [speaker, other] = first ? [u, y] : [y, u];
-      return read(
-        paired([x, y, u, v]),
-        ['谁提到“' + speaker[2] + '”？', first ? 'A' : 'B', explain(speaker), first ? 'B' : 'A'],
-        [
-          (first ? 'B' : 'A') + ' 说了哪一件事？',
-          other[3],
-          explain(other),
-          speaker[3],
-          first ? x[3] : v[3],
-        ],
-      );
-    }),
+    '特别留意结尾分工时的代词 you 指代对方，切勿张冠李戴。',
+    buildLongSpeakersPacks(level, theme),
     advanced ? 'Listening Part 3' : 'Listening Part 1',
   );
 
@@ -262,19 +229,15 @@ export function themeLessons(level: Level, theme: Theme, track: Track): Study[] 
   add(
     'context',
     'reading',
-    '结合语境辨别词义',
-    '结合上下文选择英文词在这里的意思。第二题反过来，从短文中提取和中文概念对应的单词。',
-    '先读完整句，再判断这个词在句中指人、事物、状态还是动作。',
+    '阅读理解 · 语境词义与篇章态度',
+    '阅读关于“' +
+      title +
+      '”的双段评述短文，完成同词性语境词义推断、段落功能分析、作者态度判断、语法辨析与细节填空共 5 题。',
+    '结合目标词前后的搭配和让步/转折关系推断语境义，识别极端化态度干扰项。',
     a,
     c,
-    '同一个词可有多种含义，优先检查它和相邻词的搭配。',
-    pairs((x, y, u, v) =>
-      read(
-        part(foundation || academic ? [x, y, u] : [y, u, v]),
-        ['文中的 ' + y[1] + ' 表示什么？', y[2], explain(y), u[2], v[2]],
-        ['找出表示“' + u[2] + '”的英文单词。', u[1], explain(u)],
-      ),
-    ),
+    '考场词义题切忌死套孤立词典义，必须验证选项词性与上下文逻辑是否吻合。',
+    buildReadingContextPacks(level, theme, track),
     reading ?? '',
   );
 
@@ -332,19 +295,15 @@ export function themeLessons(level: Level, theme: Theme, track: Track): Study[] 
   add(
     'notes',
     'listening',
-    foundation ? '听写 · 连续三句' : '记录关键信息与顺序',
-    '先读三行笔记，再连续听完“' + title + '”的录音。按录音顺序补全笔记，每空只写一个英文单词。',
-    '预判词性，把注意力留给空格附近的短语。漏听一空时先往下跟。',
+    foundation ? '长独白 · 结构化简报与笔记' : '长独白 · 学术讲座与连续笔记',
+    '听一段关于“' +
+      title +
+      '”的完整结构化独白录音。抓住路标过渡词，依次完成结构主旨、连续三处笔记填空与语境词汇辨析共 5 题。',
+    '紧跟路标词（Let’s begin / Turning to / Moving on / Finally）定位当前题号，预判空格词性。',
     d,
     c,
-    '回放时只核对遗漏的地方，最后检查拼写。',
-    pairs((x, y, u) => {
-      const selected = x === a ? [x, y, u] : [u, x, y];
-      return read(
-        part(x === a ? lines : selected),
-        ...selected.map((line): [string, string, string] => [cloze(line), line[1], explain(line)]),
-      );
-    }),
+    '漏听一空时立即跟上下一段路标词，切勿停留在上一题导致连环漏题。',
+    buildLongNotesPacks(level, theme),
     listen,
   );
 
@@ -376,68 +335,19 @@ export function themeLessons(level: Level, theme: Theme, track: Track): Study[] 
     level === 'B2' ? 'Speaking Part 2' : advanced ? 'Speaking Part 3' : 'Speaking · 连续表达',
   );
 
-  const scope = add(
+  const scopeBuilt = buildReadingScopePacks(level, theme, track);
+  add(
     'scope',
     'reading',
-    foundation ? '分清已知和未知' : '核对信息边界',
-    '只以本题展示的材料为准，先找出文中明确出现的信息，再判断哪条没有写出来。即使在前课见过，也不能算作本题证据。',
-    '读完每句后标出能核实的细节，再逐项对照选项。',
+    foundation ? '阅读理解 · 事实核查与未提及边界' : '阅读理解 · 证据边界与综合判断',
+    scopeBuilt.task,
+    scopeBuilt.method,
     d,
     a,
-    '“没有写”表示材料不足，不一定代表说法错误。',
-    pairs((x, y, u, v) => {
-      const passage = foundation || academic ? [x, y] : [y, x];
-      return read(
-        part(passage),
-        ['哪条信息在本文中有明确依据？', x[3], explain(x), u[3], v[3]],
-        [
-          '下面哪条信息在本文中没有提及？',
-          v[3],
-          '材料只说明了“' + summary(passage) + '”缺少有关“' + v[2] + '”的信息。',
-          x[3],
-          y[3],
-        ],
-      );
-    }),
+    '“没有提及（NOT GIVEN）”表示现有文本证据不足，绝不等于“与原文相反（FALSE）”。',
+    scopeBuilt.packs,
     reading ?? '',
   );
-
-  if (!foundation) {
-    const [supported, opposite, missing, reason] = evidence[id];
-    const claims = [
-      { prompt: supported, answer: 'TRUE', why: reason },
-      { prompt: opposite, answer: 'FALSE', why: reason },
-      {
-        prompt: missing,
-        answer: 'NOT GIVEN',
-        why: '材料中没有交代这一信息，现有证据既不能确认也不能否定。',
-      },
-    ];
-    // Vary the order of the statements, not the order of the judgement labels.
-    const order = [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
-    if (order >= 3) claims.reverse();
-    const offset = order % 3;
-    const task =
-      '读完“' +
-      title +
-      '”的材料，核对前三条英文陈述。有原文支持选 TRUE，存在反证选 FALSE，两者都缺少选 NOT GIVEN。' +
-      (second ? '最后一题从第二段摘录一个英文单词。' : '');
-    const items: Pack['items'] = [...claims.slice(offset), ...claims.slice(0, offset)].map((q) => ({
-      ...q,
-      kind: 'choice',
-      choices: ['TRUE', 'FALSE', 'NOT GIVEN'],
-    }));
-    if (second)
-      items.push({ kind: 'gap', prompt: second.prompt, answer: second.answer, why: second.why });
-    scope.packs = [
-      { task, source: extended, items },
-      ...scope.packs.map((p) => ({ ...p, task: scope.task })),
-    ];
-    scope.task = task;
-    scope.method =
-      '先找到陈述中的比较对象与限定词，再把它改写成可以核对的事实。找不到支持时，还要检查原文是否有相反证据。' +
-      rule;
-  }
 
   add(
     'transfer',

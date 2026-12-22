@@ -1,11 +1,18 @@
 'use client';
 import { recordActivity } from '@/lib/teacher-activity';
-import { useMemo, useState } from 'react';
-import { Download, RefreshCw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bookmark, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { course, skills } from '@/lib/english-classroom/course';
 import {
+  createArchiveSessionId,
+  getRecentArchivedSources,
+  saveArchiveRecord,
+} from '@/lib/english-classroom/archive';
+import {
   check,
+  examBlueprints,
+  examTargetCounts,
   localPart,
   localSheet,
   offlineAdvice,
@@ -14,6 +21,8 @@ import {
   selectLessons,
   sheetId,
   storedSheet,
+  type ExamBlueprint,
+  type ExamTargetCount,
   type Progress,
   type Scope,
   type Sheet,
@@ -24,6 +33,7 @@ import { ListeningTest } from './listening-test';
 import {
   askForAdvice,
   Clock,
+  DistractorBreakdown,
   Feedback,
   Listen,
   Material,
@@ -37,35 +47,77 @@ import {
 import styles from './room.module.css';
 
 const schema = z.object({
+  sessionId: z.string().max(120).optional(),
+  autoBooted: z.boolean().default(false),
   sheet: storedSheet,
   scope: z.enum(scopes),
+  blueprint: z.enum(examBlueprints).default('default'),
+  targetCount: z
+    .union([z.literal(8), z.literal(16), z.literal(24)])
+    .optional(),
   answers: z.record(z.string(), z.string().max(9000)),
   submitted: z.boolean(),
   feedback: z.record(z.string(), turnSchema),
   notice: z.string(),
 });
-function blank(sheet: Sheet, scope: Scope, notice = ''): z.infer<typeof schema> {
-  return { sheet, scope, answers: {}, submitted: false, feedback: {}, notice };
+
+function blank(
+  sheet: Sheet,
+  scope: Scope,
+  blueprint: ExamBlueprint = 'default',
+  targetCount?: ExamTargetCount,
+  notice = '',
+  sessionId?: string,
+  autoBooted = false,
+): z.infer<typeof schema> {
+  return {
+    sessionId,
+    autoBooted,
+    sheet,
+    scope,
+    blueprint,
+    targetCount,
+    answers: {},
+    submitted: false,
+    feedback: {},
+    notice,
+  };
 }
-export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
+
+export function Worksheet({
+  unit,
+  track,
+  progress,
+  update,
+  ai,
+  openArchive,
+}: LearnProps & { openArchive?: () => void }) {
   const [state, save, storageError] = useSaved<z.infer<typeof schema>>(
-    `sheet:${unit.exam ? track : 'foundation'}:${unit.id}`,
+    `sheet-v2:${unit.exam ? track : 'foundation'}:${unit.id}`,
     schema,
     blank(localSheet(track, [unit], 1), 'current'),
   );
   const [scope, setScope] = useState<Scope>(state.scope);
+  const [blueprint, setBlueprint] = useState<ExamBlueprint>(state.blueprint ?? 'default');
+  const [targetCount, setTargetCount] = useState<ExamTargetCount | undefined>(
+    state.targetCount,
+  );
   const [error, setError] = useState('');
   const op = useOperation();
   const { answers, sheet, feedback, submitted } = state;
   const code = useMemo(() => sheetId(sheet), [sheet]);
   const lessons = course(track);
-  const selected = selectLessons(track, unit.id, scope, progress);
+  const selected = selectLessons(track, unit.id, scope, progress, blueprint, targetCount);
   const parts = sheet.parts.map((p) => ({ ...p, lesson: lessons.find((l) => l.id === p.id)! }));
   const questions = parts.flatMap((p, i) =>
     p.pack.items.map((item, j) => ({ item, key: i + '-' + j })),
   );
   const clips = parts.flatMap(({ lesson, pack }, i) => {
-    if (lesson.skill !== 'listening') return [];
+    const isListeningPack =
+      (lesson.skill === 'listening' ||
+        (state.blueprint === 'long_listening' && /^A:/m.test(pack.source))) &&
+      Boolean(pack.source.trim());
+    if (!isListeningPack) return [];
     const first = questions.findIndex((q) => q.key === i + '-0') + 1;
     return [
       {
@@ -83,44 +135,153 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
   const grading = op.pending === '正在批改开放题…';
   const reveal = submitted || showKey;
   const busy = !!op.pending;
-  function generate(useAI: boolean) {
-    if (!submitted && completed && !window.confirm('重新出卷会清空本卷作答，继续吗？')) return;
-    const variant = (sheet.variant % 9999) + 1;
-    setError('');
-    void op.run('正在准备练习卷…', async (signal) => {
-      let fallback = 0;
-      const next: Sheet = { track, variant, parts: [] };
-      for (const lesson of selected) {
-        if (signal.aborted) return;
-        if (useAI) {
+
+  const generate = useCallback(
+    (useAI: boolean, skipConfirm = false) => {
+      if (
+        !skipConfirm &&
+        !submitted &&
+        completed &&
+        !window.confirm('现编新卷会开启新记录（当前试卷已自动保存在「本地记录」中），继续吗？')
+      )
+        return;
+      const variant = (sheet.variant % 9999) + 1;
+      const newSessionId = createArchiveSessionId(`sheet-${unit.id}`);
+      setError('');
+
+      if (!useAI) {
+        const nextLocal = localSheet(track, selected, variant);
+        save(blank(nextLocal, scope, blueprint, targetCount, '', newSessionId, true));
+        show(false);
+        return;
+      }
+
+      void op.run('AI 正在按真考标准现编全新长语篇与高混淆套卷（自动存入本地记录）…', async (signal) => {
+        let fallback = 0;
+        const next: Sheet = { track, variant, parts: [] };
+        const archivedSources = await getRecentArchivedSources(undefined, 4);
+        const usedSources: string[] = [...archivedSources];
+        const perPartTarget = targetCount
+          ? Math.max(4, Math.min(10, Math.ceil(targetCount / Math.max(1, selected.length))))
+          : 6;
+
+        for (const [idx, lesson] of selected.entries()) {
+          if (signal.aborted) return;
+          const previousPack = sheet.parts.find((p) => p.id === lesson.id)?.pack;
+          if (previousPack?.source) usedSources.push(previousPack.source);
           try {
             const pack = await newExercise(
               track,
               lesson.id,
-              variant,
+              variant + idx,
               progress,
               signal,
-              sheet.parts.find((p) => p.id === lesson.id)?.pack,
+              previousPack,
+              {
+                freeExam: true,
+                blueprint,
+                itemCount: lesson.minWords && blueprint === 'default' ? 1 : perPartTarget,
+                avoidSources: usedSources,
+              },
             );
+            if (pack.source) usedSources.push(pack.source);
             next.parts.push({ id: lesson.id, pack, ai: true });
             continue;
           } catch {
             fallback++;
           }
+          const localFallback = localPart(lesson, variant + idx);
+          if (localFallback.pack.source) usedSources.push(localFallback.pack.source);
+          next.parts.push(localFallback);
         }
-        next.parts.push(localPart(lesson, variant));
-      }
-      if (signal.aborted) return;
-      save(
-        blank(
-          next,
-          scope,
-          fallback ? `有 ${fallback} 组未连接模型或未通过题型与词汇检查，已用本地题补齐。` : '',
-        ),
-      );
-      show(false);
+        if (signal.aborted) return;
+        save(
+          blank(
+            next,
+            scope,
+            blueprint,
+            targetCount,
+            fallback
+              ? `有 ${fallback} 个题组未连通模型或未通过真题质检，已用离线备用题补齐。`
+              : '',
+            newSessionId,
+            true,
+          ),
+        );
+        show(false);
+      });
+    },
+    [
+      blueprint,
+      completed,
+      op,
+      progress,
+      save,
+      scope,
+      selected,
+      sheet.parts,
+      sheet.variant,
+      submitted,
+      targetCount,
+      track,
+      unit.id,
+    ],
+  );
+
+  // Auto-generate fresh AI worksheet on first open when AI is enabled!
+  const autoSheetRef = useRef(false);
+  useEffect(() => {
+    if (
+      autoSheetRef.current ||
+      !ai ||
+      state.autoBooted ||
+      sheet.parts.some((p) => p.ai) ||
+      completed > 0 ||
+      busy
+    ) {
+      return;
+    }
+    autoSheetRef.current = true;
+    generate(true, true);
+  }, [ai, busy, completed, generate, sheet.parts, state.autoBooted]);
+
+  // Auto-save AI-generated or attempted sheets to persistent Local Archive!
+  useEffect(() => {
+    if (!sheet.parts.some((p) => p.ai) && completed === 0 && !submitted) return;
+    const sid = state.sessionId ?? `sheet-${unit.id}-${code}`;
+    void saveArchiveRecord({
+      id: sid,
+      kind: 'worksheet',
+      track,
+      level: unit.level,
+      skill: sheet.parts.length > 1 ? 'mixed' : unit.skill,
+      unitId: unit.id,
+      unitTitle: `${unit.module} · ${unit.title}`,
+      topicTitle: `${unit.title} · 套卷 #${code}`,
+      genreLabel: sheet.parts.some((p) => p.ai) ? 'AI 实时现编套卷' : '离线备用套卷',
+      aiGenerated: sheet.parts.some((p) => p.ai),
+      status: submitted ? 'completed' : 'in_progress',
+      scoreSummary: submitted ? { correct, total: closed.length } : undefined,
+      packs: sheet.parts.map((p) => p.pack),
+      answers,
     });
-  }
+  }, [
+    answers,
+    closed.length,
+    code,
+    completed,
+    correct,
+    sheet.parts,
+    state.sessionId,
+    submitted,
+    track,
+    unit.id,
+    unit.level,
+    unit.module,
+    unit.skill,
+    unit.title,
+  ]);
+
   function submit() {
     if (submitted || busy) return;
     setError('');
@@ -176,8 +337,6 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
         }),
       });
     }
-    // Commit every local result before starting the optional open-answer review.
-    // A cancelled request or a reload must not discard a submitted paper.
     update(graded(local));
     save({ ...state, submitted: true, feedback: local });
     if (!ai || !open.length) return log(local);
@@ -202,7 +361,6 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
         }
         if (signal.aborted) return log(local);
       }
-      // Recalculate from the pre-submit snapshot so this counts as one attempt.
       update(graded(result));
       save((prev) => ({
         ...prev,
@@ -212,6 +370,7 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
       log(result);
     });
   }
+
   function pdf(teacher: boolean) {
     setError('');
     void op.run('正在导出 A4 试卷…', async (signal) => {
@@ -223,33 +382,65 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
       }
     });
   }
+
   return (
     <>
       <section className={styles.card}>
         <div className={styles.bar}>
-          <h3>出题范围</h3>
-          <select
-            aria-label="出题范围"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as Scope)}
-            disabled={busy}
-          >
-            <option value="current">本课专项</option>
-            <option value="module">单元复习 · 各技能一课</option>
-            <option value="weak">薄弱点优先</option>
-            <option value="review">本课与已练前课</option>
-          </select>
+          <h3>真题组卷与自由出题</h3>
+          <div className={styles.inline}>
+            <select
+              aria-label="出题范围"
+              value={scope}
+              onChange={(e) => setScope(e.target.value as Scope)}
+              disabled={busy}
+            >
+              <option value="current">本课专项</option>
+              <option value="module">单元综合 · 各技能一课</option>
+              <option value="weak">薄弱点优先</option>
+              <option value="review">本课与已练前课</option>
+            </select>
+            <select
+              aria-label="题型卷面"
+              value={blueprint}
+              onChange={(e) => setBlueprint(e.target.value as ExamBlueprint)}
+              disabled={busy}
+            >
+              <option value="default">跟随课型配置</option>
+              <option value="exam_mix">全真综合套卷（听+读+完形+写）</option>
+              <option value="long_reading">阅读理解长文专项（多段多题）</option>
+              <option value="long_listening">长听力多题专项（独立音频不复用）</option>
+              <option value="use_of_english">高混淆完形与句法专项</option>
+            </select>
+            <select
+              aria-label="目标题量"
+              value={targetCount ?? ''}
+              onChange={(e) =>
+                setTargetCount(
+                  e.target.value ? (Number(e.target.value) as ExamTargetCount) : undefined,
+                )
+              }
+              disabled={busy}
+            >
+              <option value="">标准组（单篇 4–6 题）</option>
+              {examTargetCounts.map((cnt) => (
+                <option key={cnt} value={cnt}>
+                  {cnt === 8 ? '精练卷（约 8 题）' : cnt === 16 ? '进阶卷（约 16 题）' : '模考大卷（约 24+ 题）'}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <p className={styles.meta}>
           {scope === 'weak' && !selected.some((l) => progress[l.id]?.review)
-            ? '暂时没有待巩固的前课，先练本课。'
-            : '下次出卷　' + selected.map((l) => l.title).join(' · ')}
+            ? '暂时没有待巩固的前课，先围绕当前单元组卷。'
+            : '下次组卷覆盖　' + selected.map((l) => l.title).join(' · ')}
         </p>
         <div className={styles.inline}>
           {ai && (
             <button className={styles.primary} onClick={() => generate(true)} disabled={busy}>
               <Sparkles size={15} />
-              AI 出题
+              AI 自由出真题
             </button>
           )}
           <button onClick={() => generate(false)} disabled={busy}>
@@ -264,12 +455,15 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
             <Download size={15} />
             解析 PDF
           </button>
+          {openArchive && (
+            <button type="button" onClick={openArchive}>
+              <Bookmark size={15} />
+              查看本地记录
+            </button>
+          )}
         </div>
         <small>
-          {scope === 'module'
-            ? '包含本课和本单元已练过的其他技能，每种技能取最近一课。'
-            : '本地题按情境轮换。'}
-          PDF 取自下方当前试卷，听力原文收在解析中。
+          对标剑桥 KET/PET/FCE 与雅思真题：常规单选统一为高混淆四选一，长听力单段连续设问且跨题组不复用音频，阅读提供多段语篇理解。支持导出 A4 学生卷、解析卷与整卷听力 WAV。
         </small>
         <Pending operation={op} />
         {storageError && <p role="alert">当前浏览器无法保存答卷。</p>}
@@ -285,7 +479,7 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
           <h3>
             第 {sheet.variant} 卷{' '}
             <small>
-              {questions.length} 题　{parts.some((p) => p.ai) ? '含 AI 原创题' : '本地练习'}
+              {questions.length} 题　{parts.some((p) => p.ai) ? 'AI 原创真题卷' : '本地高混淆真题卷'}
             </small>
           </h3>
           {!submitted && (
@@ -303,70 +497,82 @@ export function Worksheet({ unit, track, progress, update, ai }: LearnProps) {
               </strong>
             )}
             {closed.length < questions.length && (
-              <p>开放题提供示范和自检建议，不计入客观题得分。</p>
+              <p>开放题提供示范和私教批改建议，不计入客观题得分。</p>
             )}
             <p>
               未答 {questions.length - completed} 题　
               {grading ? '客观题已判分，正在整理开放题反馈。' : '已更新对应课次的复习建议。'}
             </p>
-            <button disabled={busy} onClick={() => save(blank(sheet, state.scope))}>
+            <button
+              disabled={busy}
+              onClick={() => save(blank(sheet, state.scope, state.blueprint, state.targetCount))}
+            >
               重做本卷
             </button>
           </div>
         )}
-        {parts.map(({ lesson, pack }, i) => (
-          <section className={styles.part} key={sheet.variant + '-' + lesson.id}>
-            <div className={styles.eyebrow}>
-              {lesson.level} · 第 {lesson.number} 课 · {skills[lesson.skill]}　{lesson.module} ·{' '}
-              {lesson.title}
-            </div>
-            <p className={styles.task}>{pack.task ?? lesson.task}</p>
-            <Material unit={lesson} source={pack.source} show={reveal} paper />
-            {!reveal && <Clock unit={lesson} />}
-            {pack.items.map((q, j) => {
-              const key = i + '-' + j;
-              const n = questions.findIndex((v) => v.key === key) + 1;
-              const value = answers[key] ?? '';
-              return (
-                <div className={styles.row} key={key}>
-                  <p className={styles.prompt}>
-                    {n}. {q.prompt}
-                  </p>
-                  {lesson.skill === 'speaking' &&
-                    (pack.source || !/\p{Script=Han}/u.test(q.prompt)) && (
-                      <Listen
-                        text={pack.source || q.prompt}
-                        label={pack.source ? '听材料' : '听问题'}
-                      />
+        {parts.map(({ lesson, pack }, i) => {
+          const effectiveUnit =
+            state.blueprint === 'long_listening' && /^A:/m.test(pack.source)
+              ? { ...lesson, skill: 'listening' as const }
+              : state.blueprint === 'long_reading' && pack.source
+                ? { ...lesson, skill: 'reading' as const }
+                : lesson;
+          return (
+            <section className={styles.part} key={sheet.variant + '-' + lesson.id + '-' + i}>
+              <div className={styles.eyebrow}>
+                {effectiveUnit.level} · 第 {effectiveUnit.number} 课 · {skills[effectiveUnit.skill]}　
+                {effectiveUnit.module} · {effectiveUnit.title}
+              </div>
+              <p className={styles.task}>{pack.task ?? effectiveUnit.task}</p>
+              <Material unit={effectiveUnit} source={pack.source} show={reveal} paper />
+              {!reveal && <Clock unit={effectiveUnit} />}
+              {pack.items.map((q, j) => {
+                const key = i + '-' + j;
+                const n = questions.findIndex((v) => v.key === key) + 1;
+                const value = answers[key] ?? '';
+                return (
+                  <div className={styles.row} key={key}>
+                    <p className={styles.prompt}>
+                      {n}. {q.prompt}
+                    </p>
+                    {effectiveUnit.skill === 'speaking' &&
+                      (pack.source || !/\p{Script=Han}/u.test(q.prompt)) && (
+                        <Listen
+                          text={pack.source || q.prompt}
+                          label={pack.source ? '听材料' : '听问题'}
+                        />
+                      )}
+                    <ResponseField
+                      item={q}
+                      unit={effectiveUnit}
+                      value={value}
+                      change={(s) => save({ ...state, answers: { ...answers, [key]: s } })}
+                      disabled={reveal || busy}
+                      id={`第 ${n} 题答案`}
+                    />
+                    {reveal && (
+                      <div className={styles.explain}>
+                        {submitted &&
+                          q.kind !== 'open' &&
+                          (check(q, value) ? (
+                            <b className={styles.yes}>正确　</b>
+                          ) : (
+                            <b className={styles.no}>{value ? '答错' : '未答'}　</b>
+                          ))}
+                        <strong>
+                          {q.kind === 'open' ? '参考思路' : '答案'}　{q.answer}
+                        </strong>
+                        {feedback[key] ? <Feedback turn={feedback[key]} /> : <p>{q.why}</p>}
+                        <DistractorBreakdown item={q} selected={value} />
+                      </div>
                     )}
-                  <ResponseField
-                    item={q}
-                    unit={lesson}
-                    value={value}
-                    change={(s) => save({ ...state, answers: { ...answers, [key]: s } })}
-                    disabled={reveal || busy}
-                    id={`第 ${n} 题答案`}
-                  />
-                  {reveal && (
-                    <div className={styles.explain}>
-                      {submitted &&
-                        q.kind !== 'open' &&
-                        (check(q, value) ? (
-                          <b className={styles.yes}>正确　</b>
-                        ) : (
-                          <b className={styles.no}>{value ? '答错' : '未答'}　</b>
-                        ))}
-                      <strong>
-                        {q.kind === 'open' ? '参考思路' : '答案'}　{q.answer}
-                      </strong>
-                      {feedback[key] ? <Feedback turn={feedback[key]} /> : <p>{q.why}</p>}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </section>
-        ))}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
         {!reveal && (
           <div className={styles.bar}>
             <small>

@@ -59,10 +59,14 @@ export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Arra
     const rows: string[] = [];
     const text = s
       .replace(/\t/g, ' ')
+      .replace(/\u3000/g, ' ')
       .replace(/[‘’]/gu, "'")
       .replace(/[“”]/gu, '"')
-      .replace(/[–—]/gu, '-')
+      .replace(/[–—―]/gu, '-')
       .replace(/…/gu, '...')
+      .replace(/£/gu, 'GBP ')
+      .replace(/€/gu, 'EUR ')
+      .replace(/[•◦]/gu, '·')
       .replace(/\r/g, '');
     const latin = strong ? bold : regular;
     for (const paragraph of text.split('\n')) {
@@ -71,8 +75,7 @@ export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Arra
       const space = end - start - inset;
       for (const part of paragraph.match(/[!-~]+|./gu) ?? []) {
         const english = /^[ -~]/.test(part);
-        if (!english && !glyphs.has(part.codePointAt(0)!))
-          throw new Error('Unsupported PDF character');
+        if (!english && !glyphs.has(part.codePointAt(0)!)) continue;
         const pieces = english && latin.widthOfTextAtSize(part, size) > space ? [...part] : [part];
         for (const word of pieces) {
           const a = (english ? latin : cjk).widthOfTextAtSize(word, size);
@@ -187,14 +190,19 @@ export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Arra
     else if (material) paragraph(listen && teacher ? 'Transcript\n' + source : material);
     for (const q of items) {
       number++;
-      const stem = `${number}.   ${q.prompt}`;
+      const tileBank =
+        q.tiles?.length && !teacher
+          ? `\nChunks:   [ ${q.tiles.join(' ]   /   [ ')} ]`
+          : '';
+      const stem = `${number}.   ${q.prompt}${tileBank}`;
+      const letters = 'ABCDEF';
       const choices =
-        q.choices?.map((v, j) => (v === 'ABCD'[j] ? v : `${'ABCD'[j]}.   ${v}`)) ?? [];
+        q.choices?.map((v, j) => (v === letters[j] ? v : `${letters[j]}.   ${v}`)) ?? [];
       const options =
         choices.length && wrap(choices.join('          '), 11, 19, false).length === 1
           ? [choices.join('          ')]
           : choices;
-      const letter = q.choices && 'ABCD'[q.choices.indexOf(q.answer)];
+      const letter = q.choices && letters[q.choices.indexOf(q.answer)];
       const answer = letter && q.answer !== letter ? `${letter}   ${q.answer}` : q.answer;
       const extra = teacher ? [answer, q.why] : options;
       const needed =

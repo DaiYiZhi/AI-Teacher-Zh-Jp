@@ -8,7 +8,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '较便宜的线上课依赖网络，both 表明两种班都有反馈。',
   ],
   library: [
-    'Removing fines has not removed all borrowing restrictions.',
+    'Ending late charges still leaves certain lending limits in place.',
     'A reservation by another reader makes renewal possible.',
     'The reminder is sent three days before a book is due.',
     'unless 排除了有人预约的情况，借阅资格仍与还书有关。',
@@ -38,7 +38,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '多数人一周两次，部分会员因工作时间调整而中断。',
   ],
   'food-waste': [
-    'Less rice is now purchased for school meals.',
+    'The kitchen currently orders smaller quantities of staple grain for lunches.',
     'The school originally varied portions by age.',
     'Parents helped design the new menu.',
     'everyone 和 same 表明最初统一份量，less 表示采购减少。',
@@ -236,7 +236,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '非正式交易在账目中罕见，信件涉及无偿劳动。',
   ],
   'housing-density': [
-    'Continued public access was a condition of approval.',
+    'Permission depended on keeping the shared route open to pedestrians.',
     'The entire site was allocated to residential buildings.',
     'The neighbourhood has built an additional primary school.',
     '审批附带通行条件，部分用地留作公共庭院。',
@@ -308,19 +308,19 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '故障率减半，每千是比例基准，并不等于样本量。',
   ],
   argument: [
-    'Shorter handling times coincided with more repeat contacts.',
+    'Faster closure rates went hand in hand with customers returning about unresolved issues.',
     'Managers stopped measuring response times when they added the new measure.',
     'The bonus was subsequently withdrawn.',
     '处理用时缩短，重复联系增加，新旧指标同时记录。',
   ],
   counterfactual: [
-    'Districts without the subsidy also experienced an employment recovery.',
+    'Job figures also picked up in areas excluded from the wage scheme.',
     'The first evaluation assigned no credit to the subsidy.',
     'The revised evaluation estimated a net gain of exactly two thousand jobs.',
     '未参与地区也在复苏，初期却把全部增幅归给补贴。',
   ],
   paradox: [
-    'Enrolment shifted towards centres serving less qualified entrants.',
+    'A growing share of intake moved to providers teaching less experienced trainees.',
     'Completion rates deteriorated in every centre.',
     'Funding was allocated according to the aggregate completion rate.',
     '各中心都改善了，学员分布变动导致总体趋势不同。',
@@ -356,7 +356,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '新增收入纳入测算，延期维修成本被遗漏。',
   ],
   'oral-history': [
-    'A factory closure featured prominently in many interviews.',
+    'Numerous spoken accounts centred on the shutdown of a local plant.',
     'Official planning documents portray all changes as occurring simultaneously.',
     'Every interview was conducted before the factory closed.',
     '口述聚焦一次关厂，档案记录跨越二十年的累积变化。',
@@ -380,7 +380,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '翻译延长办理时间，形式相同的时限造成不同约束。',
   ],
   standards: [
-    'Improved national comparability came with a loss of local detail.',
+    'Broader consistency across regions reduced visibility of place-specific distinctions.',
     'Each local occupation retained its own category in the common system.',
     'Regional governments unanimously endorsed the revised categories.',
     '地方特有职业被合并，影响了地方信息的可见性。',
