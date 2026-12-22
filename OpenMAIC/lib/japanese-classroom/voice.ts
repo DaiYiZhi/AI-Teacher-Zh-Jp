@@ -11,6 +11,8 @@ import {
 import { getVoxCPMProviderOptions } from '@/lib/audio/voxcpm-voices';
 import { useSettingsStore } from '@/lib/store/settings';
 import { useTeacherDefaults } from '@/lib/teacher-defaults';
+import { japaneseLocalSpeech } from '@/lib/teacher-services';
+import { localSpeechForm } from './local-speech';
 import type { Pair, Section } from './lesson';
 import {
   cleanForSpeech,
@@ -491,7 +493,11 @@ function clampSpeed(value: unknown, fallback: number): number {
 }
 
 export function loadVoicePrefs(): ClassroomVoicePrefs {
-  if (typeof window === 'undefined') return { ...DEFAULT_VOICE_PREFS };
+  return savedVoicePrefs() ?? { ...DEFAULT_VOICE_PREFS };
+}
+
+export function savedVoicePrefs(): ClassroomVoicePrefs | undefined {
+  if (typeof window === 'undefined') return;
   try {
     const rawV3 = window.localStorage.getItem(classroomKey(VOICE_PREFS_STORAGE_KEY));
     if (rawV3) {
@@ -542,7 +548,7 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
     const rawLegacy =
       window.localStorage.getItem(classroomKey(LEGACY_VOICE_PREFS_KEY_V2)) ||
       window.localStorage.getItem(classroomKey(LEGACY_VOICE_PREFS_KEY_V1));
-    if (!rawLegacy) return { ...DEFAULT_VOICE_PREFS };
+    if (!rawLegacy) return;
     const parsed = JSON.parse(rawLegacy) as Partial<ClassroomVoicePrefs>;
     const oldZh = typeof parsed.zhVoice === 'string' ? parsed.zhVoice.trim() : '';
     const oldJa = typeof parsed.jaVoice === 'string' ? parsed.jaVoice.trim() : '';
@@ -590,7 +596,7 @@ export function loadVoicePrefs(): ClassroomVoicePrefs {
           : DEFAULT_VOICE_PREFS.parallelSynthesis,
     };
   } catch {
-    return { ...DEFAULT_VOICE_PREFS };
+    return;
   }
 }
 
@@ -1016,16 +1022,8 @@ async function synthesizeLocalChunk(
   prefs: ClassroomVoicePrefs,
   signal: AbortSignal,
 ): Promise<Blob> {
-  const form = new FormData();
-  form.set('referenceText', text);
-  form.set('language', lang);
   const voice = lang === 'zh' ? prefs.zhVoice : prefs.jaVoice;
-  if (voice) form.set('voice', voice);
-  form.set('speed', String(speedForLang(prefs, lang)));
-  form.set('tone', prefs.calmTone === false ? 'natural' : 'calm');
-  if (lang === 'ja') {
-    form.set('kanjiToKana', prefs.jaKanjiToKana === false ? '0' : '1');
-  }
+  const form = localSpeechForm(text, lang, voice, speedForLang(prefs, lang), prefs);
   if (prefs.crossBlend > 0 && isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice)) {
     const partner = lang === 'zh' ? prefs.jaVoice : prefs.zhVoice;
     if (partner && partner !== voice) {
@@ -1777,6 +1775,7 @@ export async function speak(
     onChunkStart: callbacks?.onChunkStart,
   };
   if (services.tts && !personal.tts) {
+    const sharedLocal = services.tts.provider === japaneseLocalSpeech;
     const chunks = speechChunks(lines, {
       firstChunkMax: 30, maxChunk: 58, minMerge: 10,
       preserveMixedLang: false, calmTone: prefs.calmTone !== false,
@@ -1787,14 +1786,17 @@ export async function speak(
       async ({ text, lang }) => {
         if (local && services.tts?.provider === 'qwen-tts' && isolatedSound({ text, lang }))
           return offline({ text, lang });
-        const spoken = lang === 'ja' && prefs.jaKanjiToKana !== false
+        // The local engine handles readings per voice. SBV2 needs the original kanji.
+        const spoken = !sharedLocal && lang === 'ja' && prefs.jaKanjiToKana !== false
           ? await convertJaKanjiToKana(text, signal) : text;
         return fetchTTSRecording(
           { text: spoken, teacherVoice: lang, speed: speedForLang(prefs, lang) },
           'jp-' + lang, signal,
         );
       },
-      externalOptions,
+      sharedLocal && parallelOn
+        ? { ...externalOptions, initialParallel: 1, maxInflight: 3, staggerMs: 60 }
+        : externalOptions,
       signal,
     );
     return;

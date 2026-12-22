@@ -2,15 +2,18 @@ import { z } from 'zod';
 import { PROVIDERS } from '@/lib/ai/providers';
 import { callLLM } from '@/lib/ai/llm';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
-import { generateTTS } from '@/lib/audio/tts-providers';
+import { generateTeacherSpeech } from '@/lib/server/teacher-speech';
+import { installedVoicePair } from '@/lib/server/japanese-speech';
 import { localTeacherRequest } from '@/lib/server/teacher-access';
-import { teacherDatabase } from '@/lib/server/teacher-database';
+import { alternateJapaneseTts, teacherDatabase } from '@/lib/server/teacher-database';
 import { teacherChat, teacherSpeech } from '@/lib/server/teacher-provider';
 import { isServerTTSProviderDisabled } from '@/lib/server/provider-config';
 import { validateUrlForSSRF } from '@/lib/server/ssrf-guard';
 import {
   customChat,
   customSpeech,
+  japaneseLocalModel,
+  japaneseLocalSpeech,
   type TeacherService,
   type ClassroomLanguage,
 } from '@/lib/teacher-services';
@@ -49,7 +52,7 @@ const change = z
       .max(8192)
       .regex(/^[^\r\n]*$/)
       .default(''),
-    config: z.discriminatedUnion('kind', [
+    config: z.union([
       z
         .object({
           ...base,
@@ -76,6 +79,16 @@ const change = z
           voices: z.object({ en: voice, partner: voice, ja: voice, zh: voice }).strict(),
         })
         .strict(),
+      z
+        .object({
+          kind: z.literal('tts'),
+          enabled: z.boolean(),
+          provider: z.literal(japaneseLocalSpeech),
+          baseUrl: z.literal(''),
+          model: z.literal(japaneseLocalModel),
+          voices: z.object({ ja: voice, zh: voice }).strict(),
+        })
+        .strict(),
     ]),
   })
   .strict();
@@ -97,7 +110,11 @@ function languageFrom(req: Request) {
 }
 function status(language: ClassroomLanguage) {
   const db = teacherDatabase();
-  return json({ chat: db.service(`${language}:chat`), tts: db.service(`${language}:tts`) });
+  return json({
+    chat: db.service(`${language}:chat`),
+    tts: db.service(`${language}:tts`),
+    alternateTts: language === 'ja' ? db.service(alternateJapaneseTts) : undefined,
+  });
 }
 export async function GET(req: Request) {
   const language = languageFrom(req);
@@ -121,6 +138,9 @@ async function edit(req: Request, test: boolean) {
     return problem('请选择本课堂的试听角色。');
   }
   const { provider, baseUrl, model } = config;
+  const localSpeech = config.kind === 'tts' && config.provider === japaneseLocalSpeech;
+  if (localSpeech && (language !== 'ja' || data.data.apiKey))
+    return problem('本机中日语音仅适用于日语课堂，无需密钥。');
   const db = teacherDatabase();
   const slot = `${language}:${config.kind}` as const;
   const old = db.service(slot);
@@ -129,6 +149,14 @@ async function edit(req: Request, test: boolean) {
   if (config.kind === 'chat' && !model) return problem('请填写对话模型 ID。');
   if (config.kind === 'tts' && isServerTTSProviderDisabled(provider))
     return problem('该语音服务已由服务器停用。');
+  if (localSpeech) {
+    try {
+      if (!(await installedVoicePair(config.voices, req.signal)))
+        return problem('所选音色当前不可用，请刷新本机音色后重新选择。');
+    } catch {
+      return problem('无法读取本机音色，请先启动日语课堂语音服务。', 503);
+    }
+  }
   if (
     (provider === customSpeech ||
       provider === customChat ||
@@ -160,10 +188,15 @@ async function edit(req: Request, test: boolean) {
     const keyless =
       config.kind === 'chat'
         ? PROVIDERS[config.provider]?.requiresApiKey === false
-        : config.provider === 'lemonade-tts';
-    if (!key && old?.hasKey) {
-      if (provider === old.config.provider && baseUrl === old.config.baseUrl)
-        key = db.serviceKey(slot, old.revision);
+        : localSpeech || config.provider === 'lemonade-tts';
+    const keySlot =
+      slot === 'ja:tts' && old?.config.provider === japaneseLocalSpeech && !localSpeech
+        ? alternateJapaneseTts
+        : slot;
+    const source = keySlot === slot ? old : db.service(keySlot);
+    if (!localSpeech && !key && source?.hasKey) {
+      if (provider === source.config.provider && baseUrl === source.config.baseUrl)
+        key = db.serviceKey(keySlot, source.revision);
       else if (!keyless) return problem('更换服务商或 API 地址时，请重新填写密钥。');
     }
     if (!key && !keyless) return problem('请填写 API Key，或从本机课堂导入。');
@@ -172,7 +205,9 @@ async function edit(req: Request, test: boolean) {
     if (key && (model.includes(key) || baseUrl.includes(key)))
       return problem('请将密钥只填入 API Key 栏。');
     if (test) {
-      const signal = AbortSignal.any([req.signal, AbortSignal.timeout(25000)]);
+      const signal = localSpeech
+        ? req.signal
+        : AbortSignal.any([req.signal, AbortSignal.timeout(25000)]);
       if (config.kind === 'chat') {
         const model = teacherChat({ ...config, apiKey: key });
         const response = await callLLM(
@@ -190,7 +225,7 @@ async function edit(req: Request, test: boolean) {
         if (!response.text.trim()) return problem('模型没有返回文字，请检查模型 ID。', 502);
       } else {
         const speaker = preview ?? language;
-        const speech = await generateTTS(
+        const speech = await generateTeacherSpeech(
           teacherSpeech({ ...config, apiKey: key }, speaker, 1, signal),
           {
             en: 'Welcome to class.',
@@ -198,6 +233,7 @@ async function edit(req: Request, test: boolean) {
             ja: 'こんにちは。今日も一緒に勉強しましょう。',
             zh: '你好，我们开始今天的日语课。',
           }[speaker],
+          { test: true },
         );
         if (!speech.audio.length) return problem('语音服务未返回音频。', 502);
         if (preview)
@@ -213,6 +249,8 @@ async function edit(req: Request, test: boolean) {
     db.saveService(slot, config, key);
     return status(language);
   } catch {
+    if (test && localSpeech)
+      return problem('本机未能用所选音色合成语音，请检查模型状态或更换音色。', 502);
     return problem(
       test
         ? '连接测试失败。请核对密钥、地址、模型和服务商余额。'

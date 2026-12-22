@@ -10,19 +10,29 @@ import {
 } from '@/lib/audio/constants';
 import type { TTSProviderId } from '@/lib/audio/types';
 import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
+import { savedVoicePrefs } from '@/lib/japanese-classroom/voice';
 import type { SettingsState } from '@/lib/store/settings';
 import { createKVPersistStorage } from '@/lib/store/kv-persist';
 import { settingsStorageKey } from '@/lib/classroom-path';
 import {
   customChat,
   customSpeech,
+  japaneseLocalModel,
+  japaneseLocalSpeech,
   speakerNames,
   type AdminServices,
   type ClassroomLanguage,
+  type JapaneseVoicePair,
   type ServiceKind,
   type TeacherService,
   type Speaker,
 } from '@/lib/teacher-services';
+import {
+  JapaneseVoiceOptions,
+  JapaneseVoiceSettings,
+  useJapaneseVoices,
+  type VoiceChoice,
+} from './japanese-voices';
 import s from './dashboard.module.css';
 
 const api = (language: ClassroomLanguage) => '/api/teacher-admin/keys?language=' + language;
@@ -45,6 +55,17 @@ const qwenSuggestions: Record<Speaker, string[]> = {
   ja: ['Ono Anna'],
   zh: ['Serena', 'Cherry', 'Ethan'],
 };
+
+function localConfig(voices: JapaneseVoicePair = { ja: '', zh: '' }, enabled = true) {
+  return {
+    kind: 'tts',
+    provider: japaneseLocalSpeech,
+    model: japaneseLocalModel,
+    baseUrl: '',
+    voices,
+    enabled,
+  } as const;
+}
 
 function initial(kind: ServiceKind, id = kind === 'chat' ? 'openai' : 'qwen-tts'): TeacherService {
   if (kind === 'chat') {
@@ -95,6 +116,7 @@ function initial(kind: ServiceKind, id = kind === 'chat' ? 'openai' : 'qwen-tts'
 function SpeakerField({
   role,
   provider,
+  localOptions,
   value,
   onChange,
   preview,
@@ -102,7 +124,8 @@ function SpeakerField({
   playing,
 }: {
   role: Speaker;
-  provider: TTSProviderId;
+  provider: TTSProviderId | typeof japaneseLocalSpeech;
+  localOptions?: VoiceChoice[];
   value: string;
   onChange: (voice: string) => void;
   preview: () => void;
@@ -111,7 +134,9 @@ function SpeakerField({
 }) {
   const [editingId, setEditingId] = useState(false);
   const qwen = provider === 'qwen-tts';
-  const voices = (getTTSProvider(provider)?.voices ?? []).filter(
+  const voices = (
+    provider === japaneseLocalSpeech ? [] : (getTTSProvider(provider)?.voices ?? [])
+  ).filter(
     (v) => provider !== 'lemonade-tts' || v.language.startsWith(role === 'partner' ? 'en' : role),
   );
   const suggestions = qwen ? qwenSuggestions[role] : [];
@@ -129,7 +154,20 @@ function SpeakerField({
     <div className={s.speaker}>
       <label>
         {name}
-        {voices.length > 0 && (
+        {localOptions ? (
+          <select
+            value={value}
+            disabled={!localOptions.length}
+            onChange={(e) => onChange(e.target.value)}
+          >
+            {!localOptions.some((v) => v.id === value) && (
+              <option value={value} disabled>
+                {value ? value + '（不可用）' : '暂无可用音色'}
+              </option>
+            )}
+            <JapaneseVoiceOptions options={localOptions} />
+          </select>
+        ) : voices.length > 0 ? (
           <select
             value={manual ? '' : value}
             onChange={(e) => {
@@ -151,8 +189,7 @@ function SpeakerField({
             )}
             <option value="">手动输入音色 ID</option>
           </select>
-        )}
-        {!voices.length && (
+        ) : (
           <input value={value} onChange={(e) => onChange(e.target.value)} placeholder="音色 ID" />
         )}
       </label>
@@ -164,7 +201,11 @@ function SpeakerField({
           onChange={(e) => onChange(e.target.value)}
         />
       )}
-      <button type="button" disabled={!value.trim()} onClick={preview}>
+      <button
+        type="button"
+        disabled={!value.trim() || (localOptions && !localOptions.some((v) => v.id === value))}
+        onClick={preview}
+      >
         {pending ? <Loader2 size={14} className="animate-spin" /> : <Volume2 size={14} />}
         {pending ? '正在合成' : playing ? '停止试听' : '试听'}
         {name}
@@ -189,7 +230,16 @@ function ServiceEditor({
   visible: boolean;
 }) {
   const saved = services[kind];
-  const [form, set] = useState<TeacherService>(() => saved?.config ?? initial(kind));
+  const japaneseTts = language === 'ja' && kind === 'tts';
+  const initialForm = () => (japaneseTts ? localConfig() : initial(kind));
+  const [draft, set] = useState<TeacherService>(() => saved?.config ?? initialForm());
+  const directory = useJapaneseVoices(visible && draft.provider === japaneseLocalSpeech);
+  const form =
+    draft.provider === japaneseLocalSpeech && !draft.voices.ja && !draft.voices.zh
+      ? localConfig(directory.defaults, draft.enabled)
+      : draft;
+  const localSpeech = form.provider === japaneseLocalSpeech;
+  const unavailable = localSpeech && !directory.available(form.voices);
   const [secret, enter] = useState('');
   const [busy, working] = useState<Speaker | 'request' | ''>('');
   const [playing, setPlaying] = useState<Speaker>();
@@ -202,7 +252,12 @@ function ServiceEditor({
   }, [visible]);
   const chat = kind === 'chat';
   const providers = chat ? chatList : ttsList;
-  const info = form.kind === 'chat' ? PROVIDERS[form.provider] : getTTSProvider(form.provider);
+  const info =
+    form.kind === 'chat'
+      ? PROVIDERS[form.provider]
+      : localSpeech
+        ? undefined
+        : getTTSProvider(form.provider);
   const title = chat ? '对话模型' : '语音合成 TTS';
   const compact =
     focused &&
@@ -211,14 +266,18 @@ function ServiceEditor({
     saved.config.baseUrl === form.baseUrl &&
     saved.config.model === form.model &&
     !secret;
-  const savedVoices = saved?.config.kind === 'tts' ? saved.config.voices : undefined;
+  const savedVoices: Partial<Record<Speaker, string>> | undefined =
+    saved?.config.kind === 'tts' ? saved.config.voices : undefined;
+  const currentVoices: Partial<Record<Speaker, string>> = form.kind === 'tts' ? form.voices : {};
   const voiceChanged =
     form.kind === 'tts' &&
-    roles[language].some((role) => savedVoices?.[role] !== form.voices[role]);
+    (saved?.config.provider !== form.provider ||
+      roles[language].some((role) => savedVoices?.[role] !== currentVoices[role]));
+  const keySource = saved?.config.provider === japaneseLocalSpeech ? services.alternateTts : saved;
   const retain =
-    saved?.hasKey &&
-    saved.config.provider === form.provider &&
-    saved.config.baseUrl === form.baseUrl;
+    keySource?.hasKey &&
+    keySource.config.provider === form.provider &&
+    keySource.config.baseUrl === form.baseUrl;
   function clear() {
     audio.current?.pause();
     notify('');
@@ -229,8 +288,21 @@ function ServiceEditor({
     if (next.provider !== form.provider || next.baseUrl !== form.baseUrl) enter('');
     set(next);
   }
+  function switchEngine(local: boolean) {
+    if (local === localSpeech) return;
+    const stored = [saved, services.alternateTts].find(
+      (row) => row && (row.config.provider === japaneseLocalSpeech) === local,
+    );
+    const next = stored?.config ?? (local ? localConfig() : initial('tts'));
+    change({ ...next, enabled: form.enabled });
+  }
   async function importFromBrowser() {
     clear();
+    const prefs = japaneseTts ? savedVoicePrefs() : undefined;
+    if (prefs?.engine === 'local') {
+      change(localConfig({ ja: prefs.jaVoice, zh: prefs.zhVoice }, form.enabled));
+      return notify('已导入本机课堂的日语和中文音色，保存后才会共享。');
+    }
     const snapshot =
       (await account.getItem(settingsStorageKey(language))) ??
       (await account.getItem('settings-storage'));
@@ -268,17 +340,23 @@ function ServiceEditor({
       if (!ttsList.some((item) => item.id === provider))
         return warn('此语音服务商不支持直接导入，请手动选择。');
       const preset = initial('tts', provider);
-      if (preset.kind !== 'tts') return;
+      if (preset.kind !== 'tts' || preset.provider === japaneseLocalSpeech) return;
       const imported =
         provider === 'lemonade-tts' && language === 'en'
           ? englishKokoroVoice(state.ttsVoice)
           : state.ttsVoice;
       const voices = { ...preset.voices, [language]: imported || preset.voices[language] };
+      if (prefs) {
+        voices.ja = (!prefs.sharedExternalVoice && prefs.externalJaVoice.trim()) || voices.ja;
+        voices.zh =
+          (!prefs.sharedExternalVoice && prefs.externalZhVoice.trim()) || imported || voices.zh;
+      }
       if (provider === 'lemonade-tts' && language === 'ja' && !/^[jz][fm]_/.test(voices.ja)) {
         voices.ja = preset.voices.ja;
       }
       set({
         ...preset,
+        enabled: form.enabled,
         baseUrl: current.baseUrl || current.customDefaultBaseUrl || preset.baseUrl,
         model: current.modelId || preset.model,
         voices,
@@ -290,7 +368,11 @@ function ServiceEditor({
   async function submit(method: 'PUT' | 'POST' | 'DELETE' | 'PATCH', preview?: Speaker) {
     if (
       method === 'DELETE' &&
-      !confirm('清除后台保存的' + title + '设置和密钥？共享课堂将停止使用它。')
+      !confirm(
+        japaneseTts
+          ? '清除日语课堂的本机音色、共享服务商设置和密钥？'
+          : '清除后台保存的' + title + '设置和密钥？共享课堂将停止使用它。',
+      )
     )
       return;
     clear();
@@ -305,7 +387,7 @@ function ServiceEditor({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         cache: 'no-store',
-        signal: AbortSignal.timeout(35000),
+        signal: AbortSignal.timeout(localSpeech ? 80000 : 35000),
       });
       const result = await res.json();
       if (!res.ok) return warn(result.error || '操作失败，请重试。');
@@ -322,7 +404,7 @@ function ServiceEditor({
       if (method === 'POST')
         return notify(chat ? '对话模型已返回文字，连接正常。' : '语音合成成功，主声音色可用。');
       update(result);
-      set(result[kind]?.config ?? initial(kind));
+      set(result[kind]?.config ?? initialForm());
       enter('');
       notify(
         method === 'DELETE'
@@ -358,13 +440,32 @@ function ServiceEditor({
       <p>
         {chat
           ? '用于本课程的私教、出题和批改。'
-          : compact
-            ? [info?.name || '自定义语音', form.model, retain && '沿用已保存的密钥']
-                .filter(Boolean)
-                .join(' · ')
-            : '可选。未启用时仍可使用本机语音。'}
+          : localSpeech
+            ? '由老师电脑上的日语课堂合成，无需 API Key。'
+            : compact
+              ? [info?.name || '自定义语音', form.model, retain && '沿用已保存的密钥']
+                  .filter(Boolean)
+                  .join(' · ')
+              : '可选。未启用时仍可使用本机语音。'}
       </p>
       <fieldset disabled={!!busy} className={s.fields}>
+        {japaneseTts && (
+          <div className={s.actions} role="group" aria-label="日语语音引擎">
+            <button type="button" aria-pressed={localSpeech} onClick={() => switchEngine(true)}>
+              本机语音
+            </button>
+            <button type="button" aria-pressed={!localSpeech} onClick={() => switchEngine(false)}>
+              TTS 服务商
+            </button>
+          </div>
+        )}
+        {localSpeech && (
+          <JapaneseVoiceSettings
+            directory={directory}
+            voices={form.voices}
+            onChange={(voices) => change({ ...form, voices })}
+          />
+        )}
         {form.kind === 'tts' && (
           <div className={s.voices}>
             <audio
@@ -378,12 +479,17 @@ function ServiceEditor({
                   key={form.provider + role + saved?.revision}
                   role={role}
                   provider={form.provider}
-                  value={form.voices[role]}
+                  localOptions={
+                    localSpeech && (role === 'ja' || role === 'zh') ? directory[role] : undefined
+                  }
+                  value={currentVoices[role] ?? ''}
                   pending={busy === role}
                   playing={playing === role}
-                  onChange={(voice) =>
-                    change({ ...form, voices: { ...form.voices, [role]: voice } })
-                  }
+                  onChange={(voice) => {
+                    if (localSpeech)
+                      change(localConfig({ ...form.voices, [role]: voice }, form.enabled));
+                    else change({ ...form, voices: { ...form.voices, [role]: voice } });
+                  }}
                   preview={() => {
                     if (playing === role && !audio.current?.paused) audio.current?.pause();
                     else void submit('POST', role);
@@ -392,22 +498,30 @@ function ServiceEditor({
               ))}
             </div>
             {saved && voiceChanged && (
-              <p className={s.unsaved}>音色尚未保存，学员仍使用原来的设置。</p>
+              <p className={s.unsaved}>
+                {saved.config.enabled
+                  ? '音色尚未保存，学员仍使用原来的设置。'
+                  : '共享已暂停，请先保存设置，再恢复共享。'}
+              </p>
             )}
           </div>
         )}
-        {!compact && (
+        {(!compact || japaneseTts) && (
+          <button type="button" className={s.import} onClick={importFromBrowser}>
+            <Download size={15} />
+            从本机课堂导入{chat ? '模型' : '语音'}
+          </button>
+        )}
+        {!compact && !localSpeech && (
           <>
-            <button type="button" className={s.import} onClick={importFromBrowser}>
-              <Download size={15} />
-              从本机课堂导入{chat ? '模型' : '语音'}
-            </button>
             <div className={s.row}>
               <label>
                 服务商
                 <select
                   value={form.provider}
-                  onChange={(e) => change(initial(kind, e.target.value))}
+                  onChange={(e) =>
+                    change({ ...initial(kind, e.target.value), enabled: form.enabled })
+                  }
                 >
                   {providers.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -467,10 +581,14 @@ function ServiceEditor({
           </>
         )}
         <div className={s.actions}>
-          <button className={s.primary} onClick={() => submit('PUT')}>
+          <button className={s.primary} disabled={unavailable} onClick={() => submit('PUT')}>
             {form.enabled ? '保存并共享' : '保存设置'}
           </button>
-          {!compact && <button onClick={() => submit('POST')}>测试连接</button>}
+          {!compact && (
+            <button disabled={unavailable} onClick={() => submit('POST')}>
+              测试连接
+            </button>
+          )}
           {saved && !compact && (
             <button aria-label={'清除' + title} onClick={() => submit('DELETE')}>
               <Trash2 size={15} />
@@ -531,7 +649,13 @@ function LanguageServices({
           services={data}
           focused={focused}
           visible={visible}
-          update={(result) => load((old) => ({ ...old, [kind]: result[kind] }))}
+          update={(result) =>
+            load((old) => ({
+              ...old,
+              [kind]: result[kind],
+              ...(kind === 'tts' && { alternateTts: result.alternateTts }),
+            }))
+          }
         />
       ))}
     </div>
@@ -561,7 +685,7 @@ export function TeacherKeys({
       </div>
       <p>
         {voicesOnly
-          ? '分别选择音色并试听，保存后约 30 秒内同步给跟随课堂的学员。更换服务商请打开「共享 API 设置」。'
+          ? '分别选择音色并试听，保存后约 30 秒内同步给跟随课堂的学员。日语课堂分别保留本机语音和 TTS 服务商设置。'
           : '给通过访问验证的学员统一配置。密钥保存在本机服务器，学员浏览器只收到服务商和模型信息。已打开的课堂约 30 秒内同步。'}
         云端试听和使用可能产生费用。
       </p>

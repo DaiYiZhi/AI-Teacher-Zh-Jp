@@ -5,7 +5,7 @@ import { resolveModelFromRequest } from '@/lib/server/resolve-model';
 import { fetchWithRedirectValidation } from './fetch-with-redirect-validation';
 import type { LlmStage } from './model-routes';
 import type { ClassroomLanguage, TeacherService, Speaker } from '@/lib/teacher-services';
-import { customChat } from '@/lib/teacher-services';
+import { customChat, japaneseLocalSpeech } from '@/lib/teacher-services';
 import { sharedCredential } from './teacher-credentials';
 import type { TTSModelConfig } from '@/lib/audio/types';
 import { resolveTTSModelForVoice } from '@/lib/audio/constants';
@@ -45,19 +45,31 @@ export function teacherSpeech(
   speaker: Speaker,
   speed: number,
   signal: AbortSignal,
-): TTSModelConfig {
+) {
   const providerId = connection.provider;
   if (isServerTTSProviderDisabled(providerId)) throw new Error('Speech provider disabled');
+  const rate = Math.min(2, Math.max(0.5, speed));
+  if (connection.provider === japaneseLocalSpeech) {
+    if (speaker !== 'ja' && speaker !== 'zh') throw new Error('Unknown local classroom speaker');
+    return {
+      providerId: connection.provider,
+      modelId: connection.model,
+      voice: connection.voices[speaker],
+      speaker,
+      speed: rate,
+      signal,
+    } as const;
+  }
   const voice = connection.voices[speaker];
   const languageType = speaker === 'zh' ? 'Chinese' : speaker === 'ja' ? 'Japanese' : 'English';
   return {
-    providerId,
+    providerId: connection.provider,
     voice,
-    modelId: resolveTTSModelForVoice(providerId, voice, connection.model),
-    speed: Math.min(2, Math.max(0.5, speed)),
+    modelId: resolveTTSModelForVoice(connection.provider, voice, connection.model),
+    speed: rate,
     apiKey: connection.apiKey,
     baseUrl: connection.baseUrl || undefined,
     signal,
     providerOptions: providerId === 'qwen-tts' ? { languageType } : undefined,
-  };
+  } satisfies TTSModelConfig;
 }

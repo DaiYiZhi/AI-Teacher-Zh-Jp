@@ -1,12 +1,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { ServiceSlot, TeacherService } from '@/lib/teacher-services';
+import { japaneseLocalSpeech, type ServiceSlot, type TeacherService } from '@/lib/teacher-services';
 import type { Activity, HistoryEntry, Learner } from '@/lib/teacher-activity';
 
 // Supported Node versions (>=22.19) ship SQLite. This workspace still targets
 // the Node 20 type definitions. Keep the minimal synchronous driver surface here.
 type Value = string | number | Uint8Array;
+// This slot is never resolved by learner requests. Only ja:tts is active.
+export const alternateJapaneseTts = 'ja:alternate:tts';
+type StoredSlot = ServiceSlot | typeof alternateJapaneseTts;
 interface Connection {
   exec(sql: string): void;
   prepare(sql: string): {
@@ -57,7 +60,7 @@ export function openTeacherDatabase(filename: string) {
     if (value.length !== 32) throw new Error('Invalid classroom key file');
     return (key = value);
   }
-  function service(kind: ServiceSlot) {
+  function service(kind: StoredSlot) {
     const row = db
       .prepare('SELECT revision,config,length(secret) AS bytes FROM teacher_services WHERE kind=?')
       .get(kind) as { revision: string; config: string; bytes: number } | undefined;
@@ -68,35 +71,56 @@ export function openTeacherDatabase(filename: string) {
       hasKey: row.bytes > 28,
     };
   }
+  function serviceKey(kind: StoredSlot, revision: string) {
+    const row = db
+      .prepare('SELECT config,secret FROM teacher_services WHERE kind=? AND revision=?')
+      .get(kind, revision) as { config: string; secret: Uint8Array } | undefined;
+    if (!row) throw new Error('Classroom settings changed');
+    const bytes = Buffer.from(row.secret);
+    const decipher = createDecipheriv('aes-256-gcm', encryptionKey(false), bytes.subarray(0, 12));
+    decipher.setAAD(Buffer.from(kind + revision + row.config));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString('utf8');
+  }
+  function storeService(slot: StoredSlot, config: TeacherService, apiKey: string) {
+    const revision = randomUUID();
+    const iv = randomBytes(12);
+    const json = JSON.stringify(config);
+    const cipher = createCipheriv('aes-256-gcm', encryptionKey(true), iv);
+    cipher.setAAD(Buffer.from(slot + revision + json));
+    const sealed = Buffer.concat([cipher.update(apiKey, 'utf8'), cipher.final()]);
+    db.prepare(
+      'INSERT OR REPLACE INTO teacher_services(kind,revision,config,secret) VALUES(?,?,?,?)',
+    ).run(slot, revision, json, Buffer.concat([iv, cipher.getAuthTag(), sealed]));
+  }
   return {
     service,
-    serviceKey(kind: ServiceSlot, revision: string) {
-      const row = db
-        .prepare('SELECT config,secret FROM teacher_services WHERE kind=? AND revision=?')
-        .get(kind, revision) as { config: string; secret: Uint8Array } | undefined;
-      if (!row) throw new Error('Classroom settings changed');
-      const bytes = Buffer.from(row.secret);
-      const decipher = createDecipheriv('aes-256-gcm', encryptionKey(false), bytes.subarray(0, 12));
-      decipher.setAAD(Buffer.from(kind + revision + row.config));
-      decipher.setAuthTag(bytes.subarray(12, 28));
-      return Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString(
-        'utf8',
-      );
-    },
+    serviceKey,
     saveService(slot: ServiceSlot, config: TeacherService, apiKey: string) {
       if (!slot.endsWith(':' + config.kind)) throw new Error('Invalid service type');
-      const revision = randomUUID();
-      const iv = randomBytes(12);
-      const json = JSON.stringify(config);
-      const cipher = createCipheriv('aes-256-gcm', encryptionKey(true), iv);
-      cipher.setAAD(Buffer.from(slot + revision + json));
-      const sealed = Buffer.concat([cipher.update(apiKey, 'utf8'), cipher.final()]);
-      db.prepare(
-        'INSERT OR REPLACE INTO teacher_services(kind,revision,config,secret) VALUES(?,?,?,?)',
-      ).run(slot, revision, json, Buffer.concat([iv, cipher.getAuthTag(), sealed]));
+      const old = slot === 'ja:tts' ? service(slot) : undefined;
+      if (
+        !old ||
+        (old.config.provider === japaneseLocalSpeech) === (config.provider === japaneseLocalSpeech)
+      ) {
+        return storeService(slot, config, apiKey);
+      }
+      // Re-seal the previous mode under its new slot, atomically with the switch.
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        storeService(alternateJapaneseTts, old.config, serviceKey(slot, old.revision));
+        storeService(slot, config, apiKey);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     removeService(kind: ServiceSlot) {
-      db.prepare('DELETE FROM teacher_services WHERE kind=?').run(kind);
+      db.prepare('DELETE FROM teacher_services WHERE kind IN (?,?)').run(
+        kind,
+        kind === 'ja:tts' ? alternateJapaneseTts : kind,
+      );
     },
     visit(email: string, metric: 'ai' | 'speech' | null = null) {
       const now = Date.now();

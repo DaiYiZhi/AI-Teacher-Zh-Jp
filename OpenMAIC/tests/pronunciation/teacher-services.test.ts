@@ -10,6 +10,7 @@ import { GET, PUT, POST, PATCH, DELETE } from '@/app/api/teacher-admin/keys/rout
 import { GET as activity } from '@/app/ai/teacher/api/activity/route';
 import { sharedCredential, sharedServices } from '@/lib/server/teacher-credentials';
 import { teacherSpeech } from '@/lib/server/teacher-provider';
+import { japaneseLocalModel, japaneseLocalSpeech } from '@/lib/teacher-services';
 import { POST as english } from '@/app/api/english-classroom/route';
 import { POST as japanese } from '@/app/api/japanese-classroom/[action]/route';
 import { POST as speak } from '@/app/api/generate/tts/route';
@@ -211,6 +212,144 @@ it('uses each saved Qwen speaker and its classroom language after a voice-only c
       apiKey: 'fixture-' + lang,
       providerOptions: { languageType },
     });
+  }
+});
+
+it('auditions and shares installed Japanese and Chinese voices through the same local engine', async () => {
+  const pair = { ja: 'sbv2:jvnv_f2', zh: 'f5:zh_male' };
+  const config = {
+    kind: 'tts',
+    provider: japaneseLocalSpeech,
+    model: japaneseLocalModel,
+    enabled: true,
+    baseUrl: '',
+    voices: pair,
+  };
+  const calls: Record<string, FormDataEntryValue>[] = [];
+  let fallback = false;
+  const server = createServer(async (req, res) => {
+    if (req.url === '/v1/voices') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          jaVoices: [{ id: pair.ja }, { id: 'fish:speaker' }],
+          zhVoices: [{ id: pair.zh }, { id: 'fish:speaker' }],
+        }),
+      );
+      return;
+    }
+    if (req.url !== '/v1/reference' || req.headers.authorization) {
+      res.writeHead(400).end();
+      return;
+    }
+    const bytes: Buffer[] = [];
+    for await (const chunk of req) bytes.push(chunk);
+    const body = new Response(Buffer.concat(bytes), {
+      headers: { 'content-type': req.headers['content-type']! },
+    });
+    const fields = Object.fromEntries(await body.formData());
+    calls.push(fields);
+    res.writeHead(200, {
+      'content-type': 'audio/wav',
+      'x-voice-actual': fallback ? 'kokoro-ja:jf_alpha' : 'engine:' + fields.voice,
+    });
+    res.end(
+      Buffer.from('UklGRigAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQQAAAAAAAAA', 'base64'),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  vi.stubEnv(
+    'JAPANESE_SPEECH_URL',
+    'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1',
+  );
+  try {
+    expect((await PUT(admin('en', 'PUT', { config }))).status).toBe(400);
+    expect((await PUT(admin('ja', 'PUT', { config, apiKey: 'secret' }))).status).toBe(400);
+    for (const change of [
+      { baseUrl: 'http://127.0.0.1:1234' },
+      { voices: { ...pair, ja: pair.zh } },
+    ]) {
+      expect((await PUT(admin('ja', 'PUT', { config: { ...config, ...change } }))).status).toBe(
+        400,
+      );
+    }
+    db.saveService('ja:tts', voice, 'private');
+    const revision = db.service('ja:tts')!.revision;
+    const audition = () => POST(admin('ja', 'POST', { config, revision, preview: 'ja' }));
+    fallback = true;
+    expect((await audition()).status).toBe(502);
+    fallback = false;
+    expect(await (await audition()).json()).toMatchObject({
+      format: 'wav',
+      base64: expect.any(String),
+    });
+    expect(calls.at(-1)).toMatchObject({ language: 'ja', voice: pair.ja, speed: '1' });
+    expect(db.serviceKey('ja:tts', revision)).toBe('private');
+    expect((await PUT(admin('ja', 'PUT', { config, revision }))).status).toBe(200);
+    expect(db.service('ja:tts')?.hasKey).toBe(false);
+    expect(sharedServices('ja').tts).toEqual({
+      provider: japaneseLocalSpeech,
+      model: japaneseLocalModel,
+      revision: expect.any(String),
+    });
+    const play = (teacherVoice: 'ja' | 'zh', text: string) =>
+      speak(
+        new NextRequest('http://localhost/ai/teacher/api/generate/tts', {
+          method: 'POST',
+          headers: shared,
+          body: JSON.stringify({ teacherVoice, text, ttsSpeed: 0.9, audioId: 'lesson' }),
+        }),
+      );
+    for (const [lang, text] of [
+      ['ja', '東京'],
+      ['zh', '今天上课。'],
+    ] as const) {
+      expect((await play(lang, text)).status).toBe(200);
+      expect(calls.at(-1)).toMatchObject({
+        language: lang,
+        voice: pair[lang],
+        referenceText: text,
+        speed: '0.9',
+      });
+    }
+    const update = { ...config, voices: { ja: 'fish:speaker', zh: 'fish:speaker' } };
+    expect(
+      (
+        await PUT(
+          admin('ja', 'PUT', {
+            config: update,
+            revision: db.service('ja:tts')!.revision,
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    expect((await play('ja', '大学')).status).toBe(200);
+    expect(calls.at(-1)).toMatchObject({ language: 'ja', voice: 'fish:speaker' });
+    const localRevision = db.service('ja:tts')!.revision;
+    const previous = await (await GET(admin('ja'))).json();
+    expect(previous.alternateTts).toMatchObject({ config: voice, hasKey: true });
+    expect(JSON.stringify(previous)).not.toContain('private');
+    expect((await (await GET(admin('en'))).json()).alternateTts).toBeUndefined();
+    const restore = (baseUrl: string) =>
+      PUT(
+        admin('ja', 'PUT', {
+          revision: localRevision,
+          config: { ...voice, baseUrl },
+        }),
+      );
+    expect((await restore('http://127.0.0.1:3099/v1')).status).toBe(400);
+    const restored = await restore('');
+    expect(restored.status).toBe(200);
+    expect((await restored.json()).alternateTts.config).toEqual(update);
+    expect(sharedCredential(new Headers(shared), 'ja', 'tts')?.apiKey).toBe('private');
+    const current = db.service('ja:tts')!;
+    expect(
+      (await DELETE(admin('ja', 'DELETE', { kind: 'tts', revision: current.revision }))).status,
+    ).toBe(200);
+    expect(await (await GET(admin('ja'))).json()).toEqual({});
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 });
 

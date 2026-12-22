@@ -1,4 +1,4 @@
-import { japaneseSpeechBaseUrl } from '@/lib/server/japanese-speech';
+import { japaneseSpeechBaseUrl, localVoiceCatalog } from '@/lib/server/japanese-speech';
 import { audioProviderFetch } from '@/lib/server/audio-provider-fetch';
 import { apiError } from '@/lib/server/api-response';
 
@@ -8,14 +8,7 @@ export async function GET(req: Request) {
   const base = japaneseSpeechBaseUrl();
   if (!base) return apiError('MISSING_PROVIDER', 503, 'Local Japanese speech is not configured');
   try {
-    const upstream = await audioProviderFetch(
-      `${base}/voices`,
-      {
-        method: 'GET',
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(10_000)]),
-      },
-      { allowLocalNetworks: true, rejectRedirects: true },
-    );
+    const upstream = await localVoiceCatalog(base, req.signal);
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {

@@ -34,6 +34,7 @@ import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwe
 import { isQwenCloneVoice } from '@/lib/audio/constants';
 import {sharedCredential} from '@/lib/server/teacher-credentials';
 import {teacherSpeech} from '@/lib/server/teacher-provider';
+import { generateTeacherSpeech } from '@/lib/server/teacher-speech';
 import {z} from 'zod';
 
 const log = createLogger('TTS API');
@@ -64,10 +65,9 @@ export async function POST(req: NextRequest) {
         if(connection?.kind!=='tts')return apiError('MISSING_PROVIDER',503,'共享语音未启用，请刷新课堂。');
         const {text,teacherVoice,ttsSpeed,audioId}=parsed.data;
         const config=teacherSpeech(connection,teacherVoice,ttsSpeed??1,req.signal);
-        const { audio, format } = await generateTTS(
-          { ...config, longForm: audioId === 'english' },
-          text,
-        );
+        const { audio, format } = await generateTeacherSpeech(config, text, {
+          longForm: audioId === 'english',
+        });
         void recordGenerationUsage({kind:'tts',unit:'character',providerId:config.providerId,modelId:config.modelId,quantity:text.length});
         return apiSuccess({audioId,base64:Buffer.from(audio).toString('base64'),format});
       } catch (error) {
