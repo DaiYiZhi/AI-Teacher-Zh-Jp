@@ -78,6 +78,22 @@ describe('POST /api/generate/tts missing-key contract (#665)', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('forwards cancellation and reports a provider timeout as HTTP 504', async () => {
+    const { POST } = await import('@/app/api/generate/tts/route');
+    const { TTSRequestTimeoutError } = await import('@/lib/audio/tts-providers');
+    const req = ttsRequest({
+      ttsProviderId: 'lemonade-tts',
+      ttsVoice: 'af_heart',
+      audioId: 'english',
+    });
+    mocks.generateTTS.mockRejectedValueOnce(new TTSRequestTimeoutError('lemonade-tts', 'timeout'));
+    const response = await POST(req);
+    expect(mocks.generateTTS.mock.calls[0][0].signal).toBe(req.signal);
+    expect(mocks.generateTTS.mock.calls[0][0].longForm).toBe(true);
+    expect(response.status).toBe(504);
+    expect((await response.json()).error).toContain('超时');
+  });
+
   it('returns 400 MISSING_API_KEY for a keyed provider with no key (server or client)', async () => {
     const { POST } = await import('@/app/api/generate/tts/route');
     const res = await POST(ttsRequest({ ttsProviderId: 'openai-tts', ttsVoice: 'alloy' }));

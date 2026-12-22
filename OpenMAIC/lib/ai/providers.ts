@@ -1832,7 +1832,10 @@ function getFallbackCompatThinkingBodyParams(
 
   if (
     (providerId === 'deepseek' || providerId === 'glm' || providerId === 'kimi' || providerId === 'doubao') &&
-    LIKELY_REASONING_MODEL_RE.test(lower)
+    // Unlisted aliases may omit version numbers. Honor an explicit off
+    // setting on the provider's own aliases without pinning a model ID.
+    (LIKELY_REASONING_MODEL_RE.test(lower) ||
+      (mode === 'disabled' && lower.startsWith(providerId + '-')))
   ) {
     if (providerId === 'doubao' && /seed-2/.test(lower)) {
       return { reasoning_effort: mode === 'disabled' ? 'minimal' : (effort && effort !== 'none' ? effort : 'low') };

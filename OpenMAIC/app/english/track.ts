@@ -16,16 +16,23 @@ export async function decodeMono(context: BaseAudioContext, blob: Blob, signal: 
   return mono;
 }
 
-export function joinMono(context: BaseAudioContext, parts: AudioBuffer[], pause: number) {
+export function joinMono(
+  context: BaseAudioContext,
+  parts: AudioBuffer[],
+  pause: number | ((index: number) => number),
+) {
   if (!parts.length) throw new Error('Empty listening audio');
   if (parts.length === 1) return parts[0];
-  const gap = Math.round(context.sampleRate * pause);
-  const size = parts.reduce((total, b) => total + b.length, 0) + (parts.length - 1) * gap;
+  const gaps = parts.map((_, i) =>
+    i === 0 ? 0 : Math.round(context.sampleRate * (typeof pause === 'number' ? pause : pause(i))),
+  );
+  const size = parts.reduce((total, b, i) => total + b.length + gaps[i], 0);
   const joined = context.createBuffer(1, size, context.sampleRate);
   let offset = 0;
-  for (const b of parts) {
+  for (const [i, b] of parts.entries()) {
+    offset += gaps[i];
     joined.copyToChannel(b.getChannelData(0), 0, offset);
-    offset += b.length + gap;
+    offset += b.length;
   }
   return joined;
 }

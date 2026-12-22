@@ -84,10 +84,13 @@ async function request<T>(
   timeoutMs = 600_000,
 ) {
   const action = payload.action;
+  // The saved provider and model determine which thinking settings are supported.
   const thinkingConfig =
-    action === 'turn' || action === 'coach'
-      ? getActiveClassroomThinkingConfig()
-      : FAST_AUTHORING_THINKING;
+    action === 'author_live'
+      ? getActiveClassroomThinkingConfig('off')
+      : action === 'turn' || action === 'coach'
+        ? getActiveClassroomThinkingConfig()
+        : FAST_AUTHORING_THINKING;
   const bodyPayload = thinkingConfig ? { ...payload, thinkingConfig } : payload;
 
   const result = await fetch(classroomPath('/api/english-classroom'), {
@@ -106,7 +109,8 @@ async function request<T>(
         : json?.error?.message || `模型请求失败 (HTTP ${result.status})`;
     throw new Error(errMsg);
   }
-  return json?.result as T;
+  if (json?.result == null) throw new Error('课堂接口未返回内容，请检查登录状态和模型连接。');
+  return json.result;
 }
 
 function generationRequest(

@@ -21,7 +21,7 @@ function toHttpErrorStatus(value: unknown): number | undefined {
     : undefined;
 }
 
-function statusFromError(error: unknown, seen = new Set<unknown>()): number | undefined {
+export function statusFromError(error: unknown, seen = new Set<unknown>()): number | undefined {
   if (!error || seen.has(error)) return undefined;
   seen.add(error);
 

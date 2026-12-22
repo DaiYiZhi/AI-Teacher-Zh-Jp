@@ -104,10 +104,12 @@ export function createPinnedAgent(options: PinnedDispatcherOptions = {}): Agent 
  * `allowLocalNetworks` explicitly; cloud metadata is refused either way.
  */
 export function createValidatedDispatcher(
-  options: { allowLocalNetworks?: boolean } = {},
+  options: { allowLocalNetworks?: boolean; responseTimeoutMs?: number } = {},
 ): Dispatcher {
   const allowLocalNetworks = options.allowLocalNetworks ?? allowLocalNetworksEnabled();
   return createPinnedAgent({
+    headersTimeout: options.responseTimeoutMs,
+    bodyTimeout: options.responseTimeoutMs,
     assertAddress: (address) => assertSafeConnectionAddress(address, allowLocalNetworks),
   });
 }

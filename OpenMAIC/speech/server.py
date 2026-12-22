@@ -1,5 +1,6 @@
 """Loopback API for OpenMAIC's existing FunASR adapter and Japanese practice pages."""
 import json
+import re
 import threading
 from email import policy
 from email.parser import BytesParser
@@ -21,6 +22,7 @@ from engine import (
 
 HOST, PORT = "127.0.0.1", 18765
 MAX_BYTES = 6 * 1024 * 1024
+MAX_ENGLISH_PASSAGE = 9000
 
 
 class SpeechHandler(BaseHTTPRequestHandler):
@@ -58,7 +60,8 @@ class SpeechHandler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
             max_limit = (
                 65536 if self.path in ("/v1/audio/speech", "/v1/ja-kana")
-                else 8192 if self.path in ("/v1/reference", "/v1/warm")
+                else 40 * 1024 if self.path == "/v1/reference"
+                else 8192 if self.path == "/v1/warm"
                 else MAX_BYTES
             )
             if self.path == "/v1/warm":
@@ -99,9 +102,11 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid JSON body for speech synthesis")
                 text = str(payload.get("input") or "").strip()
-                if not 0 < len(text) <= 4000:
-                    raise ValueError("朗读文本需在 1 至 4000 字之间。")
                 voice = str(payload.get("voice") or "")
+                english_voice = re.fullmatch(r"[ab][fm]_[a-z]+", voice.strip().lower())
+                max_len = MAX_ENGLISH_PASSAGE if english_voice else 4000
+                if not 0 < len(text) <= max_len:
+                    raise ValueError(f"朗读文本需在 1 至 {max_len} 字之间。")
                 speed = float(payload.get("speed") or 1.0)
                 return self.reply(200, synthesize_bilingual_wav(text, voice=voice, speed=speed), "audio/wav")
             if not content_type.startswith("multipart/form-data;"):
@@ -122,7 +127,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 return self.reply(200, {"text": self.server.engine.transcribe(audio, lang)})
             text = fields.get("referenceText", b"").decode().strip()
             language = fields.get("language", b"ja").decode().lower().split("-")[0]
-            max_len = (3200 if language == "en" else 240) if self.path == "/v1/reference" else 180
+            max_len = (MAX_ENGLISH_PASSAGE if language == "en" else 240) if self.path == "/v1/reference" else 180
             if not 0 < len(text) <= max_len:
                 raise ValueError(f"请使用 1 至 {max_len} 个字符的朗读文本。")
             if self.path == "/v1/reference":

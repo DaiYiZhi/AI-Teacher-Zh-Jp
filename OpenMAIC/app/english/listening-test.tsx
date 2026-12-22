@@ -1,24 +1,43 @@
 'use client';
 
-import { useContext, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { Download, Headphones, Loader2, Square } from 'lucide-react';
 import { audioBufferToMonoWav } from '@/lib/audio/wav-utils';
-import { withPlayback } from './audio';
+import { withPlayback, type EnglishVoice } from './audio';
+import type { PartProgress } from './recording-parts';
 import {
   pauseSeconds,
   playListening,
   prepareListening,
+  sameListeningVoice,
   type Clip,
   type ListeningCache,
 } from './listening';
 import { EnglishVoiceContext, useOperation } from './tools';
 import styles from './room.module.css';
 
+function PreparationTime({ startedAt }: { startedAt: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setSeconds(Math.floor((Date.now() - startedAt) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+  return <span aria-hidden="true"> · 已用时 {seconds} 秒</span>;
+}
+
 export function ListeningTest({ clips, code }: { clips: Clip[]; code: string }) {
   const cache = useRef<ListeningCache>({ decoded: [] });
   const voice = useContext(EnglishVoiceContext);
-  const [progress, setProgress] = useState({ count: 0, voice });
-  const loaded = progress.voice === voice ? progress.count : 0;
+  const [progress, setProgress] = useState<{
+    count: number;
+    part?: PartProgress;
+    voice?: EnglishVoice;
+  }>({ count: 0, voice });
+  const sameVoice = sameListeningVoice(progress.voice, voice);
+  const loaded = sameVoice ? progress.count : 0;
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState('');
   const op = useOperation();
@@ -37,7 +56,7 @@ export function ListeningTest({ clips, code }: { clips: Clip[]; code: string }) 
           clips,
           cache.current,
           s,
-          (count) => setProgress({ count, voice }),
+          (count, part) => setProgress({ count, part, voice }),
           voice,
         );
       try {
@@ -66,14 +85,16 @@ export function ListeningTest({ clips, code }: { clips: Clip[]; code: string }) 
             await context.close().catch(() => undefined);
           }
         });
-      } catch {
+      } catch (err) {
         if (!signal.aborted)
           setError(
             cache.current.track
               ? '录音已就绪，请检查声音输出或下载听力文件。'
-              : voice
-                ? '听力尚未全部就绪，未开始播放。请在「TTS 设置」中测试当前服务商后重试。'
-                : '听力尚未全部就绪，未开始播放。请检查本机语音服务和 Kokoro 模型后重试。',
+              : err instanceof Error && err.name === 'TimeoutError'
+                ? '语音合成超时。点「播放听力」或「听力 WAV」重试，已完成的录音会保留。'
+                : voice
+                  ? '听力尚未全部就绪，未开始播放。请在「TTS 设置」中测试当前服务商后重试。'
+                  : '听力尚未全部就绪，未开始播放。请检查本机语音服务和 Kokoro 模型后重试。',
           );
       }
     });
@@ -93,10 +114,15 @@ export function ListeningTest({ clips, code }: { clips: Clip[]; code: string }) 
           {playing
             ? '整卷连续播放中'
             : busy
-              ? `正在准备听力 ${loaded} / ${clips.length}`
+              ? progress.part && sameVoice
+                ? `正在准备第 ${loaded + 1} 组听力 · 第 ${progress.part.done + 1} / ${progress.part.total} 段`
+                : clips.length === 1
+                  ? '正在合成整篇听力'
+                  : `正在准备听力 ${loaded} / ${clips.length}`
               : loaded === clips.length
                 ? '整卷听力已就绪'
                 : '全部录音加载完成后开始播放'}
+          {busy && !playing && op.startedAt && <PreparationTime startedAt={op.startedAt} />}
         </small>
       </div>
       <small>

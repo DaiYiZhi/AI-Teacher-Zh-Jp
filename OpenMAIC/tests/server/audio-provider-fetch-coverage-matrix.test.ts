@@ -129,10 +129,21 @@ function findRawRequestCalls(file: string, source: string): RawCall[] {
 }
 
 function isClientRelative(firstArg: string): boolean {
-  return /^['"`]\//.test(firstArg);
+  // Shared classrooms prefix the same literal API path with their local mount.
+  return (
+    /^['"`]\/(?!\/)/.test(firstArg) ||
+    /^classroomPath\((['"])\/api\/[a-z0-9/-]+\1\)$/.test(firstArg)
+  );
 }
 
 describe('lib/audio outbound request coverage matrix', () => {
+  it('only accepts fixed relative classroom API paths', () => {
+    expect(isClientRelative("classroomPath('/api/generate/tts')")).toBe(true);
+    expect(isClientRelative('classroomPath(baseUrl)')).toBe(false);
+    expect(isClientRelative("classroomPath('https://provider.example/api/tts')")).toBe(false);
+    expect(isClientRelative("classroomPath('//provider.example/api/tts')")).toBe(false);
+  });
+
   const files = readdirSync(AUDIO_DIR).filter((name) => name.endsWith('.ts'));
 
   it('scans the audio module set', () => {

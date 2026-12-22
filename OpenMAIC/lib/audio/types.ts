@@ -150,6 +150,8 @@ export interface TTSProviderConfig {
  */
 export interface TTSModelConfig {
   providerId: TTSProviderId;
+  /** Allow a longer wait for the complete recording of a listening passage. */
+  longForm?: boolean;
   modelId?: string;
   apiKey?: string;
   baseUrl?: string;

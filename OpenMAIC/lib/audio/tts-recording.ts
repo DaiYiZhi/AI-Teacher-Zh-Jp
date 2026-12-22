@@ -45,6 +45,7 @@ export async function fetchTTSRecording(
   });
   const data = await res.json().catch(() => ({ error: res.statusText }));
   signal?.throwIfAborted();
+  if (res.status === 504) throw new DOMException('语音合成超时。', 'TimeoutError');
   if (!res.ok || !data.base64) {
     throw new Error(data.error || `OpenMAIC TTS failed (HTTP ${res.status})`);
   }

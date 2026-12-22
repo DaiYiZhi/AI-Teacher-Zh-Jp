@@ -31,10 +31,13 @@ export function teacherModelHeaders() {
   const modelConfig = getCurrentModelConfig();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    'x-model': modelConfig.modelString,
-    'x-api-key': modelConfig.apiKey,
   };
   if (isSharedClassroom() && personal.chat) headers['x-teacher-personal'] = '1';
+  // An unconfigured store produces ":" or "openai:". Neither should
+  // override a server default or attach personal credentials to that default.
+  if (!modelConfig.providerId || !modelConfig.modelId) return headers;
+  headers['x-model'] = modelConfig.modelString;
+  headers['x-api-key'] = modelConfig.apiKey;
   if (modelConfig.baseUrl) headers['x-base-url'] = modelConfig.baseUrl;
   if (modelConfig.providerType) headers['x-provider-type'] = modelConfig.providerType;
   return headers;

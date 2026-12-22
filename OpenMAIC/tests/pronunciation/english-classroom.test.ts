@@ -324,6 +324,83 @@ async function ask(body: object) {
   );
 }
 describe('English teacher', () => {
+  it('accepts stored long missed prompts and a complete model essay in one live lesson', async () => {
+    const essay = 'Good public transport can improve access to education and work. '
+      .repeat(26)
+      .trim();
+    const prompt = 'Discuss the benefits of public transport. '.repeat(10).trim();
+    const pack = {
+      source: '',
+      items: [{ kind: 'open', prompt, answer: essay, why: '覆盖了教育与就业两个方面。' }],
+    };
+    callLLM.mockResolvedValue({
+      text: JSON.stringify({
+        topicTitle: '公共交通与机会',
+        genreLabel: '议论文',
+        primaryPack: pack,
+      }),
+    });
+    const request = { ...cfg, id: 'essay', action: 'author_live', weakPrompts: [prompt] };
+    const response = await ask(request);
+    expect(response.status).toBe(200);
+    expect((await response.json()).result.primaryPack.items[0].answer).toBe(essay);
+    expect((await ask({ ...request, weakPrompts: ['x'.repeat(651)] })).status).toBe(400);
+    expect(callLLM).toHaveBeenCalledOnce();
+  });
+
+  it('points a retry at the exact gap and accepts the recorded number thirty as 30', async () => {
+    const source =
+      'A: Welcome to the class. What is your name?\nB: My name is Kim.\nA: Is your room number thirteen?\nB: No, it is thirty. My desk is near the window.';
+    const lesson = (number: string) => ({
+      topicTitle: '确认新教室',
+      genreLabel: '校园对话',
+      primaryPack: {
+        source,
+        items: [
+          { kind: 'gap', prompt: 'Name: ___', answer: 'Kim', why: '对方说了姓名。' },
+          { kind: 'gap', prompt: 'Room: ___', answer: number, why: '要听改口后的数字。' },
+          { kind: 'gap', prompt: 'Near the ___', answer: 'window', why: '注意最后一句。' },
+        ],
+      },
+    });
+    const draft = lesson('21');
+    const correction = { items: [lesson('30').primaryPack.items[1]] };
+    callLLM
+      .mockResolvedValueOnce({ text: JSON.stringify(draft) })
+      .mockResolvedValueOnce({ text: JSON.stringify(correction) });
+    const response = await ask({ ...cfg, action: 'author_live' });
+    expect(response.status).toBe(200);
+    const { timing, result } = await response.json();
+    expect(timing.attempts).toBe(2);
+    expect(result).toEqual(lesson('30'));
+    expect(JSON.parse(callLLM.mock.calls[1][0].prompt).questions).toMatchObject([
+      { key: 'primaryPack.items.1', item: { answer: '21' } },
+    ]);
+    callLLM
+      .mockResolvedValueOnce({ text: JSON.stringify(draft) })
+      .mockResolvedValueOnce({ text: JSON.stringify({ items: [draft.primaryPack.items[1]] }) });
+    const rejected = await ask({ ...cfg, action: 'author_live' });
+    expect(rejected.status).toBe(502);
+    expect((await rejected.json()).error).toContain('primaryPack.items.1.answer');
+  });
+
+  it('rejects truncated output even when the JSON parser can repair it', async () => {
+    callLLM.mockResolvedValue({ text: '{"topicTitle":"unfinished"', finishReason: 'length' });
+    const response = await ask({ ...cfg, action: 'author_live' });
+    expect(response.status).toBe(502);
+    expect((await response.json()).error).toContain('输出上限');
+    expect(callLLM).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports upstream model errors without leaking response bodies', async () => {
+    callLLM.mockRejectedValue({ lastError: { statusCode: 429, message: 'private data' } });
+    const response = await ask({ ...cfg, action: 'author_live' });
+    expect(response.status).toBe(429);
+    const message = await response.json();
+    expect(message.errorCode).toBe('RATE_LIMITED');
+    expect(message.error).not.toContain('private data');
+  });
+
   it('grades legacy objective submissions without resolving a model and only calls AI for a follow-up', async () => {
     const pack = unit(cfg.id).packs[0];
     const input = { ...cfg, action: 'coach', pack, history: [], ask: false };
@@ -919,6 +996,8 @@ describe('English teacher', () => {
     callLLM.mockResolvedValueOnce({
       text: JSON.stringify({
         ...liveBundle,
+        vocabCards: [...liveBundle.vocabCards, ...liveBundle.vocabCards, liveBundle.vocabCards[0]],
+        primaryPack: { ...liveBundle.primaryPack, task: '读短文，答题。' },
         secondaryPack: null,
         grammarTrap: null,
         roleplayTurns: null,
@@ -936,6 +1015,8 @@ describe('English teacher', () => {
     });
     expect(liveAuthorRes.status).toBe(200);
     const authored = (await liveAuthorRes.json()).result;
+    expect(authored.vocabCards).toHaveLength(4);
+    expect(authored.primaryPack.task).toBeUndefined();
     const dynamicPlan = buildLiveLessonPlan(
       evidenceUnit,
       'Academic',

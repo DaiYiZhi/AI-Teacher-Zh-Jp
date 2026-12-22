@@ -1,5 +1,4 @@
 import { ensureVoicesLoaded, playBrowserTTSPreview } from '@/lib/audio/browser-tts-preview';
-import { englishSpeech } from '@/lib/audio/classroom-speech';
 import { getTTSProvider, resolveTTSModelForVoice } from '@/lib/audio/constants';
 import { isTTSProviderConfigured } from '@/lib/audio/provider-enablement';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
@@ -7,6 +6,7 @@ import { audioBufferToMonoWav } from '@/lib/audio/wav-utils';
 import { classroomPath } from '@/lib/classroom-path';
 import type { SettingsState } from '@/lib/store/settings';
 import { decodeMono, joinMono } from './track';
+import { decodeRecordingParts, passageParts, recordingParts } from './recording-parts';
 
 export type EnglishVoice = {
   providerId: SettingsState['ttsProviderId'];
@@ -120,8 +120,24 @@ export async function getRecording(
   signal: AbortSignal,
   settings?: EnglishVoice,
 ) {
+  signal.throwIfAborted();
+  const parts = passageParts(text, settings);
+  const synthesize = (part: string) => getRecordingPart(part, slow, signal, settings);
+  if (parts.length === 1) return synthesize(parts[0].text);
+  const context = new OfflineAudioContext(1, 1, 24000);
+  const track = await decodeRecordingParts(context, parts, [], synthesize, signal);
+  return new Blob([audioBufferToMonoWav(track)], { type: 'audio/wav' });
+}
+
+/** Synthesize one normalized part from recordingParts, without cleaning it again. */
+export async function getRecordingPart(
+  text: string,
+  slow: boolean,
+  signal: AbortSignal,
+  settings?: EnglishVoice,
+) {
+  signal.throwIfAborted();
   // Browser speech is live-only. Printable tests and downloads need actual recordings.
-  text = englishSpeech(text);
   if (!/[a-z0-9]/i.test(text.replace(/^[AB]:/gm, ''))) throw new Error('没有可朗读的英文。');
   if (settings && !settings.offlineVoice && settings.providerId !== 'browser-native-tts')
     return providerRecording(text, slow, signal, settings);
@@ -135,6 +151,7 @@ export async function getRecording(
     body,
     signal,
   });
+  if (response.status === 504) throw new DOMException('语音合成超时。', 'TimeoutError');
   if (!response.ok) throw new Error('English synthesis unavailable');
   return response.blob();
 }
@@ -168,24 +185,21 @@ async function browserReading(
   const main =
     voices.find((v) => v.voiceURI === settings?.voice || v.name === settings?.voice) ?? voices[0];
   const partner = voices.find((v) => v !== main) ?? main;
-  for (const row of englishSpeech(text).split('\n')) {
+  for (const { text: row } of recordingParts(text, 'sentence')) {
     const voice = /^B:/.test(row) ? partner : main;
-    for (const sentence of row.replace(/^[AB]:\s*/, '').split(/(?<=[.!?])\s+/)) {
-      signal.throwIfAborted();
-      if (!sentence.trim()) continue;
-      const audio = playBrowserTTSPreview({
-        text: sentence,
-        language: voice.lang,
-        voice: voice.voiceURI || voice.name,
-        voices,
-        rate: readingRate(slow, settings?.speed),
-      });
-      signal.addEventListener('abort', audio.cancel, { once: true });
-      try {
-        await audio.promise;
-      } finally {
-        signal.removeEventListener('abort', audio.cancel);
-      }
+    signal.throwIfAborted();
+    const audio = playBrowserTTSPreview({
+      text: row.replace(/^[AB]:\s*/, ''),
+      language: voice.lang,
+      voice: voice.voiceURI || voice.name,
+      voices,
+      rate: readingRate(slow, settings?.speed),
+    });
+    signal.addEventListener('abort', audio.cancel, { once: true });
+    try {
+      await audio.promise;
+    } finally {
+      signal.removeEventListener('abort', audio.cancel);
     }
   }
 }

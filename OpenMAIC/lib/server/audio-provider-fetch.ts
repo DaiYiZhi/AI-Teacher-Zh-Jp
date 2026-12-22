@@ -41,6 +41,7 @@ import {
 } from 'undici';
 
 import { createValidatedDispatcher } from '@/lib/server/pinned-dispatcher';
+import { ttsRequestTimeoutMs } from '@/lib/server/tts-timeout';
 import {
   allowLocalNetworksEnabled,
   findUnsafeNetworkTargetError,
@@ -53,6 +54,8 @@ import {
 
 /** Outbound address policy for one provider request. */
 export type AudioProviderFetchPolicy = Partial<SsrfValidationPolicy> & {
+  /** A full passage can outlast undici's five-minute default header timeout. */
+  synthesis?: boolean;
   /**
    * When `true`, a redirect answer is a hard failure instead of a followed hop.
    *
@@ -81,13 +84,17 @@ export function resolveAllowLocalNetworks(allowLocalNetworks?: boolean): boolean
 
 // One pooled dispatcher per policy. Keeping the pinned agents alive lets undici
 // reuse connections; they are replaced wholesale by the test reset below.
-const dispatchers = new Map<boolean, Dispatcher>();
+const dispatchers = new Map<string, Dispatcher>();
 
-function dispatcherFor(allowLocalNetworks: boolean): Dispatcher {
-  let dispatcher = dispatchers.get(allowLocalNetworks);
+function dispatcherFor(allowLocalNetworks: boolean, synthesis = false): Dispatcher {
+  const key = `${allowLocalNetworks}:${synthesis}`;
+  let dispatcher = dispatchers.get(key);
   if (!dispatcher) {
-    dispatcher = createValidatedDispatcher({ allowLocalNetworks });
-    dispatchers.set(allowLocalNetworks, dispatcher);
+    dispatcher = createValidatedDispatcher({
+      allowLocalNetworks,
+      responseTimeoutMs: synthesis ? Math.max(600_000, ttsRequestTimeoutMs(true)) : undefined,
+    });
+    dispatchers.set(key, dispatcher);
   }
   return dispatcher;
 }
@@ -122,7 +129,7 @@ export async function audioProviderFetch(
   policy: AudioProviderFetchPolicy = {},
 ): Promise<Response> {
   const allowLocalNetworks = resolveAllowLocalNetworks(policy.allowLocalNetworks);
-  const dispatcher = dispatcherFor(allowLocalNetworks);
+  const dispatcher = dispatcherFor(allowLocalNetworks, policy.synthesis);
   try {
     // Redirect-free mode: the caller owns the exact URL and its allowlist, so a
     // 3xx must stay a hard failure. Issue the request directly with the pinned

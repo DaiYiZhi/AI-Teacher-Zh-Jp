@@ -13,6 +13,7 @@ import {
   QwenTTSError,
   TTSInvalidResponseError,
   TTSRateLimitError,
+  TTSRequestTimeoutError,
 } from '@/lib/audio/tts-providers';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import { recordGenerationUsage } from '@/lib/server/usage-storage';
@@ -37,7 +38,10 @@ import {z} from 'zod';
 
 const log = createLogger('TTS API');
 
-export const maxDuration = 30;
+export const maxDuration = 600;
+function timeoutResponse() {
+  return apiError('UPSTREAM_ERROR', 504, '语音合成超时，请稍后重试。');
+}
 const classroomRequest=z.object({
   teacherVoice:z.enum(['en','partner','zh','ja']),
   text:z.string().trim().min(1).max(4000),
@@ -60,10 +64,14 @@ export async function POST(req: NextRequest) {
         if(connection?.kind!=='tts')return apiError('MISSING_PROVIDER',503,'共享语音未启用，请刷新课堂。');
         const {text,teacherVoice,ttsSpeed,audioId}=parsed.data;
         const config=teacherSpeech(connection,teacherVoice,ttsSpeed??1,req.signal);
-        const {audio,format}=await generateTTS(config,text);
+        const { audio, format } = await generateTTS(
+          { ...config, longForm: audioId === 'english' },
+          text,
+        );
         void recordGenerationUsage({kind:'tts',unit:'character',providerId:config.providerId,modelId:config.modelId,quantity:text.length});
         return apiSuccess({audioId,base64:Buffer.from(audio).toString('base64'),format});
-      } catch {
+      } catch (error) {
+        if (error instanceof TTSRequestTimeoutError) return timeoutResponse();
         return apiError('GENERATION_FAILED',502,'课堂语音暂时不可用，请联系老师或切换个人语音。');
       }
     }
@@ -159,6 +167,8 @@ export async function POST(req: NextRequest) {
     const config = {
       providerId: ttsProviderId as TTSProviderId,
       modelId: resolvedModelId,
+      longForm: audioId === 'english',
+      signal: req.signal,
       voice: ttsVoice,
       speed: qwenCloneVoice ? 1 : requestedSpeed,
       apiKey,
@@ -195,6 +205,7 @@ export async function POST(req: NextRequest) {
       format,
     });
   } catch (error) {
+    if (error instanceof TTSRequestTimeoutError) return timeoutResponse();
     log.error(
       `TTS generation failed [provider=${ttsProviderId ?? 'unknown'}, voice=${ttsVoice ?? 'unknown'}, audioId=${audioId ?? 'unknown'}]:`,
       error,
@@ -202,10 +213,7 @@ export async function POST(req: NextRequest) {
     const blocked = findUnsafeNetworkTargetError(error);
     if (blocked) {
       const hint =
-        ttsProviderId &&
-        ['minimax-tts', 'doubao-tts', 'elevenlabs-tts', 'qwen-tts', 'openai-tts', 'azure-tts', 'glm-tts'].includes(
-          ttsProviderId,
-        )
+        ttsProviderId && TTS_PROVIDERS[ttsProviderId as keyof typeof TTS_PROVIDERS]?.requiresApiKey
           ? ' （若电脑开了 Clash/Mihomo TUN Fake-IP 模式导致域名解析到 198.18.x.x，请关闭 TUN 模式改用系统代理，或把该 TTS 域名加入 Clash fake-ip-filter 后重试）'
           : '';
       return apiError('INVALID_URL', 403, `${blocked.message}${hint}`);

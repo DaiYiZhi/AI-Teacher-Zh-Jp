@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { z } from 'zod';
 import { classroomKey } from '@/lib/classroom-path';
+import { useSettingsStore } from '@/lib/store/settings';
 import { recordActivity } from '@/lib/teacher-activity';
 import {
   dataTable,
@@ -293,6 +294,8 @@ export function LiveTutor({
   const book = useWordbook(scopeKey);
   const voice = useContext(EnglishVoiceContext);
   const op = useOperation();
+  const autoAuthorStarted = useRef(false);
+  const greetedSession = useRef<string | null>(null);
   const speechCtrl = useRef<AbortController | null>(null);
   const deskRef = useRef<HTMLElement>(null);
   const [sideQuestion, setSideQuestion] = useState('');
@@ -473,8 +476,10 @@ export function LiveTutor({
       void op.run(
         `AI 正在为你现做全新「${unit.title}」专属课程（生成后自动存入本地记录）…`,
         async (signal) => {
+          autoAuthorStarted.current = true;
           try {
             const avoidTopics = await getRecentArchivedTopics(28);
+            if (signal.aborted) return;
             const weakPrompts = Object.values(progress)
               .flatMap((p) => p.missed ?? [])
               .slice(-5);
@@ -485,7 +490,7 @@ export function LiveTutor({
                 variant: nextVariant + 1,
                 avoidTopics,
                 weakPrompts,
-                seed: nextVariant * 19 + (Date.now() % 10000),
+                seed: Math.max(1, nextVariant * 19 + (Date.now() % 10000)),
               },
               signal,
             );
@@ -509,9 +514,16 @@ export function LiveTutor({
             persistLiveSessionToArchive(freshState, freshPlan);
           } catch (err) {
             if (!signal.aborted) {
-              const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
+              const detail =
+                err instanceof z.ZodError
+                  ? '模型返回的课程格式不完整。'
+                  : err instanceof Error && err.name === 'TimeoutError'
+                    ? '等待模型回复超时。'
+                    : err instanceof Error
+                      ? err.message
+                      : '请检查模型连接。';
               setStatusNotice(
-                `本次 AI 现做未能完成${detail}，已先载入离线备用课；检查右上角「模型设置」或直接点「AI 现做全新一课」即可重试。`,
+                `本次 AI 现做未能完成。${detail} 已保留当前课程和草稿，可点「AI 现做全新一课」重试。`,
               );
               save((prev) => ({
                 ...prev,
@@ -526,29 +538,38 @@ export function LiveTutor({
     [ai, op, persistLiveSessionToArchive, progress, save, track, unit],
   );
 
-  // StrictMode-safe delayed auto-boot: Mount #1's timer is cancelled cleanly on simulated unmount,
-  // and Mount #2 fires once after Zustand provider settings hydrate.
+  // Wait for the saved model. Cancelling a run must not schedule another one.
   useEffect(() => {
     if (
       !ai ||
+      autoAuthorStarted.current ||
       s.aiBundle ||
       s.autoBooted ||
+      s.draft ||
       s.taskIndex > 0 ||
       Object.keys(s.outcomes).length > 0 ||
       op.pending
     ) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      runFreshAiLesson((s.variant + 1) % 9999);
-    }, 50);
-    return () => window.clearTimeout(timer);
+    let timer: number | undefined;
+    const schedule = () => {
+      timer = window.setTimeout(() => runFreshAiLesson((s.variant + 1) % 9999), 0);
+    };
+    const { persist } = useSettingsStore;
+    const unsubscribe = persist.hasHydrated() ? undefined : persist.onFinishHydration(schedule);
+    if (!unsubscribe) schedule();
+    return () => {
+      unsubscribe?.();
+      window.clearTimeout(timer);
+    };
   }, [
     ai,
     op.pending,
     runFreshAiLesson,
     s.aiBundle,
     s.autoBooted,
+    s.draft,
     s.outcomes,
     s.taskIndex,
     s.variant,
@@ -577,7 +598,7 @@ export function LiveTutor({
       s.utterance ||
       s.history.length > 0 ||
       !ai ||
-      (!s.aiBundle && !s.autoBooted) ||
+      !s.aiBundle ||
       currentTask.phase !== 'warmup' ||
       op.pending
     )
@@ -586,10 +607,12 @@ export function LiveTutor({
     const daily = readEnDaily();
     const today = localToday();
     const isFirstClassToday = daily.warmupDoneDate !== today;
-    if (!isFirstClassToday) return;
+    const greetingKey = `${today}:${s.sessionId ?? s.variant}`;
+    if (!isFirstClassToday || greetedSession.current === greetingKey) return;
 
     const timer = window.setTimeout(() => {
       void op.run('外教正在连麦准备破冰…', async (signal) => {
+        greetedSession.current = greetingKey;
         try {
           const reply = await askLiveTutorTurn(
             {
@@ -631,7 +654,7 @@ export function LiveTutor({
     currentTask.title,
     op,
     s.aiBundle,
-    s.autoBooted,
+    s.sessionId,
     s.finished,
     s.history.length,
     s.taskIndex,
@@ -1365,20 +1388,12 @@ export function LiveTutor({
 
           <div className={styles.inline}>
             {gateDecision.decision === 'HOLD' ? (
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={startTargetedRemediation}
-              >
+              <button type="button" className={styles.primary} onClick={startTargetedRemediation}>
                 开始 2 分钟靶向微补救 <ArrowRight size={15} />
               </button>
             ) : (
               <>
-                <button
-                  type="button"
-                  className={styles.primary}
-                  onClick={practice}
-                >
+                <button type="button" className={styles.primary} onClick={practice}>
                   前往全真套卷练习（含长听/长读） <ArrowRight size={15} />
                 </button>
                 {next && (
@@ -1402,6 +1417,11 @@ export function LiveTutor({
             )}
           </div>
           <Pending operation={op} />
+          {statusNotice && (
+            <p className={styles.notice} role="status">
+              {statusNotice}
+            </p>
+          )}
         </section>
       </>
     );

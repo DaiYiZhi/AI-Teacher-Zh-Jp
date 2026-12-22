@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getRecording } from '@/app/english/audio';
+import { getRecordingPart, type EnglishVoice } from '@/app/english/audio';
 import { prepareListening, playListening, type ListeningCache } from '@/app/english/listening';
+import { passageParts, recordingParts } from '@/app/english/recording-parts';
 
-vi.mock('@/app/english/audio', () => ({ getRecording: vi.fn() }));
+vi.mock('@/app/english/audio', () => ({ getRecordingPart: vi.fn() }));
 
 const clips = [
   { text: 'A: Hello!', slow: true, questions: '1–2' },
@@ -26,7 +27,13 @@ const decoder = {
   decodeAudioData: decode,
   createBuffer: (_channels: number, size: number) => samples(Array(size).fill(0)),
 } as unknown as BaseAudioContext;
-const recording = vi.mocked(getRecording);
+const recording = vi.mocked(getRecordingPart);
+const limitedVoice: EnglishVoice = {
+  providerId: 'glm-tts',
+  voice: 'fixture',
+  speed: 1,
+  config: { enabled: true, apiKey: 'fixture', baseUrl: '' },
+};
 
 beforeEach(() => {
   recording.mockReset();
@@ -34,6 +41,113 @@ beforeEach(() => {
 });
 
 describe('English listening test', () => {
+  it('submits every paragraph of one long local passage together, then reuses the recording', async () => {
+    const text = Array(90)
+      .fill('Please meet the guide at the north entrance of the museum.')
+      .join('\n\n');
+    const input = [{ ...clips[1], text }];
+    const cache: ListeningCache = { decoded: [] };
+    const signal = new AbortController().signal;
+    recording.mockResolvedValue(new Blob([new Uint8Array([1])]));
+    const track = await prepareListening(decoder, input, cache, signal, vi.fn());
+    expect(await prepareListening(decoder, input, cache, signal, vi.fn())).toBe(track);
+    expect(recording).toHaveBeenCalledOnce();
+    expect(recording.mock.calls[0][0]).toBe(text);
+    expect(passageParts('A: Hello.\nB: Welcome.')).toHaveLength(1);
+    expect(passageParts('A: Hello.\nB: Welcome.', limitedVoice)).toHaveLength(2);
+  });
+
+  it('preserves natural paragraphs, but joins a line wrap inside a sentence', () => {
+    const first = 'We will meet at the library. '.repeat(26).trim();
+    const text = first + '\r\n\r\nThe next tour starts\nat 3 p.m. on Sunday.\nSee you there!';
+    expect(recordingParts(text).map((part) => part.text)).toEqual([
+      first,
+      'The next tour starts at 3 p.m. on Sunday.',
+      'See you there!',
+    ]);
+  });
+
+  it('keeps titles, initials, abbreviations, prices and quotes inside sentences', () => {
+    const text = 'Dr. A. Lin cited the U.S. Census. She said, “It costs $3.50.” Then she left.';
+    expect(recordingParts(text, 'sentence').map((part) => part.text)).toEqual([
+      'Dr. A. Lin cited the U.S. Census.',
+      'She said, “It costs $3.50.”',
+      'Then she left.',
+    ]);
+  });
+
+  it('respects a provider limit at sentence boundaries and resumes after a timeout', async () => {
+    const sentence = "The tickets cost $3.50 each, and we'll start the tour at ten.";
+    const text = Array(52).fill(sentence).join(' ');
+    const parts = passageParts(text, limitedVoice);
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.map((p) => p.text).join(' ')).toBe(text);
+    expect(parts.every((p) => p.text.length <= 1024 && p.text.endsWith('ten.'))).toBe(true);
+    const cache: ListeningCache = { decoded: [] };
+    const progress = vi.fn();
+    const prepare = () =>
+      prepareListening(
+        decoder,
+        [{ ...clips[1], text }],
+        cache,
+        new AbortController().signal,
+        progress,
+        limitedVoice,
+      );
+    const audio = new Blob([new Uint8Array([1])]);
+    recording
+      .mockResolvedValueOnce(audio)
+      .mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
+      .mockResolvedValue(audio);
+    await expect(prepare()).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(cache.track).toBeUndefined();
+    expect(cache.partial).toHaveLength(1);
+    expect(progress).toHaveBeenLastCalledWith(0, { done: 1, total: parts.length });
+    const track = await prepare();
+    expect(recording).toHaveBeenCalledTimes(parts.length + 1);
+    expect(cache.partial).toBeUndefined();
+    expect(await prepare()).toBe(track);
+    expect(recording).toHaveBeenCalledTimes(parts.length + 1);
+  });
+
+  it('keeps even an oversized sentence whole and repeats the speaker across paragraphs', () => {
+    const line = 'We are ready to visit ' + Array(200).fill('the museum').join(', ') + '.';
+    const parts = recordingParts(`A: Hello.\n**B：** Yes. ${line} Thanks!\n\nSee you.\nA: Bye.`);
+    expect(parts).toEqual([
+      { text: 'A: Hello.', pauseBefore: 0 },
+      { text: 'B: Yes.', pauseBefore: 0.35 },
+      { text: 'B: ' + line, pauseBefore: 0.12 },
+      { text: 'B: Thanks!', pauseBefore: 0.12 },
+      { text: 'B: See you.', pauseBefore: 0.35 },
+      { text: 'A: Bye.', pauseBefore: 0.35 },
+    ]);
+    const unbroken = 'a'.repeat(4100);
+    expect(recordingParts(unbroken)).toEqual([{ text: unbroken, pauseBefore: 0 }]);
+  });
+
+  it('does not reuse partial recordings after a voice change', async () => {
+    const text = 'This is a spoken announcement. '.repeat(38);
+    const input = [{ ...clips[1], text }];
+    const cache: ListeningCache = { decoded: [] };
+    const { signal } = new AbortController();
+    const audio = new Blob([new Uint8Array([1])]);
+    recording
+      .mockResolvedValueOnce(audio)
+      .mockRejectedValueOnce(new Error('failed'))
+      .mockResolvedValue(audio);
+    await expect(
+      prepareListening(decoder, input, cache, signal, vi.fn(), limitedVoice),
+    ).rejects.toThrow('failed');
+    await prepareListening(decoder, input, cache, signal, vi.fn(), {
+      providerId: 'browser-native-tts',
+      voice: 'another voice',
+      speed: 1,
+      config: { enabled: true, apiKey: '', baseUrl: '' },
+    });
+    expect(recording).toHaveBeenCalledTimes(3);
+    expect(recording.mock.calls[2][0]).toBe(text.trim());
+  });
+
   it('waits for the last clip, inserts fixed silence and uses one source for the entire test', async () => {
     const { resolve, promise } = Promise.withResolvers<Blob>();
     recording
@@ -100,7 +214,12 @@ describe('English listening test', () => {
     const second = await prepareListening(decoder, input, cache, signal, vi.fn(), voice);
     expect(second).not.toBe(first);
     expect(await prepareListening(decoder, input, cache, signal, vi.fn(), voice)).toBe(second);
+    const refreshed = { ...voice, config: { ...voice.config, serverDisabled: false } };
+    expect(await prepareListening(decoder, input, cache, signal, vi.fn(), refreshed)).toBe(second);
     expect(recording).toHaveBeenCalledTimes(2);
+    const slower = { ...refreshed, speed: 0.8 };
+    expect(await prepareListening(decoder, input, cache, signal, vi.fn(), slower)).not.toBe(second);
+    expect(recording).toHaveBeenCalledTimes(3);
   });
   it('discards an in-flight decode on cancellation', async () => {
     const ctrl = new AbortController();

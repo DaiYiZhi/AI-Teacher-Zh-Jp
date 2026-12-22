@@ -1,8 +1,9 @@
 import { japaneseSpeechBaseUrl } from '@/lib/server/japanese-speech';
 import { audioProviderFetch } from '@/lib/server/audio-provider-fetch';
 import { apiError } from '@/lib/server/api-response';
+import { ttsRequestTimeoutMs } from '@/lib/server/tts-timeout';
 
-export const maxDuration = 60;
+export const maxDuration = 600;
 const MAX_BYTES = 6 * 1024 * 1024;
 
 export async function POST(req: Request, { params }: { params: Promise<{ action: string }> }) {
@@ -15,7 +16,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
   if (!contentType.startsWith('multipart/form-data') || !req.body) {
     return apiError('INVALID_REQUEST', 400, 'Expected a multipart form');
   }
-  const limit = action === 'assess' ? MAX_BYTES : 8192;
+  const limit = action === 'assess' ? MAX_BYTES : 40 * 1024;
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
@@ -33,6 +34,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
   } finally {
     reader.releaseLock();
   }
+  const timeout = AbortSignal.timeout(action === 'reference' ? ttsRequestTimeoutMs(true) : 55_000);
   try {
     const upstream = await audioProviderFetch(
       `${base}/${action}`,
@@ -40,9 +42,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
         method: 'POST',
         headers: { 'content-type': contentType },
         body: Buffer.concat(chunks),
-        signal: AbortSignal.any([req.signal, AbortSignal.timeout(55_000)]),
+        signal: AbortSignal.any([req.signal, timeout]),
       },
-      { allowLocalNetworks: true, rejectRedirects: true },
+      { allowLocalNetworks: true, rejectRedirects: true, synthesis: action === 'reference' },
     );
     return new Response(upstream.body, {
       status: upstream.status,
@@ -52,6 +54,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       },
     });
   } catch {
+    if (action === 'reference' && timeout.aborted)
+      return apiError('UPSTREAM_ERROR', 504, '语音合成超时，请稍后重试。');
     return apiError(
       'UPSTREAM_ERROR',
       503,

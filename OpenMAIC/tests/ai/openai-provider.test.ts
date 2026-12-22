@@ -633,6 +633,9 @@ describe('OpenAI provider defaults', () => {
       { thinking: { type: 'enabled' }, reasoning_effort: 'low' },
     ],
     ['xiaomi', 'mimo-v2.5', { mode: 'disabled' }, { thinking: { type: 'disabled' } }],
+    ['glm', 'glm-alias', { mode: 'disabled' }, { thinking: { type: 'disabled' } }],
+    ['qwen', 'qwen-plus', { mode: 'disabled' }, { enable_thinking: false }],
+    ['qwen', 'qwen-flash', { mode: 'disabled' }, { enable_thinking: false }],
     [
       'deepseek',
       'deepseek-v4-pro',

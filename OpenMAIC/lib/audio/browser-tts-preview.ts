@@ -1,7 +1,7 @@
 'use client';
 
 const VOICES_LOAD_TIMEOUT_MS = 2000;
-const PREVIEW_TIMEOUT_MS = 30000;
+const PREVIEW_TIMEOUT_MS = 60_000;
 const CJK_LANG_THRESHOLD = 0.3;
 
 type PlayBrowserTTSPreviewOptions = {

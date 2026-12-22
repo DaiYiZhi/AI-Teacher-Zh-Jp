@@ -51,17 +51,20 @@ export const itemSchema = z
     tiles: z.array(z.string().trim().min(1).max(90)).min(4).max(12).optional(),
     accept: z.array(z.string().trim().min(1).max(160)).min(1).max(8).optional(),
     distractorNotes: z.record(z.string(), z.string().trim().min(2).max(260)).optional(),
-    answer: phrase,
+    // A 250-word model essay is considerably longer than a question stem.
+    answer: z.string().trim().min(1).max(4000),
     why: phrase,
   })
   .refine((q) => q.kind === 'open' || !!answerKey(q.answer))
-  .refine((q) =>
-    q.kind === 'choice'
-      ? !!q.choices &&
-        q.choices.every((c) => answerKey(c)) &&
-        new Set(q.choices.map(answerKey)).size === q.choices.length &&
-        q.choices.some((c) => answerKey(c) === answerKey(q.answer))
-      : !q.choices && (q.kind !== 'gap' || q.answer.length <= 140),
+  .refine(
+    (q) =>
+      q.kind === 'choice'
+        ? !!q.choices &&
+          q.choices.every((c) => answerKey(c)) &&
+          new Set(q.choices.map(answerKey)).size === q.choices.length &&
+          q.choices.some((c) => answerKey(c) === answerKey(q.answer))
+        : !q.choices && (q.kind !== 'gap' || q.answer.length <= 140),
+    '选择题的选项不能重复，answer 须填正确选项原文。填空和开放题须省略 choices，填空答案最多 140 字符。',
   )
   .transform((q) =>
     q.kind === 'choice'

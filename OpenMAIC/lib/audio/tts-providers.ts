@@ -114,6 +114,7 @@ import {
 } from './voxcpm';
 import { createLogger } from '@/lib/logger';
 import { audioProviderFetch } from '@/lib/server/audio-provider-fetch';
+import { ttsRequestTimeoutMs } from '@/lib/server/tts-timeout';
 
 const log = createLogger('TTSProviders');
 
@@ -130,7 +131,10 @@ function ttsFetch(
   // `publicOnly` is the route's server-side decision: a client BYOK target is
   // pinned to the strict public policy; a server-managed/default target falls
   // back to the process-wide ALLOW_LOCAL_NETWORKS behavior.
-  return audioProviderFetch(url, init, { allowLocalNetworks: publicOnly ? false : undefined });
+  return audioProviderFetch(url, init, {
+    allowLocalNetworks: publicOnly ? false : undefined,
+    synthesis: true,
+  });
 }
 
 /**
@@ -191,21 +195,6 @@ export class TTSInvalidResponseError extends Error {
 }
 
 /**
- * Per-request bound for one TTS provider call, ported from the reference
- * runtime's TTS bounds (30s request timeouts on the managed TTS clients).
- * Overridable via `TTS_REQUEST_TIMEOUT_MS` (ms) for deployments with slower
- * upstreams; a hung provider fails the call with this error instead of
- * wedging the session.
- */
-const DEFAULT_TTS_REQUEST_TIMEOUT_MS = 30_000;
-
-function ttsRequestTimeoutMs(): number {
-  const raw = process.env.TTS_REQUEST_TIMEOUT_MS?.trim();
-  const parsed = raw ? Number(raw) : NaN;
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TTS_REQUEST_TIMEOUT_MS;
-}
-
-/**
  * Thrown when a single TTS provider request exceeds {@link ttsRequestTimeoutMs}.
  * Distinct from `AbortSignal`-driven cancellation (session cancel): a timeout
  * is a provider failure the caller may retry.
@@ -221,8 +210,8 @@ export class TTSRequestTimeoutError extends Error {
 }
 
 /** Combine the caller's cancel signal with the per-request timeout. */
-function ttsRequestSignal(callerSignal?: AbortSignal): AbortSignal {
-  const timeout = AbortSignal.timeout(ttsRequestTimeoutMs());
+function ttsRequestSignal(timeoutMs: number, callerSignal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
   return callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
 }
 
@@ -263,7 +252,8 @@ export async function generateTTS(
     throw new Error(`API key required for TTS provider: ${config.providerId}`);
   }
 
-  const signal = ttsRequestSignal(config.signal);
+  const timeoutMs = ttsRequestTimeoutMs(config.longForm);
+  const signal = ttsRequestSignal(timeoutMs, config.signal);
   try {
     switch (config.providerId) {
       case 'openai-tts':
@@ -309,7 +299,7 @@ export async function generateTTS(
     if (isTimeoutSignal(signal)) {
       throw new TTSRequestTimeoutError(
         config.providerId,
-        `TTS request timed out after ${ttsRequestTimeoutMs()}ms (provider ${config.providerId}) — the provider did not respond. Retry the tool call.`,
+        `TTS request timed out after ${timeoutMs}ms (provider ${config.providerId}) — the provider did not respond. Retry the tool call.`,
       );
     }
     throw error;
@@ -945,7 +935,6 @@ async function generateQwenRealtimeTTS(
     const finish = (err?: Error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
       try {
         ws.close();
@@ -959,10 +948,6 @@ async function generateQwenRealtimeTTS(
     const onAbort = () =>
       finish(signal.reason instanceof Error ? signal.reason : new Error('Qwen Realtime TTS aborted'));
     signal.addEventListener('abort', onAbort, { once: true });
-
-    const timer = setTimeout(() => {
-      finish(new QwenTTSError('Qwen Realtime TTS timed out.', 504));
-    }, 20_000);
 
     ws.addEventListener('open', () => {
       try {

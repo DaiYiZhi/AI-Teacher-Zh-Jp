@@ -589,12 +589,21 @@ export function authoringPlan(
   };
 }
 
-const spokenNumbers =
-  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred'.split(
+const spokenNumbers: Record<number, string> = {
+  ...'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(
     ' ',
-  );
+  ),
+  30: 'thirty',
+  40: 'forty',
+  50: 'fifty',
+  60: 'sixty',
+  70: 'seventy',
+  80: 'eighty',
+  90: 'ninety',
+  100: 'hundred',
+};
 
-function gapInSource(source: string, answer: string) {
+export function gapInSource(source: string, answer: string) {
   const evidence = ' ' + words(source).join(' ').toLowerCase() + ' ';
   const text = words(answer).join(' ').toLowerCase();
   if (!text) return false;

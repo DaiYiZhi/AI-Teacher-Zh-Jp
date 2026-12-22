@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TTSRequestTimeoutError } from '@/lib/audio/tts-providers';
+import { generateTTS, TTSRequestTimeoutError } from '@/lib/audio/tts-providers';
 import { buildCourseAudioAndDeckTools } from '@/lib/server/agent-runtime/course-edit/tools';
 import type { CourseDocument, CourseStore } from '@/lib/server/agent-runtime/course-tools';
 import { synthesizeSceneNarration } from '@/lib/server/agent-runtime/scene-tts';
@@ -86,6 +86,40 @@ describe('TTS abort propagation and per-request timeout', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('allows ten minutes for complete recordings and still propagates cancellation', async () => {
+    vi.stubEnv('TTS_REQUEST_TIMEOUT_MS', undefined);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const controller = new AbortController();
+    const captured: AbortSignal[] = [];
+    hungTransport(captured);
+    const request = generateTTS(
+      { providerId: 'lemonade-tts', voice: 'af_heart', signal: controller.signal, longForm: true },
+      'A full listening passage.',
+    );
+    await vi.waitFor(() => expect(captured).toHaveLength(1));
+    controller.abort();
+    await expect(request).rejects.toThrow(/aborted/i);
+    expect(timeout).toHaveBeenCalledWith(600_000);
+  });
+
+  it('allows a full minute per short synthesis when no timeout is configured', async () => {
+    vi.stubEnv('TTS_REQUEST_TIMEOUT_MS', undefined);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const controller = new AbortController();
+    const captured: AbortSignal[] = [];
+    hungTransport(captured);
+    const request = synthesizeSceneNarration({
+      scene: structuredClone(scene),
+      force: false,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(captured).toHaveLength(1));
+    controller.abort();
+    await expect(request).rejects.toThrow(/aborted/i);
+    expect(timeout).toHaveBeenCalledWith(60_000);
   });
 
   it('rejects at the per-request timeout with the retryable error when the provider hangs', async () => {

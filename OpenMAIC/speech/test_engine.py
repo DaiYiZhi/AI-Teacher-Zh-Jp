@@ -89,6 +89,35 @@ class SpeechTests(unittest.TestCase):
             self.assertEqual(FakeAPI._data_path_argument(data, (1, 51)), b"runtime\\espeak-ng-data")
             self.assertEqual(FakeAPI._data_path_argument("D:/other", (1, 51)), b"D:/other")
 
+    def test_whole_english_passage_on_both_speech_endpoints(self):
+        text = ("Our library opens at nine. " * 334)[:9000].strip()
+        self.assertEqual(len(text), 9000)
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server, \
+                patch("server.synthesize_bilingual_wav", return_value=b"wav") as speech, \
+                patch("server.reference_wav_with_meta", return_value=(b"wav", "kokoro-en")) as reference:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = HTTPConnection(*server.server_address, timeout=5)
+                conn.request("POST", "/v1/audio/speech", json.dumps({"input": text, "voice": "af_heart"}),
+                             {"Content-Type": "application/json"})
+                self.assertEqual(conn.getresponse().read(), b"wav")
+                self.assertEqual(speech.call_args.args[0], text)
+                body = ('--X\r\nContent-Disposition: form-data; name="language"\r\n\r\nen\r\n'
+                        '--X\r\nContent-Disposition: form-data; name="referenceText"\r\n\r\n'
+                        + text + '\r\n--X--\r\n').encode()
+                conn.request("POST", "/v1/reference", body, {"Content-Type": "multipart/form-data; boundary=X"})
+                self.assertEqual(conn.getresponse().read(), b"wav")
+                self.assertEqual(reference.call_args.args[0], text)
+                conn.request("POST", "/v1/audio/speech", json.dumps({"input": text + "!", "voice": "af_heart"}),
+                             {"Content-Type": "application/json"})
+                self.assertEqual(conn.getresponse().status, 422)
+                speech.assert_called_once()
+                conn.close()
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_english_listening_uses_two_voices_and_omits_role_labels(self):
         kokoro = Mock()
         kokoro.create.return_value = (np.ones(12000, dtype=np.float32) * 0.2, 24000)

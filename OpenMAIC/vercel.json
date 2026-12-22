@@ -4,6 +4,12 @@
   "installCommand": "pnpm install",
   "buildCommand": "pnpm build",
   "functions": {
+    "app/api/generate/tts/route.ts": {
+      "maxDuration": 600
+    },
+    "app/api/pronunciation/local/*/route.ts": {
+      "maxDuration": 600
+    },
     "app/api/**/*.ts": {
       "maxDuration": 300
     }

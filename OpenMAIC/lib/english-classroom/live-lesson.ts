@@ -12,6 +12,7 @@ import {
 import {
   check,
   diagnoseObjectiveAttempt,
+  gapInSource,
   localPart,
   words,
 } from './practice';
@@ -174,13 +175,26 @@ export const liveGeneratedRoleTurnSchema = z.object({
   sampleEn: z.string().trim().min(4).max(420),
 });
 
+// A short optional instruction can use the syllabus fallback. The passage,
+// questions and answers still have to pass the normal pack checks.
+const livePackSchema = z.preprocess((value) => {
+  if (!value || typeof value !== 'object' || !('task' in value)) return value;
+  const { task, ...pack } = value;
+  return task == null || (typeof task === 'string' && task.trim().length < 10) ? pack : value;
+}, packSchema);
+
 export const liveGeneratedBundleSchema = z.object({
   topicTitle: z.string().trim().min(2).max(140),
   genreLabel: z.string().trim().min(2).max(80),
   scenarioZh: optField(z.string().trim().max(320)),
-  primaryPack: optField(packSchema),
-  secondaryPack: optField(packSchema),
-  vocabCards: optField(z.array(liveGeneratedVocabSchema).max(4)),
+  primaryPack: optField(livePackSchema),
+  secondaryPack: optField(livePackSchema),
+  vocabCards: optField(
+    z.preprocess(
+      (v) => (Array.isArray(v) ? v.slice(0, 4) : v),
+      z.array(liveGeneratedVocabSchema).max(4),
+    ),
+  ),
   roleplayTurns: optField(z.array(liveGeneratedRoleTurnSchema).min(3).max(5)),
   grammarTrap: optField(itemSchema),
   chunkSentence: optField(
@@ -195,18 +209,8 @@ export const liveGeneratedBundleSchema = z.object({
 
 export type LiveGeneratedBundle = z.infer<typeof liveGeneratedBundleSchema>;
 
-const SPOKEN_NUMS =
-  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred'.split(
-    ' ',
-  );
-
-function hasGapEvidence(source: string, answer: string): boolean {
-  const ev = ' ' + words(source).join(' ').toLowerCase() + ' ';
-  const target = words(answer).join(' ').toLowerCase();
-  if (!target) return false;
-  if (ev.includes(' ' + target + ' ')) return true;
-  const spoken = /^\d+$/.test(target) ? SPOKEN_NUMS[Number(target)] : undefined;
-  return Boolean(spoken && ev.includes(' ' + spoken + ' '));
+export function minimumReadingWords(level: Lesson['level']) {
+  return [30, 55, 85, 120, 160, 195, 220][levels.indexOf(level)]!;
 }
 
 export function validateLiveGeneratedBundle(
@@ -214,79 +218,100 @@ export function validateLiveGeneratedBundle(
   track: Track,
   avoidTopics: string[] = [],
 ) {
-  const rank = levels.indexOf(unit.level);
-  const requireEnglishChoices = shouldRequireEnglishChoices(unit.level);
   const avoided = new Set(avoidTopics.map((t) => answerKey(t)).filter(Boolean));
 
-  return liveGeneratedBundleSchema.refine((b) => {
-    if (avoided.has(answerKey(b.topicTitle))) return false;
-
-    if (unit.skill === 'reading') {
-      const p = b.primaryPack;
-      if (!p || !p.source.trim() || /\p{Script=Han}/u.test(p.source)) return false;
-      const minW = [30, 55, 85, 120, 160, 195, 220][rank]!;
-      if (words(p.source).length < minW || p.items.length < 4) return false;
-      if (rank >= 2 && p.source.split(/\n\s*\n/).filter((x) => x.trim()).length < 2) return false;
-      if (
-        !auditPackDifficulty(p.source, p.items, {
-          requireEnglishChoices,
-          checkParaphrase: true,
-          level: unit.level,
-          mode: 'reading',
-        }).ok
-      )
-        return false;
-      for (const q of p.items) {
-        if (q.kind === 'gap' && !hasGapEvidence(p.source, q.answer)) return false;
-      }
-      return true;
-    }
-
-    if (unit.skill === 'listening') {
-      const p1 = b.primaryPack;
-      if (!p1) return false;
-      const packsToCheck = b.secondaryPack ? [p1, b.secondaryPack] : [p1];
-      for (const p of packsToCheck) {
-        if (!p.source.trim() || /\p{Script=Han}/u.test(p.source)) return false;
-        if (words(p.source).length < 25 || p.items.length < 3) return false;
-        if (
-          !auditPackDifficulty(p.source, p.items, {
-            requireEnglishChoices,
-            checkParaphrase: false,
-            level: unit.level,
-            mode: 'listening',
-          }).ok
-        )
-          return false;
-        for (const q of p.items) {
-          if (q.kind === 'gap' && !hasGapEvidence(p.source, q.answer)) return false;
-        }
-      }
-      if (b.secondaryPack && answerKey(p1.source) === answerKey(b.secondaryPack.source))
-        return false;
-      return true;
+  // The retry prompt uses these issues. Point to the actual failing field or
+  // question so the model can correct it without guessing which rule failed.
+  return liveGeneratedBundleSchema.superRefine((b, ctx) => {
+    const issue = (path: (string | number)[], message: string) =>
+      ctx.addIssue({ code: 'custom', path, message });
+    if (avoided.has(answerKey(b.topicTitle))) {
+      issue(['topicTitle'], '题材与最近的课程重复，请换一个新场景和标题。');
     }
 
     if (unit.skill === 'speaking') {
-      if (!b.roleplayTurns || b.roleplayTurns.length < 3) return false;
-      if (b.roleplayTurns.some((t) => /\p{Script=Han}/u.test(t.partnerEn))) return false;
-      if (!b.vocabCards || b.vocabCards.length < 2) return false;
-      return true;
+      if (!b.roleplayTurns) issue(['roleplayTurns'], '请提供三至五轮口语对话。');
+      b.roleplayTurns?.forEach((turn, index) => {
+        if (/\p{Script=Han}/u.test(turn.partnerEn))
+          issue(['roleplayTurns', index, 'partnerEn'], '对话搭档的台词只能用英文。');
+      });
+      if ((b.vocabCards?.length ?? 0) < 2) issue(['vocabCards'], '口语课至少需要两个词块。');
+      return;
     }
 
-    // writing
-    const p = b.primaryPack;
-    if (!p || !p.items.length) return false;
-    if (unit.exam === 'Writing Task 1' && track === 'Academic' && unit.minWords && !dataTable(p.source))
-      return false;
-    if (b.grammarTrap) {
-      if (b.grammarTrap.kind !== 'choice' || (b.grammarTrap.choices?.length ?? 0) < 4) return false;
-      if (!auditMcqQuality('', b.grammarTrap).ok) return false;
+    if (!b.primaryPack) return issue(['primaryPack'], '请提供本课材料和题目。');
+    if (unit.skill === 'writing') {
+      if (
+        unit.exam === 'Writing Task 1' &&
+        track === 'Academic' &&
+        unit.minWords &&
+        !dataTable(b.primaryPack.source)
+      ) {
+        issue(
+          ['primaryPack', 'source'],
+          '首行写图表标题，后面写表头和数据行。用 | 分隔各列，行首行尾不要加 |。',
+        );
+      }
+      if (
+        b.grammarTrap &&
+        (b.grammarTrap.kind !== 'choice' ||
+          (b.grammarTrap.choices?.length ?? 0) < 4 ||
+          !auditMcqQuality('', b.grammarTrap).ok)
+      ) {
+        issue(['grammarTrap'], '请提供四个长度相近、干扰项合理的语法选项。');
+      }
+      if (
+        b.chunkSentence &&
+        (words(b.chunkSentence.en).length < 4 || /\p{Script=Han}/u.test(b.chunkSentence.en))
+      )
+        issue(['chunkSentence', 'en'], '语序练习需要至少四个词的英文句子。');
+      return;
     }
-    if (b.chunkSentence && (words(b.chunkSentence.en).length < 4 || /\p{Script=Han}/u.test(b.chunkSentence.en)))
-      return false;
-    return true;
-  }, '整课 AI 现编材料未通过语篇、四选一混淆度或证据校验');
+
+    const mode = unit.skill;
+    const reading = mode === 'reading';
+    const minWords = reading ? minimumReadingWords(unit.level) : 25;
+    const minItems = reading ? 4 : 3;
+    const requireEnglishChoices = shouldRequireEnglishChoices(unit.level);
+    const checkPack = (key: 'primaryPack' | 'secondaryPack', pack: Pack) => {
+      if (/\p{Script=Han}/u.test(pack.source) || words(pack.source).length < minWords)
+        issue([key, 'source'], `请提供至少 ${minWords} 词的纯英文材料。`);
+      if (
+        reading &&
+        requireEnglishChoices &&
+        pack.source.split(/\n\s*\n/).filter((x) => x.trim()).length < 2
+      )
+        issue([key, 'source'], '阅读材料至少分两段，段落之间留一个空行。');
+      if (pack.items.length < minItems) issue([key, 'items'], `至少需要 ${minItems} 道题。`);
+      pack.items.forEach((q, index) => {
+        const path = [key, 'items', index];
+        if (q.kind === 'gap' && !gapInSource(pack.source, q.answer))
+          issue([...path, 'answer'], '填空答案必须能在对应的英文原文中找到。');
+        const audit = auditPackDifficulty(pack.source, [q], {
+          requireEnglishChoices,
+          checkParaphrase: reading,
+          level: unit.level,
+          mode,
+        });
+        if (!audit.ok) {
+          if (audit.reasons.includes('choices_must_be_english'))
+            issue([...path, 'choices'], '选项必须全部用英文。');
+          else if (
+            audit.reasons.includes('verbatim_gap_prompt') ||
+            audit.reasons.includes('literal_tfng_lookup')
+          )
+            issue([...path, 'prompt'], '题干与原文过于相似，请同义改写。');
+          else issue(path, '请同义改写正确选项，避免照搬原文，让干扰项长度和语气与其相近。');
+        }
+      });
+    };
+    checkPack('primaryPack', b.primaryPack);
+    if (!reading && b.secondaryPack) {
+      if (answerKey(b.primaryPack.source) === answerKey(b.secondaryPack.source))
+        issue(['secondaryPack', 'source'], '第二段听力不能与第一段相同。');
+      checkPack('secondaryPack', b.secondaryPack);
+    }
+  });
 }
 
 export interface LivePhaseSpec {

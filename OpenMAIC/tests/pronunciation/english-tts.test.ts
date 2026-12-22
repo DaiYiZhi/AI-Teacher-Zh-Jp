@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getRecording, type EnglishVoice } from '@/app/english/audio';
+import { getRecording, getRecordingPart, type EnglishVoice } from '@/app/english/audio';
+import { recordingParts } from '@/app/english/recording-parts';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
 import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
 
@@ -14,6 +15,39 @@ const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('classroom TTS', () => {
+  it('stops after a timeout and keeps the shared partner voice on every continuation', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ format: 'wav', base64: btoa('audio') }),
+    );
+    request.mockResolvedValueOnce(Response.json({ format: 'wav', base64: btoa('audio') }));
+    request.mockResolvedValueOnce(Response.json({ error: '语音合成超时' }, { status: 504 }));
+    vi.stubGlobal('fetch', request);
+    vi.stubGlobal(
+      'OfflineAudioContext',
+      class {
+        sampleRate = 24000;
+        async decodeAudioData() {
+          return { sampleRate: this.sampleRate, length: 12, numberOfChannels: 1 };
+        }
+      },
+    );
+    await expect(
+      getRecording('B: ' + 'The train arrives at seven. '.repeat(180), false, signal, {
+        ...voice,
+        shared: true,
+      }),
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [, init] of request.mock.calls) {
+      const body = JSON.parse(String(init.body));
+      expect(body.teacherVoice).toBe('partner');
+      expect(body.text).not.toContain('B:');
+      expect(body.text.length).toBeLessThanOrEqual(4000);
+      expect(body.text.endsWith('seven.')).toBe(true);
+      expect(body).not.toHaveProperty('ttsApiKey');
+    }
+  });
+
   it('strips display markup while keeping speakers, contractions, decimals and prices', async () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ format: 'wav', base64: btoa('audio') }),
@@ -21,13 +55,16 @@ describe('classroom TTS', () => {
     vi.stubGlobal('fetch', request);
     const raw = "**B：** I'll pay **$3.50**. 🎧";
     await getRecording(raw, false, signal, voice);
-    await getRecording("**A：** It's fine.\n" + raw, false, signal);
+    for (const part of recordingParts("**A：** It's fine.\n" + raw)) {
+      await getRecordingPart(part.text, false, signal);
+    }
     const sent = JSON.parse(String(request.mock.calls[0][1].body));
     expect(sent.text).toBe("I'll pay $3.50.");
     expect(sent.ttsVoice).not.toBe(voice.voice);
-    expect((request.mock.calls[1][1].body as FormData).get('referenceText')).toBe(
-      "A: It's fine.\nB: I'll pay $3.50.",
-    );
+    const local = request.mock.calls
+      .slice(1)
+      .map(([, init]) => (init.body as FormData).get('referenceText'));
+    expect(local).toEqual(["A: It's fine.", "B: I'll pay $3.50."]);
   });
   it('routes previews and English recordings through the same shared path', async () => {
     vi.stubGlobal('window', { location: { pathname: '/ai/teacher/english' } });
