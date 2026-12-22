@@ -1,6 +1,6 @@
 'use client';
 import { recordActivity } from '@/lib/teacher-activity';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bookmark, Download, RefreshCw, Sparkles } from 'lucide-react';
 import { z } from 'zod';
 import { course, skills } from '@/lib/english-classroom/course';
@@ -228,11 +228,9 @@ export function Worksheet({
     ],
   );
 
-  // Auto-generate fresh AI worksheet on first open when AI is enabled!
-  const autoSheetRef = useRef(false);
+  // Auto-generate fresh AI worksheet on first open when AI is enabled (StrictMode-safe)!
   useEffect(() => {
     if (
-      autoSheetRef.current ||
       !ai ||
       state.autoBooted ||
       sheet.parts.some((p) => p.ai) ||
@@ -241,8 +239,10 @@ export function Worksheet({
     ) {
       return;
     }
-    autoSheetRef.current = true;
-    generate(true, true);
+    const timer = window.setTimeout(() => {
+      generate(true, true);
+    }, 50);
+    return () => window.clearTimeout(timer);
   }, [ai, busy, completed, generate, sheet.parts, state.autoBooted]);
 
   // Auto-save AI-generated or attempted sheets to persistent Local Archive!

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -61,6 +61,7 @@ const storedEntrySchema = z.object({
 
 const studioStateSchema = z.object({
   sessionId: z.string().max(120).optional(),
+  autoBooted: z.boolean().default(false),
   levelOverride: z.enum(levels).optional(),
   mode: z.enum(['listening', 'reading', 'mixed']).default('mixed'),
   itemCount: z.union([z.literal(5), z.literal(8), z.literal(10)]).default(8),
@@ -76,6 +77,7 @@ const studioStateSchema = z.object({
 type StudioState = z.infer<typeof studioStateSchema>;
 
 const initialStudio: StudioState = {
+  autoBooted: false,
   mode: 'mixed',
   itemCount: 8,
   interest: '',
@@ -231,6 +233,7 @@ export function GeneralizeStudio({
         save((prev) => ({
           ...prev,
           sessionId: newSessionId,
+          autoBooted: true,
           round: nextRound,
           entries: localEntries,
           answers: {},
@@ -278,6 +281,7 @@ export function GeneralizeStudio({
             save((prev) => ({
               ...prev,
               sessionId: newSessionId,
+              autoBooted: true,
               round: nextRound,
               entries: results,
               answers: {},
@@ -286,10 +290,12 @@ export function GeneralizeStudio({
               avoidTopics: [...new Set([...mergedAvoid, ...newTitles])].slice(-24),
             }));
             setShowKey(false);
-          } catch {
+          } catch (err) {
             if (!signal.aborted) {
+              const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
+              save((prev) => ({ ...prev, autoBooted: true }));
               setError(
-                '未能从 AI 模型生成泛化题（请检查右上角「模型设置」连接，或先点「本地随机抽一组」离线练习）。',
+                `未能从 AI 模型生成泛化题${detail}。请检查右上角「模型设置」，或先点「离线备用抽一组」练习。`,
               );
             }
           }
@@ -315,13 +321,14 @@ export function GeneralizeStudio({
     ],
   );
 
-  // Auto-generate on first open when entries are empty and AI is active!
-  const autoGenRef = useRef(false);
+  // Auto-generate on first open when entries are empty and AI is active (StrictMode-safe)!
   useEffect(() => {
-    if (autoGenRef.current || !ai || state.entries.length > 0 || busy) return;
-    autoGenRef.current = true;
-    runGenerate(true, true);
-  }, [ai, busy, runGenerate, state.entries.length]);
+    if (!ai || state.autoBooted || state.entries.length > 0 || busy) return;
+    const timer = window.setTimeout(() => {
+      runGenerate(true, true);
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [ai, busy, runGenerate, state.autoBooted, state.entries.length]);
 
   // Auto-sync generated sets & answers to persistent Local Archive!
   useEffect(() => {

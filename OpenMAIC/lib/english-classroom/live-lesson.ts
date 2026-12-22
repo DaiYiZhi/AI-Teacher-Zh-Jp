@@ -15,7 +15,7 @@ import {
   localPart,
   words,
 } from './practice';
-import { auditMcqQuality, auditPackMcqs, shouldRequireEnglishChoices } from './mcq-quality';
+import { auditMcqQuality, auditPackDifficulty, shouldRequireEnglishChoices } from './mcq-quality';
 import { material, removeTerm } from './tutorial';
 import { themes, type Line } from './themes';
 import {
@@ -148,37 +148,49 @@ export const liveSessionContextSchema = z.object({
 });
 export type LiveSessionContext = z.infer<typeof liveSessionContextSchema>;
 
+function optField<T extends z.ZodTypeAny>(schema: T) {
+  return z.preprocess(
+    (v) => (v === null || v === '' || (Array.isArray(v) && v.length === 0) ? undefined : v),
+    schema.optional(),
+  );
+}
+
 export const liveGeneratedVocabSchema = z.object({
   term: z.string().trim().min(1).max(80),
   gloss: z.string().trim().min(1).max(120),
   sentence: z.string().trim().min(4).max(280),
   translation: z.string().trim().min(2).max(280),
-  distractors: z.array(z.string().trim().min(1).max(80)).min(3).max(3).optional(),
+  distractors: optField(
+    z.preprocess(
+      (v) => (Array.isArray(v) ? v.slice(0, 3) : v),
+      z.array(z.string().trim().min(1).max(80)).min(3).max(3),
+    ),
+  ),
 });
 
 export const liveGeneratedRoleTurnSchema = z.object({
   partnerEn: z.string().trim().min(4).max(420),
-  taskZh: z.string().trim().min(6).max(220),
+  taskZh: z.string().trim().min(4).max(220),
   sampleEn: z.string().trim().min(4).max(420),
 });
 
 export const liveGeneratedBundleSchema = z.object({
   topicTitle: z.string().trim().min(2).max(140),
   genreLabel: z.string().trim().min(2).max(80),
-  scenarioZh: z.string().trim().max(320).optional(),
-  primaryPack: packSchema.optional(),
-  secondaryPack: packSchema.optional(),
-  vocabCards: z.array(liveGeneratedVocabSchema).max(4).optional(),
-  roleplayTurns: z.array(liveGeneratedRoleTurnSchema).min(3).max(5).optional(),
-  grammarTrap: itemSchema.optional(),
-  chunkSentence: z
-    .object({
+  scenarioZh: optField(z.string().trim().max(320)),
+  primaryPack: optField(packSchema),
+  secondaryPack: optField(packSchema),
+  vocabCards: optField(z.array(liveGeneratedVocabSchema).max(4)),
+  roleplayTurns: optField(z.array(liveGeneratedRoleTurnSchema).min(3).max(5)),
+  grammarTrap: optField(itemSchema),
+  chunkSentence: optField(
+    z.object({
       en: z.string().trim().min(6).max(220),
       zh: z.string().trim().min(2).max(220),
-    })
-    .optional(),
-  shadowLine: z.string().trim().max(260).optional(),
-  exitItem: itemSchema.optional(),
+    }),
+  ),
+  shadowLine: optField(z.string().trim().max(260)),
+  exitItem: optField(itemSchema),
 });
 
 export type LiveGeneratedBundle = z.infer<typeof liveGeneratedBundleSchema>;
@@ -216,10 +228,11 @@ export function validateLiveGeneratedBundle(
       if (words(p.source).length < minW || p.items.length < 4) return false;
       if (rank >= 2 && p.source.split(/\n\s*\n/).filter((x) => x.trim()).length < 2) return false;
       if (
-        !auditPackMcqs(p.source, p.items, {
+        !auditPackDifficulty(p.source, p.items, {
           requireEnglishChoices,
           checkParaphrase: true,
           level: unit.level,
+          mode: 'reading',
         }).ok
       )
         return false;
@@ -231,16 +244,17 @@ export function validateLiveGeneratedBundle(
 
     if (unit.skill === 'listening') {
       const p1 = b.primaryPack;
-      const p2 = b.secondaryPack;
-      if (!p1 || !p2) return false;
-      for (const p of [p1, p2]) {
+      if (!p1) return false;
+      const packsToCheck = b.secondaryPack ? [p1, b.secondaryPack] : [p1];
+      for (const p of packsToCheck) {
         if (!p.source.trim() || /\p{Script=Han}/u.test(p.source)) return false;
         if (words(p.source).length < 25 || p.items.length < 3) return false;
         if (
-          !auditPackMcqs(p.source, p.items, {
+          !auditPackDifficulty(p.source, p.items, {
             requireEnglishChoices,
             checkParaphrase: false,
             level: unit.level,
+            mode: 'listening',
           }).ok
         )
           return false;
@@ -248,7 +262,8 @@ export function validateLiveGeneratedBundle(
           if (q.kind === 'gap' && !hasGapEvidence(p.source, q.answer)) return false;
         }
       }
-      if (answerKey(p1.source) === answerKey(p2.source)) return false;
+      if (b.secondaryPack && answerKey(p1.source) === answerKey(b.secondaryPack.source))
+        return false;
       return true;
     }
 

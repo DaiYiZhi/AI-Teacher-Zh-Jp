@@ -13,7 +13,11 @@ import {
   type Item,
   type Pack,
 } from './course';
-import { auditMcqQuality, shouldRequireEnglishChoices } from './mcq-quality';
+import {
+  auditGapQuality,
+  auditMcqQuality,
+  shouldRequireEnglishChoices,
+} from './mcq-quality';
 
 export const scopes = ['current', 'module', 'review', 'weak'] as const;
 export type Scope = (typeof scopes)[number];
@@ -633,6 +637,15 @@ export function generatedPack(plan: ReturnType<typeof authoringPlan>) {
             (q.choices.includes('TRUE') || q.choices.includes('YES'));
           if (isJudgement) {
             if (q.choices!.length !== 3) return false;
+            if (
+              ['listening', 'reading'].includes(skill) &&
+              !auditMcqQuality(p.source, q, {
+                checkParaphrase: skill === 'reading',
+                level: plan.level,
+              }).ok
+            ) {
+              return false;
+            }
           } else {
             if (!q.choices || q.choices.length < 4) {
               // Regular exam MCQs must have at least 4 distinct options (no 2-choice / 3-choice shortcuts!)
@@ -654,7 +667,11 @@ export function generatedPack(plan: ReturnType<typeof authoringPlan>) {
           q.kind === 'gap' &&
           ['listening', 'reading'].includes(skill) &&
           p.source &&
-          !gapInSource(p.source, q.answer)
+          (!gapInSource(p.source, q.answer) ||
+            !auditGapQuality(p.source, q, {
+              level: plan.level,
+              mode: skill as 'reading' | 'listening',
+            }).ok)
         )
           return false;
       }
@@ -759,6 +776,15 @@ export function validateGeneralizedSet(
           (q.choices.includes('TRUE') || q.choices.includes('YES'));
         if (isJudgement) {
           if (q.choices!.length !== 3) return false;
+          if (
+            !auditMcqQuality(pack.source, q, {
+              requireEnglishChoices,
+              checkParaphrase: mode === 'reading',
+              level,
+            }).ok
+          ) {
+            return false;
+          }
         } else {
           if (!q.choices || q.choices.length < 4) return false;
           if (
@@ -775,10 +801,11 @@ export function validateGeneralizedSet(
       if (q.kind === 'gap') {
         if (!words(q.answer).length || /[|／/]/u.test(q.answer)) return false;
         if (!gapInSource(pack.source, q.answer)) return false;
+        if (!auditGapQuality(pack.source, q, { level, mode }).ok) return false;
       }
     }
     return true;
-  }, '泛化生成的语篇长度、段落结构、英文四选一、反关键词同义替换或干扰项质量未达标');
+  }, '泛化生成的语篇长度、段落结构、英文四选一、反直查同义替换或填空改写质量未达标');
 }
 
 export function inferProgressLevel(

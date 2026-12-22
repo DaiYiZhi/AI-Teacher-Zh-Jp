@@ -104,7 +104,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '原木屋顶得到保留，租用房间无法证明授课者身份。',
   ],
   sleep: [
-    'The difference between classes diminished later in the day.',
+    'Any initial advantage in early attention faded as schedules progressed.',
     'Both groups started lessons at their normal time.',
     'The experiment lasted a full school term.',
     '只有一组推迟开课，下午差距缩小。',
@@ -242,7 +242,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '审批附带通行条件，部分用地留作公共庭院。',
   ],
   conference: [
-    'The lecturer revised the explanation after examining new measurements.',
+    'Fresh data prompted the speaker to rethink the original account.',
     'The later measurements confirmed a substantial loss of nutrients.',
     'The study was financed by local farmers.',
     '测量没有发现显著养分流失，解释转向降雨时机。',
@@ -254,13 +254,13 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '员工供暖费增加，统一补贴对部分家庭不足。',
   ],
   nutrition: [
-    'The advertised change coincided with a change in the recommended serving.',
+    'The headline reduction appeared alongside a smaller suggested portion size.',
     'Testing detected a fall in sugar concentration.',
     'Consumers bought fewer units following the relabelling.',
     '份量缩小，浓度未变，没有销售数据。',
   ],
   funding: [
-    'The sponsors influenced the selection of research topics.',
+    'Financial backers shaped which questions teams chose to investigate.',
     'Investigators surrendered control of publication to sponsors.',
     'Grants were allocated by a secret ballot.',
     '议题受影响，但研究者仍掌握发表决定。',
@@ -344,7 +344,7 @@ export const evidence: Record<string, [string, string, string, string]> = {
     '改变语法仍可保留邀请功能，审校者存在分歧。',
   ],
   replication: [
-    'Prior familiarity with the task differed between participant groups.',
+    'The groups entered the exercise with unequal levels of earlier exposure.',
     'The replication produced a more precise effect estimate.',
     'The original study recruited twice as many participants.',
     '任务熟悉程度不同，复现研究的估计精度降低。',

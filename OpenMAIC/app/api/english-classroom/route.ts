@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { NextRequest } from 'next/server';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import { teach } from '@/lib/server/classroom-model';
-import { course, levels, packSchema, tracks } from '@/lib/english-classroom/course';
+import { course, levels, packSchema, tracks, type Skill } from '@/lib/english-classroom/course';
 import { material } from '@/lib/english-classroom/tutorial';
 import {
   authoringPlan,
@@ -26,7 +26,7 @@ import {
   validateLiveGeneratedBundle,
 } from '@/lib/english-classroom/live-lesson';
 
-export const maxDuration = 120;
+export const maxDuration = 600;
 
 const advice = z.object({
   tip: z.string().trim().min(2).max(700),
@@ -191,38 +191,43 @@ const generalizePrompt = `你是剑桥（KET/PET/FCE/CAE）与雅思（IELTS Aca
    - mode 为 "listening"：按录音顺序编排 itemCount 道题。优先考：说话人为何否决最初方案（四个选项都必须是录音里出现过的真实要素！）、双方真正达成共识的点、数据变化/改口后的最终值、态度隐含差异，再配 1–3 道原文词/数字笔记填空（gap）。
    - mode 为 "reading"：创作 2–4 段逻辑严密、用空行分隔的纯英文文章。优先考：特定细节的修辞作用（Why does the writer mention X in paragraph B?）、后段如何修正前段判断（How does paragraph C qualify paragraph A?）、隐含前提/推论（What is implied about...?）、代词/抽象名词指代、真正难辨的 TRUE/FALSE/NOT GIVEN（TRUE 必须同义改写；FALSE 仅反转一个范围/顺序/条件；NOT GIVEN 必须借用原文真词并仅向外多推一步合理常识，禁止编离谱无关句！），以及 1–2 道摘要填空（gap，答案必须是原文原词）。
 6. 每个常规 4 选 1 题都必须提供 **distractorNotes**（键为 3 个错误选项精确原文，值为简明中文标明具体陷阱类型）；why 须点明同义替换对应关系与最强干扰项的排雷要点。
+【核心原则三：B2 / C1 / C2 题目认知深度与文本难度同步铁律（严禁直查题！）】
+当 level 为 B2、C1 或 C2 时，**绝不允许出现能在原文里 Ctrl+F 直接找到答案的题目**：
+- **选择题**：严禁问“原文某段直接提到了什么事实”。必须考查跨句综合、隐含前提/推论（implied / assumption / underlying）、修辞作用（why does the writer mention X?）、段落逻辑修正（how does paragraph B qualify A?）、因果与相关辨析或作者保留态度（reservation / caveat）；正确项必须高层抽象改写，实词重合度低（严禁连续照搬 4 个以上原文词）。
+- **TRUE/FALSE/NOT GIVEN（或 YES/NO/NOT GIVEN）**：TRUE 陈述严禁照抄原文句式（必须跨词同义改写，与原文实词重合度 < 75%）；FALSE 须精准反转范围/条件/归属；NOT GIVEN 借用原文高频词向外仅多推一步。
+- **填空/摘要题（gap）**：**严禁抠掉原文句子里的一个词直接出题！** 题干必须是一句用完全不同句式与同义词重写的抽象概括句（与原文连续相同词不得超过 3 个，实词重合度 < 65%），但答案仍须是原文中可核验的 1–2 个精确英文词（对标雅思阅读 Summary Completion）。
 只返回纯 JSON 对象：
 {"topicTitle":"简洁鲜活的中文题材标题（用于后续去重）","genreLabel":"具体体裁标签","difficultyNote":"一句话说明本篇泛化考点与主要混淆陷阱","pack":${packFormat}}`;
 
-const liveAuthorPrompt = `你是剑桥（KET/PET/FCE/CAE）与雅思（IELTS）一对一实时私教课的主创课程设计师。学生每次点开一节课，你都要围绕该课的能力大纲（level、skill、topic、method、exam）**当场现做一整节完全原创、绝不与历史 avoidTopics 雷同的新课**。
+const liveAuthorHeader = `你是剑桥（KET/PET/FCE/CAE）与雅思（IELTS）一对一实时私教课的主创设计师。围绕当前课纲（level、skill、syllabusTopic、syllabusGoal、method、exam）**当场现做一节完全原创、绝不与历史 avoidTopics 雷同的新课**。
 【通用铁律】
-- 绝不照抄任何固定模板或给定示例（demo/contrast 仅作难度参考），构思一个具体、鲜活、贴近真实世界的全新切入点，起一个一目了然的中文 topicTitle（如“布里斯托社区共享工具库借用纠纷”“爱丁堡夜间火车改签与行李寄存”）。
-- A2 及以上的听力与阅读常规 4 选 1 题干和 4 个选项必须为纯英文；正确选项必须**同义改写**（禁连续照抄原文 5+ 词）；至少 2 个错误选项必须埋入原文真词做范围/主体/因果/改口微调；禁用极端荒诞词；四个选项长度与语气均衡，并附中文 distractorNotes 与 why。
-- 听读 gap 填空答案必须能在对应 source 英文原文中直接核验。
+- 构思具体、鲜活、贴近真实世界的全新切入点，起一个一目了然的中文 topicTitle，严禁与 avoidTopics 重复。
+- A2 及以上的听力与阅读常规 4 选 1 题干和 4 个选项必须为纯英文；正确选项必须**同义改写**（B2+ 禁连续照搬原文 4+ 词）；至少 2 个错误选项必须埋入原文真词做范围/主体/因果/改口微调；禁用极端荒诞词；四个选项长度与语气均衡，并附中文 distractorNotes 与 why。
+- **B2 / C1 / C2 严禁直查题**：选择题必须考推论、修辞目的、跨段修正与立场；TRUE/YES 陈述必须彻底同义改写；gap 填空题干必须用全新同义句重写（禁粘贴原句抠空，连续相同词 < 4 个），答案仍须能在对应 source 英文原文中直接核验。`;
 
-【按当前课 skill 精准输出对应完整课堂组件】
-1. 若 skill === "reading"：
-   - primaryPack：创作 2–4 段用空行分隔的纯英文文章 + 5 道混合考题（修辞目的/隐含推论/段落逻辑 4 选 1 + TRUE/FALSE/NOT GIVEN + 1–2 道原文原词 gap）；
-   - vocabCards：从刚写的文章里提炼 2 个最值得精讲的核心词块 [{"term":"文章原词","gloss":"语境中文义","sentence":"含该词的完整英文句","translation":"自然中文翻译","distractors":["同词性混淆词1","混淆词2","混淆词3"]}]；
-   - exitItem：{"kind":"open","prompt":"针对本篇文章核心观点与限定边界的读后概括题（中文说明）","answer":"2-3句地道英文参考概括","why":"概括得分要点"}。
-2. 若 skill === "listening"：
-   - primaryPack：第 1 段全新长听力（真实 A:/B: 多轮交锋对话或独白，含改口/方案否决，配 5 道按顺序排列的 4 选 1 + 原词/数字 gap）；
-   - secondaryPack：第 2 段**完全不同体裁与子场景**的拓展长听力（配 4 道 4 选 1 + gap，绝不复用第 1 段脚本）；
-   - shadowLine：从第 1 段录音中挑出 1 句含转折或核心决定的地道口语原句（25–130 字符，去掉 A:/B: 前缀）；
-   - exitItem：{"kind":"open","prompt":"听后口头复述任务（中文）","answer":"1-2句英文复述示范","why":"核对要点"}。
-3. 若 skill === "speaking"：
-   - scenarioZh：具体鲜活的一对一沟通情境、双方身份与现实小变故（中文，40–120 字）；
-   - vocabCards：本场景最实用的 2 个地道口语词块 [{"term":"词块","gloss":"中文义","sentence":"必须包含 term 的自然口语例句","translation":"中文翻译"}]；
-   - roleplayTurns：4 轮层层递进的外教/雅思口语考官纯英文台词 [{"partnerEn":"纯英文自然追问或突发变故台词（严禁含中文）","taskZh":"给学生的中文应答指引","sampleEn":"地道英文应答示范"}]；
-   - exitItem：{"kind":"open","prompt":"全新延伸角度的脱稿口语独白题","answer":"3-4句高分口语示范","why":"连贯与拓展要点"}。
-4. 若 skill === "writing"：
-   - grammarTrap：1 道针对本写作话题高频中式英语/语法盲区的 4 选 1 辨析题（kind="choice"，4 个高混淆选项 + distractorNotes + why）；
-   - chunkSentence：{"en":"1句6-14词的本话题高分地道英文示范句（纯英文）","zh":"对应准确中文句意"}（供课堂生成词块排雷拼句）；
-   - primaryPack：全新写作实战题组（若 exam 为 "Writing Task 1" 且 track 为 "Academic" 且有 minWords，source 首行写英文图表标题、次行写表头、后接 3–6 行竖线 | 分隔的原创统计数据表，items 放 1 道 kind="open" 图表写作题；若为其他带 minWords 的大作文/信件，items 放 1 道全新 kind="open" 真题；若无 minWords，items 放 3–4 道全新书面造句/改写练习）；
-   - exitItem：{"kind":"open","prompt":"针对本节主题的句式升格改写任务","answer":"高分升级英文示范句","why":"升级亮点解析"}。
-
-只返回纯 JSON 对象（不要输出多余字段或代码块）：
-{"topicTitle":"...","genreLabel":"...","scenarioZh":"...","primaryPack":${packFormat},"secondaryPack":...,"vocabCards":[...],"roleplayTurns":[...],"grammarTrap":...,"chunkSentence":...,"shadowLine":"...","exitItem":...}`;
+function liveAuthorPromptForSkill(skill: Skill): string {
+  if (skill === 'reading') {
+    return `${liveAuthorHeader}
+【本课为阅读专项（reading），只输出以下 5 个字段的纯 JSON（严禁输出无关字段）】
+{"topicTitle":"简洁鲜活的中文题材标题","genreLabel":"阅读体裁（如：科普报道 / 政策评论 / 职场通告）","primaryPack":${packFormat},"vocabCards":[{"term":"文章原词1","gloss":"语境中文义","sentence":"含该词的完整英文句","translation":"中文翻译","distractors":["同词性混淆词1","混淆词2","混淆词3"]},{"term":"文章原词2","gloss":"语境中文义","sentence":"含该词的完整英文句","translation":"中文翻译","distractors":["混淆词1","混淆词2","混淆词3"]}],"exitItem":{"kind":"open","prompt":"针对本文核心观点与限定边界的读后概括要求（中文）","answer":"2-3句地道英文参考概括","why":"概括得分要点"}}
+要求：primaryPack.source 为 2–3 段用空行分隔的纯英文文章（按级别控制篇幅）；primaryPack.items 包含 5 道混合考题（3–4 道英文 4 选 1 或 T/F/NG + 1–2 道原文原词 gap）。`;
+  }
+  if (skill === 'listening') {
+    return `${liveAuthorHeader}
+【本课为听力专项（listening），只输出以下 6 个字段的纯 JSON（严禁输出无关字段）】
+{"topicTitle":"简洁鲜活的中文题材标题","genreLabel":"双体裁长听力","primaryPack":${packFormat},"secondaryPack":${packFormat},"shadowLine":"从第1段录音挑出1句含转折或最终决定的地道英文原句（去掉A:/B:前缀）","exitItem":{"kind":"open","prompt":"听后口头复述任务（中文）","answer":"1-2句英文复述示范","why":"核对要点"}}
+要求：primaryPack 为第 1 段原创长听力（真实 A:/B: 多轮交锋对话或独白，含改口/否决，配 4–5 道 4 选 1 + 原词/数字 gap）；secondaryPack 为第 2 段**不同体裁**的精简拓展听力（100–180 词，配 3 道 4 选 1 + gap，绝不复用第 1 段脚本）。`;
+  }
+  if (skill === 'speaking') {
+    return `${liveAuthorHeader}
+【本课为口语专项（speaking），只输出以下 6 个字段的纯 JSON（严禁输出无关字段）】
+{"topicTitle":"简洁鲜活的中文口语场景标题","genreLabel":"一对一情景连麦","scenarioZh":"具体鲜活的一对一沟通情境、双方身份与现实小变故（中文，40–100字）","vocabCards":[{"term":"本场景实用口语词块1","gloss":"中文义","sentence":"必须包含该词块的自然口语英文例句","translation":"中文翻译"},{"term":"口语词块2","gloss":"中文义","sentence":"必须包含该词块的自然口语英文例句","translation":"中文翻译"}],"roleplayTurns":[{"partnerEn":"第1轮外教/考官纯英文自然开场提问（严禁夹中文）","taskZh":"第1轮给学生的中文应答指引","sampleEn":"地道英文应答示范"},{"partnerEn":"第2轮纯英文追问细节","taskZh":"第2轮中文指引","sampleEn":"示范"},{"partnerEn":"第3轮纯英文提出突发变故或反方质疑","taskZh":"第3轮中文指引","sampleEn":"示范"},{"partnerEn":"第4轮纯英文收束追问","taskZh":"第4轮中文指引","sampleEn":"示范"}],"exitItem":{"kind":"open","prompt":"全新延伸角度的脱稿口语独白题","answer":"3-4句高分口语示范","why":"连贯与拓展要点"}}`;
+  }
+  return `${liveAuthorHeader}
+【本课为写作专项（writing），只输出以下 6 个字段的纯 JSON（严禁输出无关字段）】
+{"topicTitle":"简洁鲜活的中文写作课题标题","genreLabel":"写作与句法实战","grammarTrap":{"kind":"choice","prompt":"针对本话题高频语法/中式英语盲区的辨析题干","choices":["高混淆项A","高混淆项B","高混淆项C","高混淆项D"],"distractorNotes":{"错误项1":"陷阱说明","错误项2":"陷阱说明","错误项3":"陷阱说明"},"answer":"唯一正确项","why":"语法与语境详解"},"chunkSentence":{"en":"1句6-14词的本话题地道纯英文示范句","zh":"对应准确中文句意"},"primaryPack":${packFormat},"exitItem":{"kind":"open","prompt":"针对本节主题的句式升格改写任务","answer":"高分升级英文示范句","why":"升级亮点解析"}}
+要求：若 exam 为 "Writing Task 1" 且 track 为 "Academic" 且有 minWords，primaryPack.source 首行写英文图表标题、次行写表头、后接 3–5 行竖线 | 分隔的原创统计数据表，items 放 1 道 kind="open" 图表写作题；若为其他带 minWords 的大作文/信件，source 为空字符串，items 放 1 道全新 kind="open" 真题；若无 minWords，items 放 3 道全新书面造句/改写练习。`;
+}
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
@@ -250,7 +255,7 @@ export async function POST(req: NextRequest) {
         },
         validateGeneralizedSet(data.level, data.mode, data.itemCount, data.avoidTopics),
         undefined,
-        '命题质检未通过：A2+ 听读题干与4个选项必须为纯英文；正确项须同义改写（严禁照搬原文 5+ 连续词或明显高于干扰项关键词重合度）；至少 2 个干扰项须复用原文真词并做范围/主体/因果微调；严禁极端荒诞词、严禁长度失衡；补全中文 distractorNotes 与 why。',
+        '命题质检未通过：A2+ 听读题干与4个选项必须为纯英文；B2+ 严禁直查题（正确项禁止照搬原文 4+ 连续词或高重合度；TRUE/YES 须彻底同义改写；gap 填空题干须重写为摘要句，禁直接抠原文句子）；干扰项须含原文真词微调、禁用极端荒诞词、保持长度均衡；补全中文 distractorNotes 与 why。',
         'english-classroom',
       );
     }
@@ -261,7 +266,7 @@ export async function POST(req: NextRequest) {
         req,
         body,
         'scene-content',
-        liveAuthorPrompt,
+        liveAuthorPromptForSkill(unit.skill),
         {
           track: unit.exam ? data.track : undefined,
           level: unit.level,
@@ -278,7 +283,7 @@ export async function POST(req: NextRequest) {
         },
         validateLiveGeneratedBundle(unit, data.track, data.avoidTopics),
         undefined,
-        '请按当前课 skill 完整输出原创课堂 JSON：确保与 avoidTopics 不重样，A2+ 听读四选一为纯英文且正确项同义改写、干扰项含原文真词微调、填空答案可在原文核验。',
+        '请按当前课 skill 完整输出原创课堂 JSON：确保与 avoidTopics 不重样；A2+ 听读四选一为纯英文且正确项同义改写；B2+ 严禁直查题（TRUE/YES 须同义改写，gap 题干须全新摘要改写禁抠原句）；干扰项含原文真词微调；填空答案可在原文核验。',
         'english-classroom',
       );
     }

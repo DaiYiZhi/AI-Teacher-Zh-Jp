@@ -14,6 +14,8 @@ import { classroomPath, classroomKey } from '@/lib/classroom-path';
 import { teacherModelHeaders } from '@/lib/pronunciation/feedback';
 import { recordWav } from '@/lib/pronunciation/local-client';
 import { takeDictation } from '@/lib/japanese-classroom/client';
+import { getActiveClassroomThinkingConfig } from '@/lib/japanese-classroom/thinking';
+import type { ThinkingConfig } from '@/lib/types/provider';
 import { getRecording, readEnglish, stopReading, type EnglishVoice } from './audio';
 import {
   answerKey,
@@ -68,15 +70,43 @@ export function useSaved<T>(
   return [state, setState, error];
 }
 
-async function request<T>(payload: Record<string, unknown>, signal: AbortSignal) {
+const FAST_AUTHORING_THINKING: ThinkingConfig = {
+  mode: 'enabled',
+  enabled: true,
+  effort: 'low',
+  level: 'low',
+  budgetTokens: 1024,
+};
+
+async function request<T>(
+  payload: Record<string, unknown>,
+  signal: AbortSignal,
+  timeoutMs = 600_000,
+) {
+  const action = payload.action;
+  const thinkingConfig =
+    action === 'turn' || action === 'coach'
+      ? getActiveClassroomThinkingConfig()
+      : FAST_AUTHORING_THINKING;
+  const bodyPayload = thinkingConfig ? { ...payload, thinkingConfig } : payload;
+
   const result = await fetch(classroomPath('/api/english-classroom'), {
     method: 'POST',
     headers: teacherModelHeaders(),
-    body: JSON.stringify(payload),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+    body: JSON.stringify(bodyPayload),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
   });
-  if (!result.ok) throw new Error('model unavailable');
-  return (await result.json()).result as T;
+  const json = (await result.json().catch(() => null)) as
+    | { result?: T; error?: { message?: string } | string }
+    | null;
+  if (!result.ok) {
+    const errMsg =
+      typeof json?.error === 'string'
+        ? json.error
+        : json?.error?.message || `模型请求失败 (HTTP ${result.status})`;
+    throw new Error(errMsg);
+  }
+  return json?.result as T;
 }
 
 function generationRequest(
@@ -203,35 +233,64 @@ export const turnSchema = z.object({
 export function useOperation() {
   const current = useRef<AbortController | null>(null);
   const [pending, setPending] = useState('');
-  useEffect(() => () => current.current?.abort(), []);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+
+  useEffect(
+    () => () => {
+      current.current?.abort();
+      current.current = null;
+    },
+    [],
+  );
+
   function cancel() {
     current.current?.abort();
     current.current = null;
     setPending('');
+    setStartedAt(null);
   }
+
   async function run(label: string, work: (signal: AbortSignal) => Promise<void>) {
-    if (current.current) return;
+    if (current.current && !current.current.signal.aborted) return;
     const ctl = new AbortController();
     current.current = ctl;
     setPending(label);
+    setStartedAt(Date.now());
     try {
       await work(ctl.signal);
     } finally {
-      if (!ctl.signal.aborted) {
+      // Always release the controller slot if we still own it (including after StrictMode abort!)
+      if (current.current === ctl) {
         current.current = null;
         setPending('');
+        setStartedAt(null);
       }
     }
   }
-  return { pending, run, cancel };
+
+  return { pending, startedAt, run, cancel };
 }
 
 export function Pending({ operation }: { operation: ReturnType<typeof useOperation> }) {
-  return operation.pending ? (
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const { pending, startedAt, cancel } = operation;
+
+  useEffect(() => {
+    if (!pending || !startedAt) return;
+    const update = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [pending, startedAt]);
+
+  return pending ? (
     <div className={styles.status} role="status">
       <Loader2 className="animate-spin" size={15} />
-      {operation.pending}
-      <button type="button" onClick={operation.cancel}>
+      <span>
+        {pending}
+        {startedAt ? `（已用时 ${elapsedSec}s）` : ''}
+      </span>
+      <button type="button" onClick={cancel}>
         取消
       </button>
     </div>

@@ -272,7 +272,7 @@ export function buildReadingLocatePacks(
         })()
       : academic
         ? (() => {
-            const ans = 'To set out baseline observations alongside limiting conditions';
+            const ans = 'To pair core findings with the boundaries that shape how they apply';
             const d1 = 'To trace changes in public spending across several decades';
             const d2 = 'To compare two competing surveys using identical sample sizes';
             const d3 = 'To propose a new schedule replacing an earlier arrangement';

@@ -92,6 +92,17 @@ export function isJudgementItem(item: Item): boolean {
   );
 }
 
+export function isAdvancedLevel(level?: Level): boolean {
+  return Boolean(level && ['B2', 'C1', 'C2'].includes(level));
+}
+
+function contentOverlapRatio(sourceStemSet: Set<string>, text: string): number {
+  const stems = contentStems(text);
+  if (!stems.length) return 0;
+  const hits = stems.filter((s) => sourceStemSet.has(s)).length;
+  return hits / stems.length;
+}
+
 export interface McqAuditOptions {
   /** Rejects Chinese text inside MCQ choices (used for AI generalized sets at A2+). */
   requireEnglishChoices?: boolean;
@@ -107,22 +118,56 @@ export interface McqAuditResult {
 }
 
 /**
- * Audits a single MCQ choice item for real-exam distractor quality:
+ * Audits a single MCQ choice or TRUE/FALSE/NOT GIVEN item for real-exam quality:
  * - Zero cartoon/absurd throwaway distractors
  * - Zero asymmetric extreme-modifier giveaways (all 3 distractors absolute vs hedged answer)
  * - Zero glaring answer-length giveaway
  * - Zero verbatim keyword-spotting giveaway on reading/listening comprehension
+ * - At B2/C1/C2: stricter paraphrase requirement (no 4+ word verbatim answer copies,
+ *   no dominating lexical overlap, and no literal-copy TRUE/YES judgement statements!)
  */
 export function auditMcqQuality(
   source: string,
   item: Item,
   options: McqAuditOptions = {},
 ): McqAuditResult {
-  if (item.kind !== 'choice' || !item.choices || item.choices.length < 4 || isJudgementItem(item)) {
+  if (item.kind !== 'choice' || !item.choices) {
     return { ok: true, reasons: [] };
   }
 
   const reasons: string[] = [];
+  const advanced = isAdvancedLevel(options.level);
+
+  // At B2+, TRUE/YES judgement statements must paraphrase the text rather than copy it verbatim.
+  if (isJudgementItem(item)) {
+    if (options.checkParaphrase && advanced && source.trim()) {
+      const ans = item.answer.toUpperCase();
+      if (ans === 'TRUE' || ans === 'YES') {
+        const sourceRaw = tokenizeRaw(source);
+        if (sourceRaw.length >= 55) {
+          const promptText = item.prompt.replace(
+            /^do the following statements agree with the passage\??\s*/i,
+            '',
+          );
+          const promptRaw = tokenizeRaw(promptText);
+          if (promptRaw.length >= 5 && !/\p{Script=Han}/u.test(promptText)) {
+            const sourceStemSet = new Set(contentStems(source));
+            const run = longestVerbatimRun(sourceRaw, promptRaw);
+            const overlap = contentOverlapRatio(sourceStemSet, promptText);
+            if (run >= 5 || overlap >= 0.78) {
+              reasons.push('literal_tfng_lookup');
+            }
+          }
+        }
+      }
+    }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  if (item.choices.length < 4) {
+    return { ok: true, reasons: [] };
+  }
+
   const answer = item.answer;
   const distractors = item.choices.filter((c) => c !== answer);
 
@@ -180,15 +225,8 @@ export function auditMcqQuality(
 
     if (isMultiWordEnglish) {
       const sourceStemSet = new Set(contentStems(source));
-      const overlapRatio = (text: string): number => {
-        const stems = contentStems(text);
-        if (!stems.length) return 0;
-        const hits = stems.filter((s) => sourceStemSet.has(s)).length;
-        return hits / stems.length;
-      };
-
-      const ansOverlap = overlapRatio(answer);
-      const distOverlaps = distractors.map(overlapRatio);
+      const ansOverlap = contentOverlapRatio(sourceStemSet, answer);
+      const distOverlaps = distractors.map((d) => contentOverlapRatio(sourceStemSet, d));
       const maxDistOverlap = Math.max(...distOverlaps);
       const avgDistOverlap =
         distOverlaps.reduce((sum, v) => sum + v, 0) / Math.max(1, distOverlaps.length);
@@ -198,16 +236,61 @@ export function auditMcqQuality(
         ...distractors.map((d) => longestVerbatimRun(sourceRaw, tokenizeRaw(d))),
       );
 
-      // Copying a 5+ word contiguous passage clause in the correct answer while distractors don't
-      if (ansRun >= 5 && ansRun > maxDistRun) {
+      // Stricter anti-direct-lookup ceilings at B2/C1/C2:
+      const runLimit = advanced ? 4 : 5;
+      if (ansRun >= runLimit && ansRun > maxDistRun) {
         reasons.push('verbatim_clause_giveaway');
       }
 
-      // High lexical overlap strictly isolated to the correct answer = textbook keyword spotting
-      if (ansOverlap >= 0.65 && ansOverlap >= maxDistOverlap + 0.25 && avgDistOverlap < 0.4) {
+      if (
+        advanced
+          ? ansOverlap >= 0.55 && ansOverlap >= maxDistOverlap + 0.15
+          : ansOverlap >= 0.65 && ansOverlap >= maxDistOverlap + 0.25 && avgDistOverlap < 0.4
+      ) {
         reasons.push('keyword_spotting_giveaway');
       }
     }
+  }
+
+  return { ok: reasons.length === 0, reasons };
+}
+
+/**
+ * Audits gap / summary-completion prompts at B2/C1/C2 so learners cannot just Ctrl+F
+ * a verbatim passage sentence with one blanked-out word.
+ */
+export function auditGapQuality(
+  source: string,
+  item: Item,
+  options: { level?: Level; mode?: 'reading' | 'listening' } = {},
+): McqAuditResult {
+  if (item.kind !== 'gap' || !isAdvancedLevel(options.level) || !source.trim()) {
+    return { ok: true, reasons: [] };
+  }
+  const sourceRaw = tokenizeRaw(source);
+  if (sourceRaw.length < 60) return { ok: true, reasons: [] };
+
+  // Strip instruction notes like "(ONE WORD)" before measuring overlap with the passage.
+  const stem = item.prompt
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/___+/g, ' ')
+    .trim();
+  if (!stem || /\p{Script=Han}/u.test(stem)) {
+    return { ok: true, reasons: [] };
+  }
+
+  const stemRaw = tokenizeRaw(stem);
+  if (stemRaw.length < 5) return { ok: true, reasons: [] };
+
+  const reasons: string[] = [];
+  const sourceStemSet = new Set(contentStems(source));
+  const run = longestVerbatimRun(sourceRaw, stemRaw);
+  const overlap = contentOverlapRatio(sourceStemSet, stem);
+  const runLimit = options.mode === 'listening' ? 5 : 4;
+  const overlapLimit = options.mode === 'listening' ? 0.78 : 0.65;
+
+  if (run >= runLimit || overlap >= overlapLimit) {
+    reasons.push('verbatim_gap_prompt');
   }
 
   return { ok: reasons.length === 0, reasons };
@@ -226,6 +309,21 @@ export function auditPackMcqs(
   for (const item of items) {
     const res = auditMcqQuality(source, item, options);
     if (!res.ok) allReasons.push(...res.reasons);
+  }
+  return { ok: allReasons.length === 0, reasons: [...new Set(allReasons)] };
+}
+
+export function auditPackDifficulty(
+  source: string,
+  items: Item[],
+  options: McqAuditOptions & { mode?: 'reading' | 'listening' } = {},
+): McqAuditResult {
+  const allReasons: string[] = [];
+  for (const item of items) {
+    const mcqRes = auditMcqQuality(source, item, options);
+    if (!mcqRes.ok) allReasons.push(...mcqRes.reasons);
+    const gapRes = auditGapQuality(source, item, { level: options.level, mode: options.mode });
+    if (!gapRes.ok) allReasons.push(...gapRes.reasons);
   }
   return { ok: allReasons.length === 0, reasons: [...new Set(allReasons)] };
 }

@@ -839,7 +839,7 @@ function advanced(track: Track): LessonContent[] {
               ),
               pick(
                 'Best heading for paragraph C',
-                'A partial solution for ice-covered waters',
+                'Gradual progress where frozen seas restrict vessels',
                 ['Replacing acoustic pulses with weighted lines', 'Unlimited range achieved by new vessels', 'Why polar mapping has been abandoned'],
                 '水下自主航行器开始填补冰下盲区，但电池续航仍限制走廊宽度（partial solution）。',
               ),
@@ -1118,7 +1118,11 @@ function advanced(track: Track): LessonContent[] {
       [
         pack(
           'Report A. Annual museum visits rose by 18% in the twelve months after general admission became free. Turnstile sensors count total entries, including repeated visits by the same person.\n\nReport B. Over the identical twelve-month window, an independent household survey found virtually no change in the proportion of city residents who visited the museum at least once.',
-          fact('Report A counts repeat visits.', 'TRUE', 'entries, including repeated visits 明确统计总入场人次。'),
+          fact(
+            'Report A includes multiple trips made by the same visitor in its annual total.',
+            'TRUE',
+            'entries, including repeated visits 明确统计总入场人次。',
+          ),
           fact('More than half of city residents visited the museum for the first time.', 'NOT GIVEN', '两份报告均未披露首次到访居民是否过半。'),
           pick(
             'Which explanation best reconciles the two reports without contradiction?',

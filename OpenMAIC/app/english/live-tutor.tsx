@@ -457,7 +457,6 @@ export function LiveTutor({
   }, [onConsumeReplay, replayRecord, s.variant, save, unit.id]);
 
   // Auto-author a brand-new AI lesson immediately on first open when AI mode is active!
-  const autoAuthorRef = useRef<string>('');
   const runFreshAiLesson = useCallback(
     (nextVariant: number) => {
       const newSessionId = createArchiveSessionId(`live-${unit.id}`);
@@ -508,10 +507,11 @@ export function LiveTutor({
             };
             save(freshState);
             persistLiveSessionToArchive(freshState, freshPlan);
-          } catch {
+          } catch (err) {
             if (!signal.aborted) {
+              const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
               setStatusNotice(
-                '暂未连通 AI 模型，已临时载入离线备用课；配置右上角「模型设置」后点「AI 现做全新一课」即可实时现编。',
+                `本次 AI 现做未能完成${detail}，已先载入离线备用课；检查右上角「模型设置」或直接点「AI 现做全新一课」即可重试。`,
               );
               save((prev) => ({
                 ...prev,
@@ -526,6 +526,8 @@ export function LiveTutor({
     [ai, op, persistLiveSessionToArchive, progress, save, track, unit],
   );
 
+  // StrictMode-safe delayed auto-boot: Mount #1's timer is cancelled cleanly on simulated unmount,
+  // and Mount #2 fires once after Zustand provider settings hydrate.
   useEffect(() => {
     if (
       !ai ||
@@ -537,10 +539,10 @@ export function LiveTutor({
     ) {
       return;
     }
-    const bootKey = `${scopeKey}:${unit.id}`;
-    if (autoAuthorRef.current === bootKey) return;
-    autoAuthorRef.current = bootKey;
-    runFreshAiLesson((s.variant + 1) % 9999);
+    const timer = window.setTimeout(() => {
+      runFreshAiLesson((s.variant + 1) % 9999);
+    }, 50);
+    return () => window.clearTimeout(timer);
   }, [
     ai,
     op.pending,
@@ -550,8 +552,6 @@ export function LiveTutor({
     s.outcomes,
     s.taskIndex,
     s.variant,
-    scopeKey,
-    unit.id,
   ]);
 
   // Keep archive snapshot synced whenever answers, outcomes, roleplay turns, or completion change
@@ -570,7 +570,6 @@ export function LiveTutor({
   ]);
 
   // Auto-greet on first class of the day when AI is enabled and at task 0 untouched
-  const greetedRef = useRef<string>('');
   useEffect(() => {
     if (
       s.finished ||
@@ -579,50 +578,51 @@ export function LiveTutor({
       s.history.length > 0 ||
       !ai ||
       (!s.aiBundle && !s.autoBooted) ||
-      currentTask.phase !== 'warmup'
+      currentTask.phase !== 'warmup' ||
+      op.pending
     )
       return;
-    const guardId = `${unit.id}-${s.variant}-${teachingMode}`;
-    if (greetedRef.current === guardId) return;
-    greetedRef.current = guardId;
 
     const daily = readEnDaily();
     const today = localToday();
     const isFirstClassToday = daily.warmupDoneDate !== today;
     if (!isFirstClassToday) return;
 
-    void op.run('外教正在连麦准备破冰…', async (signal) => {
-      try {
-        const reply = await askLiveTutorTurn(
-          {
-            track,
-            id: unit.id,
-            variant: (s.variant % 9999) + 1,
-            phase: 'warmup',
-            taskTitle: currentTask.title,
-            taskGoal: currentTask.goal,
-            card,
-            student: '[START_LESSON]',
-            attemptCount: 0,
-            eventType: 'start_lesson',
-            teachingMode,
-            sessionContext: {
-              today,
-              timeOfDay: currentTimeOfDay(),
-              isFirstClassToday: true,
-              dailyWarmupDone: false,
+    const timer = window.setTimeout(() => {
+      void op.run('外教正在连麦准备破冰…', async (signal) => {
+        try {
+          const reply = await askLiveTutorTurn(
+            {
+              track,
+              id: unit.id,
+              variant: (s.variant % 9999) + 1,
+              phase: 'warmup',
+              taskTitle: currentTask.title,
+              taskGoal: currentTask.goal,
+              card,
+              student: '[START_LESSON]',
+              attemptCount: 0,
+              eventType: 'start_lesson',
+              teachingMode,
+              sessionContext: {
+                today,
+                timeOfDay: currentTimeOfDay(),
+                isFirstClassToday: true,
+                dailyWarmupDone: false,
+              },
+              history: [],
             },
-            history: [],
-          },
-          signal,
-        );
-        if (signal.aborted) return;
-        save((prev) => ({ ...prev, utterance: reply }));
-        if (reply.en) speakEnglishLine(reply.en);
-      } catch {
-        /* stay silently on crisp local intro if model not configured yet */
-      }
-    });
+            signal,
+          );
+          if (signal.aborted) return;
+          save((prev) => ({ ...prev, utterance: reply }));
+          if (reply.en) speakEnglishLine(reply.en);
+        } catch {
+          /* stay silently on crisp local intro if model not configured yet */
+        }
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
   }, [
     ai,
     card,
@@ -1275,8 +1275,8 @@ export function LiveTutor({
     </section>
   );
 
-  // Initial AI live-authoring loading screen (avoids flashing static local content on open!)
-  if (ai && !s.aiBundle && !s.autoBooted && s.taskIndex === 0) {
+  // Initial AI live-authoring loading screen: ONLY shown while `op.pending` is actively running!
+  if (ai && !s.aiBundle && !s.autoBooted && s.taskIndex === 0 && op.pending) {
     return (
       <section className={styles.card}>
         <div className={styles.bar}>

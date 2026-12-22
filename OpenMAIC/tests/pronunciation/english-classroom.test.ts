@@ -665,9 +665,9 @@ describe('English teacher', () => {
           },
           {
             kind: 'gap',
-            prompt: 'Strong tidal ___ can carry buffered water away before larvae benefit. (ONE WORD)',
+            prompt: 'Because moving currents sweep improved seawater away quickly, local marine life may miss out during periods of strong ___. (ONE WORD)',
             answer: 'flushing',
-            why: '定位B段 strong tidal flushing can disperse the buffered water。',
+            why: '摘要改写对应B段：strong tidal flushing can disperse the buffered water before nearby shellfish larvae benefit。',
           },
           {
             kind: 'choice',
@@ -688,9 +688,9 @@ describe('English teacher', () => {
           },
           {
             kind: 'gap',
-            prompt: 'Kelp farms need neither freshwater nor ___. (ONE WORD)',
+            prompt: 'Cultivation runs cleanly without added irrigation or chemical ___. (ONE WORD)',
             answer: 'fertiliser',
-            why: '定位C段 Farms require no freshwater or fertiliser。',
+            why: '摘要改写对应C段：Farms require no freshwater or fertiliser。',
           },
         ],
       },
@@ -740,6 +740,63 @@ describe('English teacher', () => {
           ],
         },
       }).success,
+    ).toBe(false);
+    // Rejects literal Ctrl+F gap prompt copied directly from passage at B2+
+    expect(
+      genSchema.safeParse({
+        ...genReading,
+        pack: {
+          ...genReading.pack,
+          items: [
+            ...genReading.pack.items.slice(0, 2),
+            {
+              kind: 'gap',
+              prompt: 'Strong tidal ___ can disperse the buffered water before nearby shellfish larvae benefit. (ONE WORD)',
+              answer: 'flushing',
+              why: 'literal cloze',
+            },
+            ...genReading.pack.items.slice(3),
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    // Rejects literal TRUE T/F/NG judgement copied from passage at B2+
+    expect(
+      genSchema.safeParse({
+        ...genReading,
+        pack: {
+          ...genReading.pack,
+          items: [
+            {
+              kind: 'choice',
+              prompt: 'Rapidly growing seaweed absorbs dissolved carbon dioxide during daylight photosynthesis.',
+              choices: ['TRUE', 'FALSE', 'NOT GIVEN'],
+              answer: 'TRUE',
+              why: 'literal true',
+            },
+            ...genReading.pack.items.slice(1),
+          ],
+        },
+      }).success,
+    ).toBe(false);
+    // Rejects 4-word verbatim copy in B2+ MCQ answer
+    expect(
+      auditMcqQuality(
+        genReading.pack.source,
+        {
+          kind: 'choice',
+          prompt: 'What happens to seawater after sunset?',
+          choices: [
+            'It releases a portion of the gas back into surrounding currents',
+            'It eliminates carbon dioxide across every regional coast',
+            'It forces harvesters to pause seasonal food sales',
+            'It prevents university laboratories from using sensors',
+          ],
+          answer: 'It releases a portion of the gas back into surrounding currents',
+          why: 'test',
+        },
+        { checkParaphrase: true, level: 'B2' },
+      ).ok,
     ).toBe(false);
     // Rejects asymmetric extreme modifiers & absurd distractors
     expect(
@@ -859,7 +916,15 @@ describe('English teacher', () => {
       ).success,
     ).toBe(false);
 
-    callLLM.mockResolvedValueOnce({ text: JSON.stringify(liveBundle) });
+    callLLM.mockResolvedValueOnce({
+      text: JSON.stringify({
+        ...liveBundle,
+        secondaryPack: null,
+        grammarTrap: null,
+        roleplayTurns: null,
+        scenarioZh: '',
+      }),
+    });
     const liveAuthorRes = await ask({
       id: 'evidence',
       track: 'Academic',
@@ -867,6 +932,7 @@ describe('English teacher', () => {
       action: 'author_live',
       avoidTopics: ['Old topic'],
       seed: 42,
+      thinkingConfig: { mode: 'enabled', enabled: true, effort: 'low', budgetTokens: 1024 },
     });
     expect(liveAuthorRes.status).toBe(200);
     const authored = (await liveAuthorRes.json()).result;
