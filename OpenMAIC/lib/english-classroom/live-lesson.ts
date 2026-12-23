@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { englishSpeech } from '@/lib/audio/classroom-speech';
 import {
   answerKey,
   dataTable,
@@ -611,10 +612,10 @@ export function buildLiveLessonPlan(
 
     // Stage 3: Key Line Shadowing & Oral Recap
     const keyLine =
-      aiBundle?.shadowLine?.trim() ||
-      primaryPack.source
+      englishSpeech(aiBundle?.shadowLine ?? '').replace(/^[A-Z]:\s*/, '').trim() ||
+      englishSpeech(primaryPack.source)
         .split('\n')
-        .map((l) => l.replace(/^[AB]:\s*/, '').trim())
+        .map((l) => l.replace(/^[A-Z]:\s*/, '').trim())
         .find((l) => l.length >= 25 && l.length <= 140) ||
       unit.demo;
 

@@ -11,16 +11,13 @@ export type PartProgress = { done: number; total: number };
 /** Submit each listening passage intact whenever the selected endpoint permits it. */
 export function passageParts(raw: string, voice?: EnglishVoice): Part[] {
   const text = englishSpeech(raw);
-  const local = !voice || !!voice.offlineVoice || voice.providerId === 'browser-native-tts';
-  const limit = local
-    ? 9000
-    : (TTS_MAX_TEXT_LENGTH[voice.providerId] ??
-      (voice.providerId === 'lemonade-tts' && !voice.shared && voice.config?.isServerConfigured
-        ? 9000
-        : 4000));
-  // The built-in reference endpoint handles A/B labels itself. Other providers
-  // need separate speakers, so keep their turns independently retryable.
-  if (text.length <= limit && (local || !/\n[AB]:/m.test(text))) {
+  const local =
+    !voice || !!voice.engine || !!voice.offlineVoice || voice.providerId === 'browser-native-tts';
+  const nativeDialogue = local || (!voice.shared && voice.config?.englishDialogue);
+  const limit = nativeDialogue ? 9000 : (TTS_MAX_TEXT_LENGTH[voice.providerId] ?? 4000);
+  // Only the classroom engine understands the role IDs in a complete script.
+  const turns = text.match(/^[A-Z]:/gm)?.length ?? 0;
+  if (text.length <= limit && turns <= 40 && (nativeDialogue || !/\n[A-Z]:/.test(text))) {
     return [{ text, pauseBefore: 0 }];
   }
   return recordingParts(raw, 'paragraph', limit);
@@ -68,10 +65,10 @@ export function recordingParts(
 ): Part[] {
   const text = englishSpeech(raw);
   const parts: Part[] = [];
-  for (const turn of text.split(/(?=^[AB]:)/m)) {
+  for (const turn of text.split(/(?=^[A-Z]:)/m)) {
     // Repeat the label on every continuation so both local and shared voice
     // selection keep the same speaker. The synthesizer removes the label.
-    const label = turn.match(/^[AB]:[ \t]*/)?.[0] ?? '';
+    const label = turn.match(/^[A-Z]:[ \t]*/)?.[0] ?? '';
     for (const paragraph of paragraphs(turn.slice(label.length))) {
       let pauseBefore = parts.length ? 0.35 : 0;
       if (mode === 'paragraph' && label.length + paragraph.length <= target) {

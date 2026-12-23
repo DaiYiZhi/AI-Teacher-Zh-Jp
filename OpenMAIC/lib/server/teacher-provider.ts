@@ -5,7 +5,7 @@ import { resolveModelFromRequest } from '@/lib/server/resolve-model';
 import { fetchWithRedirectValidation } from './fetch-with-redirect-validation';
 import type { LlmStage } from './model-routes';
 import type { ClassroomLanguage, TeacherService, Speaker } from '@/lib/teacher-services';
-import { customChat, japaneseLocalSpeech } from '@/lib/teacher-services';
+import { customChat, englishLocalSpeech, japaneseLocalSpeech } from '@/lib/teacher-services';
 import { sharedCredential } from './teacher-credentials';
 import type { TTSModelConfig } from '@/lib/audio/types';
 import { resolveTTSModelForVoice } from '@/lib/audio/constants';
@@ -49,6 +49,17 @@ export function teacherSpeech(
   const providerId = connection.provider;
   if (isServerTTSProviderDisabled(providerId)) throw new Error('Speech provider disabled');
   const rate = Math.min(2, Math.max(0.5, speed));
+  if (connection.provider === englishLocalSpeech) {
+    if (speaker !== 'en' && speaker !== 'partner') throw new Error('Unknown English speaker');
+    return {
+      providerId: connection.provider,
+      modelId: connection.model,
+      voice: connection.voices[speaker],
+      partner: connection.voices[speaker === 'en' ? 'partner' : 'en'],
+      speed: rate,
+      signal,
+    } as const;
+  }
   if (connection.provider === japaneseLocalSpeech) {
     if (speaker !== 'ja' && speaker !== 'zh') throw new Error('Unknown local classroom speaker');
     return {

@@ -665,10 +665,18 @@ export function resolveProxy(providerId: string): string | undefined {
  * providers (`{ disabled: true }`). A force-disabled provider is reported as
  * disabled even when it is otherwise configured — disable wins (#665).
  */
-export function getServerTTSProviders(): Record<string, { disabled?: boolean }> {
+export function getServerTTSProviders() {
   const cfg = getConfig();
-  const result: Record<string, { disabled?: boolean }> = {};
-  for (const id of Object.keys(cfg.tts)) result[id] = {};
+  const result: Record<string, { disabled?: boolean; englishDialogue?: boolean }> = {};
+  // The bundled engine can switch voices within a single English passage.
+  // A generic OpenAI-compatible speech endpoint may read role IDs aloud.
+  const classroomEndpoint = process.env.JAPANESE_SPEECH_URL?.trim().replace(/\/+$/, '');
+  for (const [id, entry] of Object.entries(cfg.tts)) {
+    result[id] =
+      classroomEndpoint && entry.baseUrl?.replace(/\/+$/, '') === classroomEndpoint
+        ? { englishDialogue: true }
+        : {};
+  }
   for (const id of cfg.disabled.tts) result[id] = { disabled: true };
   return result;
 }

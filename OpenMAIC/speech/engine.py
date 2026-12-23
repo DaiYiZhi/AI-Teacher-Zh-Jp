@@ -254,6 +254,7 @@ def _fetch_clone_voices():
             if isinstance(data, dict) and data.get("ready"):
                 return {
                     "ready": True,
+                    "englishEngines": [v for v in ("f5", "fish", "s2pro") if v in data.get("englishEngines", [])],
                     "gpu": str(data.get("gpu") or data.get("device") or ""),
                     "activeHeavyEngine": str(data.get("activeHeavyEngine") or ""),
                     "warmingEngine": str(data.get("warmingEngine") or ""),
@@ -499,6 +500,7 @@ def list_local_voices():
         "zhVoices": zh_voices,
         "jaVoices": ja_voices,
         "allKokoroVoices": sorted(available_kokoro),
+        "englishEngines": ["kokoro", *clone_info.get("englishEngines", [])] if available_kokoro else [],
     }
 
 
@@ -775,31 +777,55 @@ def _synth_segment_pcm(text, language, speed=1.0, voice="", blend_voice="", blen
     return pcm, rate
 
 
-def _english_reading(text, speed, voice=""):
-    """Render a complete listening passage without speaking the role labels."""
+def english_turns(text, voice="", partner=""):
     first = (voice or "bf_emma").strip().lower()
     if not re.fullmatch(r"[ab][fm]_[a-z]+", first):
         raise ValueError("请选择 Kokoro 的美式或英式英语音色。")
     if first.startswith("a"):
-        lang, second = "en-us", "am_michael" if first.startswith("af_") else "af_heart"
+        second = "am_michael" if first.startswith("af_") else "af_heart"
     else:
-        lang, second = "en-gb", "bm_george" if first.startswith("bf_") else "bf_emma"
-    turns = re.split(r"(?m)(?=^[AB]:[ \t]*)", text.strip())
+        second = "bm_george" if first.startswith("bf_") else "bf_emma"
+    turns = re.split(r"(?m)(?=^[A-Z]:[ \t]*)", text.strip())
     if len(turns) > 41:
         raise ValueError("一次最多朗读 40 轮对话。")
-    parts = []
-    rate = 0
+    if partner:
+        if not re.fullmatch(r"[ab][fm]_[a-z]+", partner) or partner == first:
+            raise ValueError("请为英语对话选择不同的主声和搭档。")
+        second = partner
+    result = []
+    speakers = [first, second]
     for turn in turns:
-        line = re.sub(r"^[AB]:\s*", "", turn).strip()
+        label = re.match(r"^([A-Z]):\s*", turn)
+        index = ord(label[1]) - ord("A") if label else 0
+        line = turn[label.end():].strip() if label else turn.strip()
         if not re.search(r"[a-zA-Z0-9]", line):
             continue
-        speaker = second if turn.startswith("B:") else first
         with _KOKORO_LOCK:
             model = kokoro_core()
             if model is None:
                 raise ValueError("英语听力需要本机 Kokoro 模型。")
-            if voice and speaker not in model.get_voices():
+            if index >= len(speakers):
+                # Keep the same accent and a deterministic voice for each participant.
+                speakers.extend(sorted(v for v in model.get_voices()
+                                       if v.startswith((first[0] + "f_", first[0] + "m_"))
+                                       and v not in speakers))
+            speaker = speakers[index % len(speakers)]
+            if (voice or partner) and speaker not in model.get_voices():
                 raise ValueError("本机 Kokoro 没有该英语音色。")
+            result.append((speaker, line))
+    if not result:
+        raise ValueError("请提供英文朗读文本。")
+    return result
+
+
+def _english_reading(text, speed, voice="", partner=""):
+    """Render a complete listening passage without speaking the role labels."""
+    parts = []
+    rate = 0
+    for speaker, line in english_turns(text, voice, partner):
+        lang = "en-us" if speaker.startswith("a") else "en-gb"
+        with _KOKORO_LOCK:
+            model = kokoro_core()
             samples, hz = model.create(line, voice=speaker, speed=speed, lang=lang)
         if samples is None or len(samples) == 0 or not hz or (rate and rate != hz):
             raise ValueError("未能生成完整的英语录音。")
@@ -1052,8 +1078,13 @@ def synthesize_bilingual_wav(text, voice="", speed=1.0, blend_voice="", blend_ra
 
 
 def reference_wav_with_meta(
-    text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True
+    text, language="ja", voice="", speed=1.0, blend_voice="", blend_ratio=0.0, tone="calm", kanji_to_kana=True,
+    english_engine="", partner="", purpose="example", cancelled=None,
 ):
+    if language == "en" and english_engine:
+        from english_tts import render
+        pcm, rate, actual = render(text, voice, partner, speed, english_engine, purpose, cancelled)
+        return _pcm16_wav(pcm, rate), actual
     pcm, rate, actual = _synth_segment_pcm_meta(
         text,
         language,

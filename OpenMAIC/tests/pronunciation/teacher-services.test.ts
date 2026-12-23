@@ -10,7 +10,11 @@ import { GET, PUT, POST, PATCH, DELETE } from '@/app/api/teacher-admin/keys/rout
 import { GET as activity } from '@/app/ai/teacher/api/activity/route';
 import { sharedCredential, sharedServices } from '@/lib/server/teacher-credentials';
 import { teacherSpeech } from '@/lib/server/teacher-provider';
-import { japaneseLocalModel, japaneseLocalSpeech } from '@/lib/teacher-services';
+import {
+  englishLocalSpeech,
+  japaneseLocalModel,
+  japaneseLocalSpeech,
+} from '@/lib/teacher-services';
 import { POST as english } from '@/app/api/english-classroom/route';
 import { POST as japanese } from '@/app/api/japanese-classroom/[action]/route';
 import { POST as speak } from '@/app/api/generate/tts/route';
@@ -212,6 +216,108 @@ it('uses each saved Qwen speaker and its classroom language after a voice-only c
       apiKey: 'fixture-' + lang,
       providerOptions: { languageType },
     });
+  }
+});
+
+it('shares local English engines and both voices, preserving the previous provider and Japanese settings', async () => {
+  const config = {
+    kind: 'tts',
+    enabled: true,
+    provider: englishLocalSpeech,
+    baseUrl: '',
+    model: 's2pro',
+    voices: { en: 'af_heart', partner: 'am_michael' },
+  } as const;
+  const calls: Record<string, FormDataEntryValue>[] = [];
+  let actual = 's2pro';
+  const server = createServer(async (req, res) => {
+    if (req.url === '/v1/voices') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          englishEngines: ['kokoro', 's2pro', 'f5'],
+          allKokoroVoices: ['af_heart', 'am_michael'],
+        }),
+      );
+      return;
+    }
+    const bytes: Buffer[] = [];
+    for await (const chunk of req) bytes.push(chunk);
+    const body = new Response(Buffer.concat(bytes), {
+      headers: { 'content-type': req.headers['content-type']! },
+    });
+    calls.push(Object.fromEntries(await body.formData()));
+    res.writeHead(200, { 'content-type': 'audio/wav', 'x-voice-actual': actual });
+    res.end(Buffer.from('RIFFtest'));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  vi.stubEnv(
+    'JAPANESE_SPEECH_URL',
+    'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/v1',
+  );
+  try {
+    db.saveService('en:tts', voice, 'en-fixture');
+    db.saveService('ja:tts', voice, 'ja-fixture');
+    const revision = db.service('en:tts')!.revision;
+    expect((await PUT(admin('ja', 'PUT', { config }))).status).toBe(400);
+    for (const invalid of [
+      { model: 'fish' },
+      { voices: { en: 'af_heart', partner: 'af_heart' } },
+      { baseUrl: 'http://localhost:4040' },
+    ]) {
+      expect(
+        (await PUT(admin('en', 'PUT', { config: { ...config, ...invalid }, revision }))).status,
+      ).toBe(400);
+    }
+    const audition = () => POST(admin('en', 'POST', { config, revision, preview: 'partner' }));
+    expect((await audition()).status).toBe(200);
+    expect(calls.at(-1)).toMatchObject({
+      englishEngine: 's2pro',
+      voice: 'am_michael',
+      partnerVoice: 'af_heart',
+      purpose: 'preview',
+    });
+    actual = 'kokoro-en';
+    expect((await audition()).status).toBe(502);
+    actual = 's2pro';
+    expect((await PUT(admin('en', 'PUT', { config, revision }))).status).toBe(200);
+    const saved = await (await GET(admin('en'))).json();
+    expect(saved.alternateTts).toMatchObject({ config: voice, hasKey: true });
+    expect(sharedServices('en').tts?.model).toBe('s2pro');
+    const source = 'A: Good morning.\nB: ' + 'Thank you. '.repeat(420);
+    const spoken = await speak(
+      new NextRequest('http://localhost/ai/teacher/api/generate/tts', {
+        method: 'POST',
+        headers: shared,
+        body: JSON.stringify({
+          audioId: 'english',
+          teacherVoice: 'en',
+          text: source,
+          englishPurpose: 'listening',
+          ttsSpeed: 0.85,
+        }),
+      }),
+    );
+    expect(spoken.status).toBe(200);
+    expect(calls.at(-1)).toMatchObject({
+      voice: 'af_heart',
+      partnerVoice: 'am_michael',
+      language: 'en',
+      englishEngine: 's2pro',
+      purpose: 'listening',
+      speed: '0.85',
+      referenceText: source.trim().replaceAll('\n', '\r\n'),
+    });
+    expect(
+      (await PUT(admin('en', 'PUT', { config: voice, revision: saved.tts.revision }))).status,
+    ).toBe(200);
+    expect(sharedCredential(new Headers(shared), 'en', 'tts')?.apiKey).toBe('en-fixture');
+    await DELETE(admin('en', 'DELETE', { kind: 'tts', revision: db.service('en:tts')!.revision }));
+    expect(await (await GET(admin('en'))).json()).toEqual({});
+    expect(sharedCredential(new Headers(shared), 'ja', 'tts')?.apiKey).toBe('ja-fixture');
+  } finally {
+    server.closeAllConnections();
+    server.close();
   }
 });
 

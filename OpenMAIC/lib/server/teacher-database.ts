@@ -1,15 +1,21 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { japaneseLocalSpeech, type ServiceSlot, type TeacherService } from '@/lib/teacher-services';
+import {
+  englishLocalSpeech,
+  japaneseLocalSpeech,
+  type ServiceSlot,
+  type TeacherService,
+} from '@/lib/teacher-services';
 import type { Activity, HistoryEntry, Learner } from '@/lib/teacher-activity';
 
 // Supported Node versions (>=22.19) ship SQLite. This workspace still targets
 // the Node 20 type definitions. Keep the minimal synchronous driver surface here.
 type Value = string | number | Uint8Array;
-// This slot is never resolved by learner requests. Only ja:tts is active.
+// Only the active slot is resolved by learner requests.
 export const alternateJapaneseTts = 'ja:alternate:tts';
-type StoredSlot = ServiceSlot | typeof alternateJapaneseTts;
+export const alternateEnglishTts = 'en:alternate:tts';
+type StoredSlot = ServiceSlot | typeof alternateJapaneseTts | typeof alternateEnglishTts;
 interface Connection {
   exec(sql: string): void;
   prepare(sql: string): {
@@ -98,17 +104,20 @@ export function openTeacherDatabase(filename: string) {
     serviceKey,
     saveService(slot: ServiceSlot, config: TeacherService, apiKey: string) {
       if (!slot.endsWith(':' + config.kind)) throw new Error('Invalid service type');
-      const old = slot === 'ja:tts' ? service(slot) : undefined;
-      if (
-        !old ||
-        (old.config.provider === japaneseLocalSpeech) === (config.provider === japaneseLocalSpeech)
-      ) {
+      const old = config.kind === 'tts' ? service(slot) : undefined;
+      const english = slot === 'en:tts';
+      const local = english ? englishLocalSpeech : japaneseLocalSpeech;
+      if (!old || (old.config.provider === local) === (config.provider === local)) {
         return storeService(slot, config, apiKey);
       }
       // Re-seal the previous mode under its new slot, atomically with the switch.
       db.exec('BEGIN IMMEDIATE');
       try {
-        storeService(alternateJapaneseTts, old.config, serviceKey(slot, old.revision));
+        storeService(
+          english ? alternateEnglishTts : alternateJapaneseTts,
+          old.config,
+          serviceKey(slot, old.revision),
+        );
         storeService(slot, config, apiKey);
         db.exec('COMMIT');
       } catch (error) {
@@ -119,7 +128,7 @@ export function openTeacherDatabase(filename: string) {
     removeService(kind: ServiceSlot) {
       db.prepare('DELETE FROM teacher_services WHERE kind IN (?,?)').run(
         kind,
-        kind === 'ja:tts' ? alternateJapaneseTts : kind,
+        kind === 'ja:tts' ? alternateJapaneseTts : kind === 'en:tts' ? alternateEnglishTts : kind,
       );
     },
     visit(email: string, metric: 'ai' | 'speech' | null = null) {

@@ -50,6 +50,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       status: upstream.status,
       headers: {
         'content-type': action === 'reference' && upstream.ok ? 'audio/wav' : 'application/json',
+        ...(action === 'reference' && upstream.headers.get('x-voice-actual') && {
+          'x-voice-actual': upstream.headers.get('x-voice-actual')!,
+        }),
         'cache-control': 'no-store',
       },
     });

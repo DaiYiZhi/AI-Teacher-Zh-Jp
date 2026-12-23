@@ -7,6 +7,8 @@ import { useSettingsStore } from '@/lib/store/settings';
 import { useTeacherService } from '@/lib/teacher-defaults';
 import type { TTSProviderId } from '@/lib/audio/types';
 import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
+import { englishPreferences, resolveEnglishSettings } from '@/lib/audio/english-local';
+import { englishLocalSpeech, type EnglishEngine } from '@/lib/teacher-services';
 import {
   Archive,
   ArrowLeft,
@@ -168,17 +170,9 @@ function Study({
             }}
           />
         ) : tab === 'paper' ? (
-          <Worksheet
-            key={track + unit.id}
-            {...props}
-            openArchive={() => setTab('archive')}
-          />
+          <Worksheet key={track + unit.id} {...props} openArchive={() => setTab('archive')} />
         ) : tab === 'generalize' ? (
-          <GeneralizeStudio
-            key={track}
-            {...props}
-            openArchive={() => setTab('archive')}
-          />
+          <GeneralizeStudio key={track} {...props} openArchive={() => setTab('archive')} />
         ) : (
           <LiveTutor
             key={track + unit.id}
@@ -202,6 +196,9 @@ export default function Room() {
   const [ai, setAi] = useSaved('ai', z.boolean(), true);
   const [settings, setSettings] = useState<'providers' | 'tts' | null>(null);
   const [useProvider, setUseProvider] = useSaved('tts', z.boolean(), false);
+  const [preferences, savePreferences] = useSaved('local-speech', englishPreferences, {
+    model: 'auto',
+  });
   const providerId = useSettingsStore((s) => s.ttsProviderId);
   const config = useSettingsStore((s) => s.ttsProvidersConfig[s.ttsProviderId]);
   const selectedVoice = useSettingsStore((s) => s.ttsVoice);
@@ -210,6 +207,10 @@ export default function Room() {
     providerId === 'lemonade-tts' ? selectedVoice : localConfig?.preferredVoice,
   );
   const voice = providerId === 'lemonade-tts' ? localVoice : selectedVoice;
+  const local = useMemo(
+    () => resolveEnglishSettings(preferences, localVoice),
+    [preferences, localVoice],
+  );
   const speed = useSettingsStore((s) => s.ttsSpeed);
   const sharedVoice = useTeacherService('tts');
   const speech = useMemo(
@@ -217,7 +218,14 @@ export default function Room() {
       sharedVoice
         ? {
             shared: true,
-            providerId: sharedVoice.provider as TTSProviderId,
+            providerId:
+              sharedVoice.provider === englishLocalSpeech
+                ? ('lemonade-tts' as const)
+                : (sharedVoice.provider as TTSProviderId),
+            engine:
+              sharedVoice.provider === englishLocalSpeech
+                ? (sharedVoice.model as EnglishEngine)
+                : undefined,
             voice: 'en',
             speed: 1,
             config: {
@@ -239,11 +247,13 @@ export default function Room() {
           : {
               providerId: 'lemonade-tts' as const,
               config: localConfig,
-              voice: localVoice,
+              voice: local.voices.en,
+              partner: local.voices.partner,
+              engine: local.model,
               speed,
-              offlineVoice: localVoice,
+              offlineVoice: local.voices.en,
             },
-    [useProvider, providerId, config, voice, speed, sharedVoice, localVoice, localConfig],
+    [useProvider, providerId, config, voice, speed, sharedVoice, localVoice, localConfig, local],
   );
   return (
     <div className={styles.room} lang="zh-CN">
@@ -288,7 +298,16 @@ export default function Room() {
         <SettingsDialog
           open
           initialSection={settings}
-          classroomTTS={{ language: 'en', active: useProvider, onChange: setUseProvider }}
+          classroomTTS={{
+            language: 'en',
+            active: useProvider,
+            onChange: setUseProvider,
+            english: {
+              value: local,
+              shared: !!sharedVoice,
+              change: ({ model, voices }) => savePreferences({ model, ...voices }),
+            },
+          }}
           onOpenChange={(open) => {
             if (!open) setSettings(null);
           }}

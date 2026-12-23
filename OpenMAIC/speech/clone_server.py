@@ -500,11 +500,6 @@ class F5TtsZhEngine:
         self._ref_cache.clear()
         self.ready = False
 
-    def unload(self):
-        self._kokoro = None
-        self.ready = False
-        self.provider = ""
-
     def ensure_loaded(self):
         if self._model is not None and self._vocoder is not None:
             return self._model, self._vocoder
@@ -585,11 +580,12 @@ class F5TtsZhEngine:
         self._ref_cache[key] = (audio, ref_text)
         return audio, ref_text
 
-    def synthesize(self, text: str, voice_id: str = "", speed: float = 1.0, nfe_step: int = 20) -> bytes:
-        profiles = _discover_f5_profiles()
-        if not profiles:
-            raise ValueError("尚未配置 F5-TTS 中文参考音色。")
-        profile = profiles.get(voice_id) or profiles.get("f5:zh_female") or next(iter(profiles.values()))
+    def synthesize(self, text: str, voice_id: str = "", speed: float = 1.0, nfe_step: int = 20, *, profile=None) -> bytes:
+        if profile is None:
+            profiles = _discover_f5_profiles()
+            if not profiles:
+                raise ValueError("尚未配置 F5-TTS 中文参考音色。")
+            profile = profiles.get(voice_id) or profiles.get("f5:zh_female") or next(iter(profiles.values()))
         gen_text = (text or "").strip()
         if not gen_text:
             raise ValueError("中文朗读文本不能为空。")
@@ -667,6 +663,8 @@ class CloneHandler(BaseHTTPRequestHandler):
         return {
             "ready": True,
             "service": "openmaic-gpu-speech",
+            "englishEngines": [name for name in ("f5", "fish", "s2pro")
+                               if getattr(self.server, name).weights_available()],
             "device": "cuda:0" if (self.server.kokoro.ready or self.server.f5.ready or _HEAVY_GPU.active_name) else "cpu",
             "gpu": gpu_name,
             "activeHeavyEngine": _HEAVY_GPU.active_name,
@@ -797,6 +795,7 @@ class CloneHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self.reply(400, {"ok": False, "error": str(exc)})
         if self.path not in (
+            "/v1/english",
             "/v1/kokoro",
             "/v1/f5",
             "/v1/sbv2",
@@ -821,6 +820,18 @@ class CloneHandler(BaseHTTPRequestHandler):
                 language = "ja" if re.search(r"[\u3040-\u30ff]", text) else "zh"
             speed = float(payload.get("speed") or 1.0)
             tone = str(payload.get("tone") or "calm").strip().lower()
+            if self.path == "/v1/english":
+                from english_tts import reference_profile
+                engine_name = payload.get("engine")
+                if engine_name not in ("s2pro", "fish", "f5"):
+                    raise ValueError("不支持的英语引擎。")
+                profile = reference_profile(voice_id)
+                backend = getattr(self.server, engine_name)
+                wav_bytes = backend.synthesize(
+                    text=text, voice_id=profile["id"], speed=max(.5, min(2., speed)), profile=profile,
+                    **({} if engine_name == "f5" else {"language": "en"}),
+                )
+                return self.reply(200, wav_bytes, "audio/wav")
             if self.path == "/v1/kokoro":
                 # Keep Kokoro off GPU VRAM while 5.4 GB Fish S2-Pro Q6_K owns the GPU;
                 # engine.py seamlessly falls back to local CPU Kokoro INT8 ONNX (0 MB VRAM).

@@ -130,6 +130,7 @@ export interface SettingsState {
       enabled: boolean;
       modelId?: string;
       preferredVoice?: string;
+      englishDialogue?: boolean;
       customModels?: Array<{ id: string; name: string }>;
       providerOptions?: Record<string, unknown>;
       isServerConfigured?: boolean;
@@ -1505,7 +1506,7 @@ export const useSettingsStore = create<SettingsState>()(
             // admin/server-level force-off (#665).
             const data = (await res.json()) as {
               providers: Record<string, { models?: string[] }>;
-              tts: Record<string, { disabled?: boolean }>;
+              tts: Record<string, { disabled?: boolean; englishDialogue?: boolean }>;
               asr: Record<string, { disabled?: boolean }>;
               pdf: Record<string, Record<string, never>>;
               image: Record<string, { models?: string[]; disabled?: boolean }>;
@@ -1575,6 +1576,7 @@ export const useSettingsStore = create<SettingsState>()(
                 if (newTTSConfig[key]) {
                   newTTSConfig[key] = {
                     ...newTTSConfig[key],
+                    englishDialogue: undefined,
                     isServerConfigured: false,
                     serverDisabled: false,
                   };
@@ -1585,6 +1587,7 @@ export const useSettingsStore = create<SettingsState>()(
                 if (newTTSConfig[key]) {
                   newTTSConfig[key] = {
                     ...newTTSConfig[key],
+                    englishDialogue: info.englishDialogue,
                     isServerConfigured: !info.disabled,
                     serverDisabled: info.disabled === true,
                   };

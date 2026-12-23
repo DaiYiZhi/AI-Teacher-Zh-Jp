@@ -186,6 +186,7 @@ const enOnlyImmersionAddendum = `
 3. 即使学生用中文发问或卡壳，你也先完全理解，再用简单温和的纯英文开口回应并配好 segments 中文翻译（简短语法纠错说明可放在 correction 字段作静音文字贴士）。`;
 
 const generalizePrompt = `你是剑桥（KET/PET/FCE/CAE）与雅思（IELTS Academic & General Training）资深真题命题官，正在为中文母语学习者即时创作一套**完全原创、开放世界题材、零送分题的高区分度泛化听读真题**。
+听力对话的 source 中，每位说话人使用固定的 A、B、C 等字母标签，每轮另起一行，例如「A: Hello.」。姓名只写在实际说出口的台词中。独白不添加标签。
 【核心原则一：开放世界泛化，拒绝模板】
 1. 根据 level（Pre-A1 至 C2）、track 与 completedCount 校准难度与长度：
    - Pre-A1 / A1：高频实用生活英语，短句清晰、信息含 1–2 处细微改口或对照，约 80–180 词；

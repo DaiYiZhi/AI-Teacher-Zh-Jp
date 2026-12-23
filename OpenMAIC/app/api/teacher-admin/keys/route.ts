@@ -3,21 +3,32 @@ import { PROVIDERS } from '@/lib/ai/providers';
 import { callLLM } from '@/lib/ai/llm';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
 import { generateTeacherSpeech } from '@/lib/server/teacher-speech';
-import { installedVoicePair } from '@/lib/server/japanese-speech';
+import {
+  installedVoicePair,
+  japaneseSpeechBaseUrl,
+  localVoiceCatalog,
+} from '@/lib/server/japanese-speech';
 import { localTeacherRequest } from '@/lib/server/teacher-access';
-import { alternateJapaneseTts, teacherDatabase } from '@/lib/server/teacher-database';
+import {
+  alternateEnglishTts,
+  alternateJapaneseTts,
+  teacherDatabase,
+} from '@/lib/server/teacher-database';
 import { teacherChat, teacherSpeech } from '@/lib/server/teacher-provider';
 import { isServerTTSProviderDisabled } from '@/lib/server/provider-config';
 import { validateUrlForSSRF } from '@/lib/server/ssrf-guard';
 import {
   customChat,
   customSpeech,
+  englishEngines,
+  englishLocalSpeech,
   japaneseLocalModel,
   japaneseLocalSpeech,
   type TeacherService,
   type ClassroomLanguage,
 } from '@/lib/teacher-services';
 
+export const maxDuration = 600;
 const blocked = () => new Response(null, { status: 404 });
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -89,6 +100,16 @@ const change = z
           voices: z.object({ ja: voice, zh: voice }).strict(),
         })
         .strict(),
+      z
+        .object({
+          kind: z.literal('tts'),
+          enabled: z.boolean(),
+          provider: z.literal(englishLocalSpeech),
+          baseUrl: z.literal(''),
+          model: z.enum(englishEngines),
+          voices: z.object({ en: voice, partner: voice }).strict(),
+        })
+        .strict(),
     ]),
   })
   .strict();
@@ -113,7 +134,7 @@ function status(language: ClassroomLanguage) {
   return json({
     chat: db.service(`${language}:chat`),
     tts: db.service(`${language}:tts`),
-    alternateTts: language === 'ja' ? db.service(alternateJapaneseTts) : undefined,
+    alternateTts: db.service(language === 'ja' ? alternateJapaneseTts : alternateEnglishTts),
   });
 }
 export async function GET(req: Request) {
@@ -139,6 +160,30 @@ async function edit(req: Request, test: boolean) {
   }
   const { provider, baseUrl, model } = config;
   const localSpeech = config.kind === 'tts' && config.provider === japaneseLocalSpeech;
+  const englishSpeech = config.kind === 'tts' && config.provider === englishLocalSpeech;
+  const onDevice = localSpeech || englishSpeech;
+  if (englishSpeech) {
+    if (language !== 'en' || data.data.apiKey)
+      return problem('本机英语语音只适用于英语课堂，无需密钥。');
+    const { en, partner } = config.voices;
+    if (en === partner || ![en, partner].every((id) => /^[ab][fm]_[a-z]+$/.test(id)))
+      return problem('请为主声和搭档选择两个不同的英语音色。');
+    try {
+      const base = japaneseSpeechBaseUrl();
+      if (!base) throw new Error('missing speech service');
+      const response = await localVoiceCatalog(base, req.signal);
+      if (!response.ok) throw new Error('catalog unavailable');
+      const catalog = await response.json();
+      if (!Array.isArray(catalog.englishEngines) || !catalog.englishEngines.includes('kokoro'))
+        return problem('请重启本机课堂并确认已安装英语语音。');
+      if (model !== 'auto' && !catalog.englishEngines.includes(model))
+        return problem('所选英语引擎当前不可用，请刷新后重选。');
+      if (![en, partner].every((v) => catalog.allKokoroVoices?.includes(v)))
+        return problem('所选英语音色未安装。');
+    } catch {
+      return problem('无法读取本机英语音色，请检查课堂语音服务。', 503);
+    }
+  }
   if (localSpeech && (language !== 'ja' || data.data.apiKey))
     return problem('本机中日语音仅适用于日语课堂，无需密钥。');
   const db = teacherDatabase();
@@ -188,13 +233,15 @@ async function edit(req: Request, test: boolean) {
     const keyless =
       config.kind === 'chat'
         ? PROVIDERS[config.provider]?.requiresApiKey === false
-        : localSpeech || config.provider === 'lemonade-tts';
+        : onDevice || config.provider === 'lemonade-tts';
     const keySlot =
-      slot === 'ja:tts' && old?.config.provider === japaneseLocalSpeech && !localSpeech
-        ? alternateJapaneseTts
+      old && [japaneseLocalSpeech, englishLocalSpeech].includes(old.config.provider) && !onDevice
+        ? language === 'ja'
+          ? alternateJapaneseTts
+          : alternateEnglishTts
         : slot;
     const source = keySlot === slot ? old : db.service(keySlot);
-    if (!localSpeech && !key && source?.hasKey) {
+    if (!onDevice && !key && source?.hasKey) {
       if (provider === source.config.provider && baseUrl === source.config.baseUrl)
         key = db.serviceKey(keySlot, source.revision);
       else if (!keyless) return problem('更换服务商或 API 地址时，请重新填写密钥。');
@@ -205,7 +252,7 @@ async function edit(req: Request, test: boolean) {
     if (key && (model.includes(key) || baseUrl.includes(key)))
       return problem('请将密钥只填入 API Key 栏。');
     if (test) {
-      const signal = localSpeech
+      const signal = onDevice
         ? req.signal
         : AbortSignal.any([req.signal, AbortSignal.timeout(25000)]);
       if (config.kind === 'chat') {
@@ -228,8 +275,10 @@ async function edit(req: Request, test: boolean) {
         const speech = await generateTeacherSpeech(
           teacherSpeech({ ...config, apiKey: key }, speaker, 1, signal),
           {
-            en: 'Welcome to class.',
-            partner: 'Good morning. Nice to meet you.',
+            en: englishSpeech ? 'Hi, Mark. Has the time of our tour changed?' : 'Welcome to class.',
+            partner: englishSpeech
+              ? 'Yes, it starts at nine fifty, not nine fifteen.'
+              : 'Good morning. Nice to meet you.',
             ja: 'こんにちは。今日も一緒に勉強しましょう。',
             zh: '你好，我们开始今天的日语课。',
           }[speaker],
@@ -249,7 +298,7 @@ async function edit(req: Request, test: boolean) {
     db.saveService(slot, config, key);
     return status(language);
   } catch {
-    if (test && localSpeech)
+    if (test && onDevice)
       return problem('本机未能用所选音色合成语音，请检查模型状态或更换音色。', 502);
     return problem(
       test

@@ -61,7 +61,7 @@ test('Japanese sharing follows installed classroom voices, saved preferences and
   const panel = page.getByRole('region', { name: '语音合成 TTS' });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const select = (name: string) => panel.getByRole('combobox', { name, exact: true });
-  await expect(button('本机语音')).toHaveCount(0);
+  await expect(panel.getByRole('group', { name: '英语语音引擎' })).toBeVisible();
   await button('日语课堂').click();
   await expect(panel.getByRole('alert')).toContainText('未连接');
   await expect(button('保存并共享')).toBeDisabled();

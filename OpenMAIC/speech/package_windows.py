@@ -300,7 +300,7 @@ def create_zip(output, vc_redist):
             "unidic-lite dictionary (MIT / BSD / GPL, see runtime/python/Lib/site-packages/unidic_lite-*)\n",
             encoding="utf-8",
         )
-        for name in ("server.py", "engine.py", "manage.py", "windows_control.py", "classroom.cmd",
+        for name in ("server.py", "engine.py", "english_tts.py", "manage.py", "windows_control.py", "classroom.cmd",
                      "smoke.py", "mandarin-files.json"):
             copy(HERE / name, bundle / "speech" / name)
         for extension in ("md", "docx"):

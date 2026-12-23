@@ -560,11 +560,12 @@ class FishS2ProEngine:
         self._ref_b64_cache[key] = (b64, ref_text)
         return b64, ref_text
 
-    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
-        profiles = self._discover_refs()
-        if not profiles:
-            raise ValueError("尚未配置 Fish S2-Pro 参考音色。")
-        profile = self._resolve_profile(profiles, voice_id)
+    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0, *, profile=None) -> bytes:
+        if profile is None:
+            profiles = self._discover_refs()
+            if not profiles:
+                raise ValueError("尚未配置 Fish S2-Pro 参考音色。")
+            profile = self._resolve_profile(profiles, voice_id)
         ref_b64, ref_text = self._get_ref_b64(profile)
 
         max_frames = max(90, min(520, len(text) * 12))
@@ -775,11 +776,12 @@ class FishS1MiniEngine:
         self._ref_tokens_cache[key] = (prompt_tokens, ref_text)
         return prompt_tokens, ref_text
 
-    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0) -> bytes:
-        profiles = self._discover_refs()
-        if not profiles:
-            raise ValueError("尚未配置 Fish S1-mini 参考音色。")
-        profile = self._resolve_profile(profiles, voice_id)
+    def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0, *, profile=None) -> bytes:
+        if profile is None:
+            profiles = self._discover_refs()
+            if not profiles:
+                raise ValueError("尚未配置 Fish S1-mini 参考音色。")
+            profile = self._resolve_profile(profiles, voice_id)
         calm = (tone or "calm").strip().lower() != "natural"
 
         import torch

@@ -16,6 +16,7 @@ import { recordWav } from '@/lib/pronunciation/local-client';
 import { takeDictation } from '@/lib/japanese-classroom/client';
 import { getActiveClassroomThinkingConfig } from '@/lib/japanese-classroom/thinking';
 import type { ThinkingConfig } from '@/lib/types/provider';
+import type { EnglishPurpose } from '@/lib/teacher-services';
 import { getRecording, readEnglish, stopReading, type EnglishVoice } from './audio';
 import {
   answerKey,
@@ -307,27 +308,30 @@ export function Listen({
   text,
   label = '听示范',
   slow = false,
+  purpose = 'example',
 }: {
   text: string;
   label?: string;
   slow?: boolean;
+  purpose?: EnglishPurpose;
 }) {
   const op = useOperation();
   const [error, setError] = useState('');
   const voice = useContext(EnglishVoiceContext);
-  const cache = useRef<{ text: string; slow: boolean; blob: Blob; voice?: EnglishVoice } | null>(
+  const cache = useRef<{ text: string; slow: boolean; blob: Blob; voice?: EnglishVoice; purpose: EnglishPurpose } | null>(
     null,
   );
   async function recording(signal: AbortSignal) {
     if (
       cache.current?.text === text &&
       cache.current.slow === slow &&
+      cache.current.purpose === purpose &&
       cache.current.voice === voice
     )
       return cache.current.blob;
-    const blob = await getRecording(text, slow, signal, voice);
+    const blob = await getRecording(text, slow, signal, voice, purpose);
     signal.throwIfAborted();
-    cache.current = { text, slow, blob, voice };
+    cache.current = { text, slow, blob, voice, purpose };
     return blob;
   }
   function run() {
@@ -655,7 +659,7 @@ export function Material({
     return (
       <div className={styles.listening}>
         {!paper && (
-          <Listen text={source} label="播放长听力" slow={['Pre-A1', 'A1'].includes(unit.level)} />
+          <Listen text={source} label="播放长听力" purpose="listening" slow={['Pre-A1', 'A1'].includes(unit.level)} />
         )}
         {taskInstruction(unit) ? (
           <p lang="en">{taskInstruction(unit)}</p>

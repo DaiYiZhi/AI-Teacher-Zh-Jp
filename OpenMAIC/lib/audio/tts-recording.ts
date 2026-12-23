@@ -1,5 +1,5 @@
 import { classroomPath } from '@/lib/classroom-path';
-import type { Speaker } from '@/lib/teacher-services';
+import type { EnglishPurpose, Speaker } from '@/lib/teacher-services';
 
 export interface TTSRecordingOptions {
   text: string;
@@ -14,7 +14,9 @@ export interface TTSRecordingOptions {
 
 // Previews and lessons must use the same authenticated endpoint on a shared mount.
 export async function fetchTTSRecording(
-  options: TTSRecordingOptions | { teacherVoice: Speaker; text: string; speed: number },
+  options:
+    | TTSRecordingOptions
+    | { teacherVoice: Speaker; text: string; speed: number; englishPurpose?: EnglishPurpose },
   audioId: string,
   signal?: AbortSignal,
 ): Promise<Blob> {
@@ -26,6 +28,7 @@ export async function fetchTTSRecording(
       'teacherVoice' in options
         ? {
             teacherVoice: options.teacherVoice,
+            englishPurpose: options.englishPurpose,
             text: options.text,
             ttsSpeed: options.speed,
             audioId,

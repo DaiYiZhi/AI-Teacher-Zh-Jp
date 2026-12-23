@@ -65,6 +65,7 @@ import { createLogger } from '@/lib/logger';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
 import { ensureVoicesLoaded } from '@/lib/audio/browser-tts-preview';
 import { englishKokoroVoice, englishKokoroVoices } from '@/lib/audio/classroom-voices';
+import { PersonalEnglishSpeech, type PersonalSpeechProps } from './english-speech';
 import { isTTSProviderConfigured, isTTSProviderEnabled } from '@/lib/audio/provider-enablement';
 import { isCustomTTSProvider } from '@/lib/audio/types';
 import {
@@ -91,6 +92,7 @@ import {
 const log = createLogger('TTSSettings');
 
 export interface ClassroomTTS {
+  english?: PersonalSpeechProps;
   language: 'en' | 'ja';
   active: boolean;
   onChange: (active: boolean) => void;
@@ -109,9 +111,7 @@ function classroomTTSDescription(
   if (!classroom.active) {
     if (classroom.language === 'ja')
       return '当前使用「音色语速」中的本机声线。开启后使用所选服务商。';
-    return provider === 'lemonade-tts'
-      ? '本机 Kokoro 的音色和语速用于示范、单词和听力。开启后改用 Lemonade 接口。'
-      : '当前使用本机 Kokoro。开启后才会用下方服务商朗读。';
+    return '当前使用下方本机英语引擎。开启后改用所选 TTS 服务商。';
   }
   if (unavailable) return '请先配置可用的语音服务商。';
   if (classroom.language === 'ja') return '在「音色语速」中可分别调节中文和日语的声音与语速。';
@@ -375,7 +375,13 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
         />
       </div>
 
-      {english && (!classroom.active || englishLemonade || browser) && (
+      {english && classroom.english && (
+        classroom.active ? (
+          <button type="button" className="rounded-md border px-3 py-2 text-sm"
+            onClick={() => classroom.onChange(false)}>切换到本机英语引擎 · 自动 / Kokoro / F5 / Fish</button>
+        ) : <PersonalEnglishSpeech {...classroom.english} speed={ttsSpeed}/>
+      )}
+      {english && (classroom.active || !classroom.english) && (!classroom.active || englishLemonade || browser) && (
         <label className="block space-y-2">
           <span>{classroom.active && browser ? '听力与 WAV 音色' : '英语音色'} · Kokoro</span>
           <select

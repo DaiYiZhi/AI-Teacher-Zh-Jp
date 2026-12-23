@@ -7,12 +7,31 @@ export type ClassroomLanguage = 'en' | 'ja';
 export type ServiceSlot = `${ClassroomLanguage}:${ServiceKind}`;
 // Only the classroom server can resolve this engine. It has no client-supplied URL or key.
 export const japaneseLocalSpeech = 'japanese-local-tts';
+export const englishLocalSpeech = 'english-local-tts';
+export const englishEngines = ['auto', 'kokoro', 'f5', 'fish', 's2pro'] as const;
+export type EnglishEngine = (typeof englishEngines)[number];
+export type EnglishVoicePair = Record<'en' | 'partner', string>;
+export const englishPurposes = ['example', 'conversation', 'listening'] as const;
+export type EnglishPurpose = (typeof englishPurposes)[number] | 'preview';
+export const englishEngineNames: Record<EnglishEngine, string> = {
+  auto: '自动选择',
+  kokoro: 'Kokoro',
+  f5: 'F5-TTS',
+  fish: 'Fish S1-mini',
+  s2pro: 'Fish S2-Pro',
+};
 export const japaneseLocalModel = '本机中日语音';
 export type JapaneseVoicePair = Record<'ja' | 'zh', string>;
 export type TeacherService = { enabled: boolean; model: string; baseUrl: string } & (
   | { kind: 'chat'; provider: ProviderId }
   | { kind: 'tts'; provider: TTSProviderId; voices: Record<Speaker, string> }
   | { kind: 'tts'; provider: typeof japaneseLocalSpeech; voices: JapaneseVoicePair }
+  | {
+      kind: 'tts';
+      provider: typeof englishLocalSpeech;
+      model: EnglishEngine;
+      voices: EnglishVoicePair;
+    }
 );
 export type AdminService = { config: TeacherService; revision: string; hasKey: boolean };
 export type AdminServices = Partial<Record<ServiceKind | 'alternateTts', AdminService>>;

@@ -4,6 +4,8 @@ import { isTTSProviderConfigured } from '@/lib/audio/provider-enablement';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
 import { audioBufferToMonoWav } from '@/lib/audio/wav-utils';
 import { classroomPath } from '@/lib/classroom-path';
+import { englishSpeechForm, matchingEnglishPartner } from '@/lib/audio/english-local';
+import type { EnglishEngine, EnglishPurpose } from '@/lib/teacher-services';
 import type { SettingsState } from '@/lib/store/settings';
 import { decodeMono, joinMono } from './track';
 import { decodeRecordingParts, passageParts, recordingParts } from './recording-parts';
@@ -13,6 +15,8 @@ export type EnglishVoice = {
   voice: string;
   speed: number;
   shared?: boolean;
+  engine?: EnglishEngine;
+  partner?: string;
   /** When present, synthesize recordings locally, including WAVs for browser speech. */
   offlineVoice?: string;
   config: SettingsState['ttsProvidersConfig'][SettingsState['ttsProviderId']];
@@ -26,6 +30,10 @@ export function stopReading() {
 
 function readingRate(slow: boolean, speed = 0.96) {
   return Number((speed * (slow ? 0.875 : 1)).toFixed(3));
+}
+
+function speakerIndex(line: string) {
+  return /^[A-Z]:/.test(line) ? line.charCodeAt(0) - 65 : 0;
 }
 
 async function providerRecording(
@@ -53,14 +61,24 @@ async function providerRecording(
     candidates[0]?.id ??
     config.customVoices?.find((v) => v.id !== voice)?.id ??
     voice;
-  const turns = text
-    .trim()
-    .split(/(?=^[AB]:[ \t]*)/m)
-    .map((row) => ({
-      text: row.replace(/^[AB]:\s*/, '').trim(),
-      voice: row.startsWith('B:') ? partner : voice,
-      second: row.startsWith('B:'),
-    }))
+  const voices = [
+    ...new Set([
+      voice,
+      partner,
+      ...candidates.filter((v) => v.language.startsWith('en')).map((v) => v.id),
+      ...(config.customVoices ?? []).map((v) => v.id),
+    ]),
+  ];
+  const nativeDialogue = !settings.shared && config.englishDialogue && /\n[A-Z]:/.test(text);
+  const turns = (nativeDialogue ? [text] : text.trim().split(/(?=^[A-Z]:[ \t]*)/m))
+    .map((row) => {
+      const index = nativeDialogue ? 0 : speakerIndex(row);
+      return {
+        text: nativeDialogue ? row : row.replace(/^[A-Z]:\s*/, '').trim(),
+        voice: voices[index % voices.length],
+        second: index % 2 === 1,
+      };
+    })
     .filter((row) => row.text);
   if (!turns.length || turns.length > 40) throw new Error('Invalid English dialogue');
   const rate = readingRate(slow, speed);
@@ -119,10 +137,11 @@ export async function getRecording(
   slow: boolean,
   signal: AbortSignal,
   settings?: EnglishVoice,
+  purpose: EnglishPurpose = 'example',
 ) {
   signal.throwIfAborted();
   const parts = passageParts(text, settings);
-  const synthesize = (part: string) => getRecordingPart(part, slow, signal, settings);
+  const synthesize = (part: string) => getRecordingPart(part, slow, signal, settings, purpose);
   if (parts.length === 1) return synthesize(parts[0].text);
   const context = new OfflineAudioContext(1, 1, 24000);
   const track = await decodeRecordingParts(context, parts, [], synthesize, signal);
@@ -135,17 +154,45 @@ export async function getRecordingPart(
   slow: boolean,
   signal: AbortSignal,
   settings?: EnglishVoice,
+  purpose: EnglishPurpose = 'example',
 ) {
   signal.throwIfAborted();
   // Browser speech is live-only. Printable tests and downloads need actual recordings.
-  if (!/[a-z0-9]/i.test(text.replace(/^[AB]:/gm, ''))) throw new Error('没有可朗读的英文。');
+  if (!/[a-z0-9]/i.test(text.replace(/^[A-Z]:/gm, ''))) throw new Error('没有可朗读的英文。');
+  if (settings?.engine && settings.shared) {
+    return fetchTTSRecording(
+      {
+        teacherVoice: 'en',
+        text,
+        speed: readingRate(slow, settings.speed),
+        englishPurpose: purpose,
+      },
+      'english',
+      signal,
+    );
+  }
   if (settings && !settings.offlineVoice && settings.providerId !== 'browser-native-tts')
     return providerRecording(text, slow, signal, settings);
-  const body = new FormData();
-  body.set('language', 'en');
-  body.set('referenceText', text);
-  if (settings?.offlineVoice) body.set('voice', settings.offlineVoice);
-  body.set('speed', String(readingRate(slow, settings?.offlineVoice ? settings.speed : undefined)));
+  const speed = readingRate(slow, settings?.offlineVoice ? settings.speed : undefined);
+  const main = settings?.offlineVoice ?? 'bf_emma';
+  const body = settings?.engine
+    ? englishSpeechForm(
+        text,
+        settings.engine,
+        {
+          en: main,
+          partner: settings.partner ?? matchingEnglishPartner(main),
+        },
+        speed,
+        purpose,
+      )
+    : new FormData();
+  if (!settings?.engine) {
+    body.set('language', 'en');
+    body.set('referenceText', text);
+    if (settings?.offlineVoice) body.set('voice', settings.offlineVoice);
+    body.set('speed', String(speed));
+  }
   const response = await fetch(classroomPath('/api/pronunciation/local/reference'), {
     method: 'POST',
     body,
@@ -153,6 +200,9 @@ export async function getRecordingPart(
   });
   if (response.status === 504) throw new DOMException('语音合成超时。', 'TimeoutError');
   if (!response.ok) throw new Error('English synthesis unavailable');
+  const actual = response.headers.get('x-voice-actual')?.replace('kokoro-en', 'kokoro');
+  if (settings?.engine && settings.engine !== 'auto' && actual !== settings.engine)
+    throw new Error('所选引擎未生效，请重启语音服务。');
   return response.blob();
 }
 
@@ -184,12 +234,12 @@ async function browserReading(
   if (!voices.length) throw new Error('No browser voice');
   const main =
     voices.find((v) => v.voiceURI === settings?.voice || v.name === settings?.voice) ?? voices[0];
-  const partner = voices.find((v) => v !== main) ?? main;
+  const speakers = [main, ...voices.filter((v) => v !== main)];
   for (const { text: row } of recordingParts(text, 'sentence')) {
-    const voice = /^B:/.test(row) ? partner : main;
+    const voice = speakers[speakerIndex(row) % speakers.length];
     signal.throwIfAborted();
     const audio = playBrowserTTSPreview({
-      text: row.replace(/^[AB]:\s*/, ''),
+      text: row.replace(/^[A-Z]:\s*/, ''),
       language: voice.lang,
       voice: voice.voiceURI || voice.name,
       voices,
@@ -234,7 +284,8 @@ export function readEnglish(
     try {
       await playRecording(await recording(combined), combined);
     } catch (error) {
-      if (settings && !settings.offlineVoice) throw error;
+      if (settings && (!settings.offlineVoice || (settings.engine && settings.engine !== 'auto')))
+        throw error;
       if (!combined.aborted) await browserReading(text, slow, combined);
     }
   });

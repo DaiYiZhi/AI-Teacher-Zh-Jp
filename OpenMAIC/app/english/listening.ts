@@ -51,7 +51,7 @@ export async function prepareListening(
       context,
       passageParts(clip.text, voice),
       (cache.partial ??= []),
-      (text) => getRecordingPart(text, clip.slow, signal, voice),
+      (text) => getRecordingPart(text, clip.slow, signal, voice, 'listening'),
       signal,
       (part) => progress(cache.decoded.length, part),
     );

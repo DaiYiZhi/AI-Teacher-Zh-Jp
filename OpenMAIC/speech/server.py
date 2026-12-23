@@ -1,6 +1,8 @@
 """Loopback API for OpenMAIC's existing FunASR adapter and Japanese practice pages."""
 import json
 import re
+import select
+import socket
 import threading
 from email import policy
 from email.parser import BytesParser
@@ -26,6 +28,14 @@ MAX_ENGLISH_PASSAGE = 9000
 
 
 class SpeechHandler(BaseHTTPRequestHandler):
+    def disconnected(self):
+        # Only check after the complete request body has been read.
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+        except OSError:
+            return True
+
     def setup(self):
         super().setup()
         self.connection.settimeout(90)
@@ -153,6 +163,10 @@ class SpeechHandler(BaseHTTPRequestHandler):
                     blend_ratio=blend_ratio,
                     tone=tone,
                     kanji_to_kana=kanji_to_kana,
+                    english_engine=fields.get("englishEngine", b"").decode().strip(),
+                    partner=fields.get("partnerVoice", b"").decode().strip(),
+                    purpose=fields.get("purpose", b"example").decode().strip(),
+                    cancelled=self.disconnected,
                 )
                 return self.reply(
                     200,

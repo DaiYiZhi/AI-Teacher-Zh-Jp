@@ -345,7 +345,7 @@ export function LiveTutor({
       void readEnglish(
         text,
         slow,
-        (sig) => getRecording(text, slow, sig, voice),
+        (sig) => getRecording(text, slow, sig, voice, 'conversation'),
         ctl.signal,
         voice,
       ).catch(() => undefined);
@@ -1447,7 +1447,7 @@ export function LiveTutor({
             <small>· {currentTask.title}</small>
           </div>
           {activeUtterance.en && (
-            <Listen text={activeUtterance.en} label="重听外教英文" slow={slow} />
+            <Listen text={activeUtterance.en} label="重听外教英文" purpose="conversation" slow={slow} />
           )}
         </div>
 
@@ -1574,6 +1574,7 @@ export function LiveTutor({
             <div className={styles.bar}>
               <Listen
                 text={card.audioText}
+                purpose={card.kind === 'listening' ? 'listening' : 'example'}
                 label={card.kind === 'listening' ? '播放本段长听力' : '播放示范句录音'}
                 slow={slow}
               />
@@ -1642,7 +1643,7 @@ export function LiveTutor({
                   <b>当前对手台词 / 考官追问：</b>
                   <p lang="en">{card.partnerLine}</p>
                 </div>
-                <Listen text={card.partnerLine} label="听对方说" slow={slow} />
+                <Listen text={card.partnerLine} label="听对方说" purpose="conversation" slow={slow} />
               </div>
             )}
             <Clock unit={unit} />

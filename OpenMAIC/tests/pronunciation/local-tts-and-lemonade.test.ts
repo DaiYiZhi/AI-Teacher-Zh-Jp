@@ -81,6 +81,15 @@ describe('server-managed local Lemonade TTS and ASR via .env.local', () => {
     );
   });
 
+  it('only advertises whole-script role switching for the classroom speech endpoint', async () => {
+    vi.stubEnv('TTS_LEMONADE_BASE_URL', 'http://127.0.0.1:18765/v1/');
+    vi.stubEnv('JAPANESE_SPEECH_URL', 'http://127.0.0.1:18765/v1');
+    const { getServerTTSProviders } = await import('@/lib/server/provider-config');
+    expect(getServerTTSProviders()['lemonade-tts']).toEqual({ englishDialogue: true });
+    vi.stubEnv('JAPANESE_SPEECH_URL', 'http://127.0.0.1:18766/v1');
+    expect(getServerTTSProviders()['lemonade-tts']).toEqual({});
+  });
+
   it('allows server-configured lemonade-tts and lemonade-asr on 127.0.0.1 when ALLOW_LOCAL_NETWORKS=true', async () => {
     const mock = await startMockLemonade();
     vi.stubEnv('ALLOW_LOCAL_NETWORKS', 'true');

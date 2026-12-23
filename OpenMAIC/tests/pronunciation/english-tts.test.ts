@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getRecording, getRecordingPart, type EnglishVoice } from '@/app/english/audio';
-import { recordingParts } from '@/app/english/recording-parts';
+import { passageParts, recordingParts } from '@/app/english/recording-parts';
+import { englishSpeech } from '@/lib/audio/classroom-speech';
 import { fetchTTSRecording } from '@/lib/audio/tts-recording';
 import { englishKokoroVoice } from '@/lib/audio/classroom-voices';
 
@@ -15,6 +16,95 @@ const signal = new AbortController().signal;
 afterEach(() => vi.unstubAllGlobals());
 
 describe('classroom TTS', () => {
+  const dialogue = 'mark:Can we meet at 9:30?\n**Lucy：** Yes, Mark.\nSam: Me too!\nMARK: Great.';
+  const script = 'A: Can we meet at 9:30?\nB: Yes, Mark.\nC: Me too!\nA: Great.';
+
+  it('maps names and roles consistently without deleting speech, times or headings', () => {
+    expect(englishSpeech(dialogue)).toBe(script);
+    expect(englishSpeech('mark:hello Lucy:hi mark:thanks')).toBe('A: hello\nB: hi\nA: thanks');
+    expect(englishSpeech('Host: Ready? Dr. Lee: Yes. Host: Good.')).toBe(
+      'A: Ready?\nB: Yes.\nA: Good.',
+    );
+    expect(englishSpeech('Speaker 2: Hi!\nSpeaker 1: Hi.\nSpeaker 2: Thanks.')).toBe(
+      'B: Hi!\nA: Hi.\nB: Thanks.',
+    );
+    expect(englishSpeech('Speaker1: Hello!\nSpeaker2: Hi.')).toBe('A: Hello!\nB: Hi.');
+    expect(englishSpeech('Teacher: Morning!\nStudent: Hello.\nTeacher: Sit down.')).toBe(
+      'A: Morning!\nB: Hello.\nA: Sit down.',
+    );
+    const note =
+      'Note: Please tell Mark: meet us at 10:30.\nPrice: $3.50.\nVisit https://example.org';
+    expect(englishSpeech(note)).toBe(note);
+    expect(englishSpeech('A: Hello.\nB: Bye.')).toBe('A: Hello.\nB: Bye.');
+  });
+
+  it('uses both teacher-configured roles for a named dialogue without alternating on repeated turns', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ format: 'wav', base64: btoa('audio') }),
+    );
+    vi.stubGlobal('fetch', request);
+    const shared = { ...voice, shared: true };
+    const source = 'Mark: Hi!\nLucy: Hi, Mark.\nLucy: Are you ready?\nmark:Yes.';
+    for (const part of passageParts(source, shared)) {
+      await getRecordingPart(part.text, false, signal, shared);
+    }
+    const turns = request.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+    expect(turns.map(({ teacherVoice, text }) => [teacherVoice, text])).toEqual([
+      ['en', 'Hi!'],
+      ['partner', 'Hi, Mark.'],
+      ['partner', 'Are you ready?'],
+      ['en', 'Yes.'],
+    ]);
+  });
+
+  it('sends one full script to the local engine on either English audio path', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ format: 'wav', base64: btoa('audio') }),
+    );
+    vi.stubGlobal('fetch', request);
+    await getRecording(dialogue, false, signal);
+    expect((request.mock.calls[0][1].body as FormData).get('referenceText')).toBe(script);
+    await getRecording(dialogue, false, signal, {
+      providerId: 'lemonade-tts',
+      voice: 'af_heart',
+      speed: 1,
+      config: {
+        enabled: true,
+        apiKey: '',
+        baseUrl: '',
+        isServerConfigured: true,
+        englishDialogue: true,
+      },
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(String(request.mock.calls[1][1].body)).text).toBe(script);
+  });
+
+  it('sends only spoken words to single-voice services, with a stable voice per speaker', async () => {
+    const request = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ format: 'wav', base64: btoa('audio') }),
+    );
+    vi.stubGlobal('fetch', request);
+    const settings: EnglishVoice = {
+      providerId: 'lemonade-tts',
+      voice: 'af_heart',
+      speed: 1,
+      config: { enabled: true, apiKey: '', baseUrl: '', isServerConfigured: true },
+    };
+    for (const part of passageParts(dialogue, settings)) {
+      await getRecordingPart(part.text, false, signal, settings);
+    }
+    const calls = request.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+    expect(calls.map((body) => body.text)).toEqual([
+      'Can we meet at 9:30?',
+      'Yes, Mark.',
+      'Me too!',
+      'Great.',
+    ]);
+    expect(new Set(calls.map((body) => body.ttsVoice)).size).toBe(3);
+    expect(calls[0].ttsVoice).toBe(calls[3].ttsVoice);
+  });
+
   it('stops after a timeout and keeps the shared partner voice on every continuation', async () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ format: 'wav', base64: btoa('audio') }),

@@ -133,6 +133,17 @@ class SpeechTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reference_wav("Good morning.", "en")
 
+    def test_three_english_speakers_keep_their_voices_and_only_speak_their_lines(self):
+        kokoro = Mock()
+        kokoro.get_voices.return_value = ["af_heart", "am_michael", "af_bella", "bf_emma"]
+        kokoro.create.return_value = (np.ones(12000, dtype=np.float32) * 0.2, 24000)
+        script = "A: Can we meet at 9:30?\nB: Yes, Mark.\nC: Me too!\nA: Great."
+        with patch.object(engine, "kokoro_core", return_value=kokoro):
+            engine.synthesize_bilingual_wav(script, voice="af_heart")
+        calls = kokoro.create.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["Can we meet at 9:30?", "Yes, Mark.", "Me too!", "Great."])
+        self.assertEqual([c.kwargs["voice"] for c in calls], ["af_heart", "am_michael", "af_bella", "af_heart"])
+
     def test_lemonade_uses_english_voice_and_accent_without_rerouting_japanese(self):
         kokoro = Mock()
         kokoro.get_voices.return_value = ["af_heart", "am_michael", "bm_george", "bf_emma"]
