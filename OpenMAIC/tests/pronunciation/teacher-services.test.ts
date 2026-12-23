@@ -247,6 +247,11 @@ it('shares local English engines and both voices, preserving the previous provid
       headers: { 'content-type': req.headers['content-type']! },
     });
     calls.push(Object.fromEntries(await body.formData()));
+    if (actual === 'cache-denied') {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ errorCode: 'ENGLISH_PROMPT_CACHE', error: 'private path' }));
+      return;
+    }
     res.writeHead(200, { 'content-type': 'audio/wav', 'x-voice-actual': actual });
     res.end(Buffer.from('RIFFtest'));
   });
@@ -270,7 +275,9 @@ it('shares local English engines and both voices, preserving the previous provid
       ).toBe(400);
     }
     const audition = () => POST(admin('en', 'POST', { config, revision, preview: 'partner' }));
-    expect((await audition()).status).toBe(200);
+    const preview = await audition();
+    expect(preview.status).toBe(200);
+    expect((await preview.json()).engine).toBe('s2pro');
     expect(calls.at(-1)).toMatchObject({
       englishEngine: 's2pro',
       voice: 'am_michael',
@@ -279,6 +286,12 @@ it('shares local English engines and both voices, preserving the previous provid
     });
     actual = 'kokoro-en';
     expect((await audition()).status).toBe(502);
+    actual = 'cache-denied';
+    const denied = await audition();
+    expect(denied.status).toBe(503);
+    const failure = await denied.json();
+    expect(failure.error).toContain('缓存');
+    expect(failure.error).not.toContain('private path');
     actual = 's2pro';
     expect((await PUT(admin('en', 'PUT', { config, revision }))).status).toBe(200);
     const saved = await (await GET(admin('en'))).json();

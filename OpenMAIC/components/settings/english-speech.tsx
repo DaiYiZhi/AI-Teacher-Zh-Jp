@@ -160,7 +160,17 @@ export function PersonalEnglishSpeech({
           'preview',
         ),
       });
-      if (!response.ok) throw new Error('Unavailable');
+      if (!response.ok) {
+        const info = await response.json().catch(() => null);
+        if (info?.errorCode === 'ENGLISH_PROMPT_CACHE') {
+          if (!controller.signal.aborted) {
+            stop();
+            setNotice('无法写入英语参考音缓存，请检查当前用户缓存目录的写入权限。');
+          }
+          return;
+        }
+        throw new Error('Unavailable');
+      }
       const actual = response.headers.get('x-voice-actual')?.replace('kokoro-en', 'kokoro');
       if (value.model !== 'auto' && actual !== value.model) throw new Error('Mismatch');
       const blob = await response.blob();

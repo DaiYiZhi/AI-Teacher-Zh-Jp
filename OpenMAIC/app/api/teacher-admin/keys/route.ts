@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { PROVIDERS } from '@/lib/ai/providers';
 import { callLLM } from '@/lib/ai/llm';
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
-import { generateTeacherSpeech } from '@/lib/server/teacher-speech';
+import { EnglishPromptCacheError, generateTeacherSpeech } from '@/lib/server/teacher-speech';
 import {
   installedVoicePair,
   japaneseSpeechBaseUrl,
@@ -289,6 +289,7 @@ async function edit(req: Request, test: boolean) {
           return json({
             base64: Buffer.from(speech.audio).toString('base64'),
             format: speech.format,
+            ...(englishSpeech && 'engine' in speech && { engine: speech.engine }),
           });
       }
       return json({ ok: true });
@@ -297,7 +298,9 @@ async function edit(req: Request, test: boolean) {
       return problem('设置已更新，请重新打开。', 409);
     db.saveService(slot, config, key);
     return status(language);
-  } catch {
+  } catch (error) {
+    if (test && englishSpeech && error instanceof EnglishPromptCacheError)
+      return problem('无法写入英语参考音缓存，请检查当前用户缓存目录的写入权限。', 503);
     if (test && onDevice)
       return problem('本机未能用所选音色合成语音，请检查模型状态或更换音色。', 502);
     return problem(

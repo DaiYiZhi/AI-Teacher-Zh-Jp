@@ -1,40 +1,82 @@
 """English speech policy and generated reference voices shared by the two loopback processes."""
 import io
 import json
+import logging
 import os
 import re
-import tempfile
+import secrets
 import threading
 import time
 import urllib.request
 import wave
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
 
 ENGINES = ("auto", "kokoro", "f5", "fish", "s2pro")
 PROMPT_DIR = Path(__file__).resolve().parents[1] / "data" / "japanese-speech" / "english-prompts"
+USER_PROMPT_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache") / "OpenMAIC" / "english-prompts"
+_LOG = logging.getLogger(__name__)
 _PROMPT_LOCK = threading.Lock()
 _GPU_PASSAGE_LOCK = threading.Lock()
 _FEMALE = "It's a quiet morning here in the city. Before we begin, let's take a moment to look at the map together."
 _MALE = "I was going to take the train home, but it was such a lovely afternoon that I decided to walk instead."
 
 
+class PromptCacheError(ValueError):
+    """Neither process-shared cache directory could store the reference."""
+
+
+def _store_prompt(path, data):
+    # On Windows tempfile may treat an ACL denial as a filename collision and
+    # retry up to TMP_MAX times. Use one exclusive create per cache directory.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    staging = path.with_name(f".{path.name}.{secrets.token_hex(12)}.tmp")
+    stream = staging.open("xb")
+    try:
+        with stream:
+            stream.write(data)
+        os.replace(staging, path)
+    except BaseException:
+        with suppress(OSError):
+            staging.unlink()
+        raise
+
+
+def _cached_prompt(paths):
+    for path in paths:
+        try:
+            if path.is_file() and path.stat().st_size:
+                with path.open("rb"):
+                    return path
+        except OSError:
+            continue
+    return None
+
+
 def reference_profile(voice, create=None):
     """Never fall through to the user's Chinese/Japanese clone profiles."""
     if not re.fullmatch(r"[ab][fm]_[a-z]{1,32}", voice):
         raise ValueError("无效的英语音色。")
-    path = PROMPT_DIR / ("v1-" + voice + ".wav")
+    paths = [root / ("v1-" + voice + ".wav") for root in (PROMPT_DIR, USER_PROMPT_DIR)]
     text = _FEMALE if voice[1] == "f" else _MALE
-    if create and not path.exists():
+    path = _cached_prompt(paths)
+    if create and path is None:
         with _PROMPT_LOCK:
-            if not path.exists():
+            path = _cached_prompt(paths)
+            if path is None:
                 data = create(text, voice)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-                    f.write(data)
-                os.replace(f.name, path)
-    if not path.is_file():
+                for candidate in paths:
+                    try:
+                        _store_prompt(candidate, data)
+                        path = candidate
+                        break
+                    except OSError as exc:
+                        _LOG.warning("English voice cache unavailable: %s (%s)", candidate.parent, exc)
+                else:
+                    raise PromptCacheError("无法写入英语参考音缓存，请检查当前用户缓存目录的写入权限。")
+    if path is None:
         raise ValueError("英语参考音尚未就绪。")
     return dict(id="english:" + voice, audio_path=path, ref_text=text, speed_scale=1.0,
                 mtime=path.stat().st_mtime_ns)
@@ -134,6 +176,22 @@ def gpu_line(engine, text, voice, speed, timeout):
     return samples, rate
 
 
+@contextmanager
+def _passage_slot(deadline, cancelled):
+    while True:
+        if cancelled and cancelled():
+            raise ConnectionAbortedError()
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise ValueError("英语合成排队超时，请稍后重试。")
+        if _GPU_PASSAGE_LOCK.acquire(timeout=min(left, .25)):
+            break
+    try:
+        yield
+    finally:
+        _GPU_PASSAGE_LOCK.release()
+
+
 def render(text, voice, partner, speed, requested, purpose, cancelled=None):
     import engine as speech
     speed = max(.5, min(2., speed))
@@ -151,7 +209,7 @@ def render(text, voice, partner, speed, requested, purpose, cancelled=None):
     rate = 0
     try:
         # Serialize English passages so they don't evict each other's models.
-        with _GPU_PASSAGE_LOCK:
+        with _passage_slot(deadline, cancelled):
             for speaker, line in turns:
                 for i, group in enumerate(sentence_groups(spoken_numbers(line))):
                     if cancelled and cancelled():
@@ -170,7 +228,10 @@ def render(text, voice, partner, speed, requested, purpose, cancelled=None):
     except Exception as exc:
         if cancelled and cancelled():
             raise ConnectionAbortedError() from exc
+        _LOG.warning("English synthesis failed (%s, %s): %s", selected, purpose, type(exc).__name__)
         if requested != "auto":
+            if isinstance(exc, ValueError):
+                raise
             raise ValueError("指定引擎未能完整合成，请检查模型或改用自动选择。") from exc
         # Restart the whole script, so the same person never changes voice mid-recording.
         return speech._english_reading(text, speed, voice, partner)

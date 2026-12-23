@@ -25,6 +25,7 @@ import {
   customChat,
   customSpeech,
   englishLocalSpeech,
+  englishEngineNames,
   japaneseLocalModel,
   japaneseLocalSpeech,
   speakerNames,
@@ -460,7 +461,15 @@ function ServiceEditor({
         player.src = 'data:audio/' + result.format + ';base64,' + result.base64;
         await player
           .play()
-          .then(() => setPlaying(preview))
+          .then(() => {
+            setPlaying(preview);
+            if (englishSpeech && Object.hasOwn(englishEngineNames, result.engine))
+              notify(
+                '本次试听使用 ' +
+                  englishEngineNames[result.engine as keyof typeof englishEngineNames] +
+                  '。',
+              );
+          })
           .catch(() => warn('未能播放试听音频，请检查音色和浏览器声音权限。'));
         return;
       }

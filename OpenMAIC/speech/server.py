@@ -7,6 +7,7 @@ import threading
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from english_tts import PromptCacheError
 
 from engine import (
     ClassroomSpeech,
@@ -176,6 +177,8 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 )
             audio = pcm_audio(fields.get("audio", b""), max_seconds=25)
             self.reply(200, self.server.engine.assess(text, audio))
+        except PromptCacheError as exc:
+            return self.reply(503, {"error": str(exc), "errorCode": "ENGLISH_PROMPT_CACHE"})
         except (ValueError, UnicodeError) as exc:
             self.reply(422, {"error": str(exc)})
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, TimeoutError):

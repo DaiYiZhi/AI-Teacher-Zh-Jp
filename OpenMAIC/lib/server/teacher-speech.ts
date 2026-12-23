@@ -11,6 +11,8 @@ import { japaneseSpeechBaseUrl } from './japanese-speech';
 import type { teacherSpeech } from './teacher-provider';
 import { ttsRequestTimeoutMs } from './tts-timeout';
 
+export class EnglishPromptCacheError extends Error {}
+
 export function acceptsTeacherScript(provider: string, text: string, purpose?: EnglishPurpose) {
   return provider === englishLocalSpeech || (text.length <= 4000 && !purpose);
 }
@@ -46,6 +48,10 @@ export async function generateTeacherSpeech(
       },
       { allowLocalNetworks: true, rejectRedirects: true, synthesis: true },
     );
+    if (english && !response.ok && options.test) {
+      const result = await response.json().catch(() => null);
+      if (result?.errorCode === 'ENGLISH_PROMPT_CACHE') throw new EnglishPromptCacheError();
+    }
     if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/wav'))
       throw new Error('Local speech unavailable');
     const audio = new Uint8Array(await response.arrayBuffer());
@@ -57,7 +63,7 @@ export async function generateTeacherSpeech(
       const engine = actual === 'kokoro-en' ? 'kokoro' : actual;
       if (!engine || (config.modelId !== 'auto' && engine !== config.modelId))
         throw new Error('English speech engine changed');
-      return { audio, format: 'wav' };
+      return { audio, format: 'wav', engine };
     }
     if (
       options.test &&

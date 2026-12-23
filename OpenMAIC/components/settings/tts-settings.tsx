@@ -898,7 +898,16 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
 
       {/* Test TTS */}
       <div className="space-y-2">
-        <Label className="text-sm">{t('settings.testTTS')}</Label>
+        <Label className="text-sm">
+          {english && !classroom.active
+            ? '单独测试服务商 · ' + (ttsProvider?.name || providerConfig?.customName || selectedProviderId)
+            : t('settings.testTTS')}
+        </Label>
+        {english && !classroom.active && (
+          <p className="text-xs text-muted-foreground">
+            此处只测试服务商。试听所选的本机英语引擎，请用上方的「试听主声」或「试听搭档」。
+          </p>
+        )}
         <div className="flex gap-2">
           <Input
             placeholder={t('settings.ttsTestTextPlaceholder')}
@@ -925,7 +934,7 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
             ) : (
               <Volume2 className="h-4 w-4" />
             )}
-            {t('settings.testTTS')}
+            {english && !classroom.active ? '测试服务商' : t('settings.testTTS')}
           </Button>
         </div>
       </div>

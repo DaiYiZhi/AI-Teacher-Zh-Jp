@@ -87,6 +87,7 @@ test('English classroom previews a local GPU voice, switches back to auto and pe
   const open = page.getByRole('button', { name: 'TTS 设置', exact: true });
   await open.click();
   const panel = page.getByRole('region', { name: '本机英语语音' });
+  await expect(page.getByRole('button', { name: '测试服务商', exact: true })).toBeVisible();
   const choose = panel.getByLabel('本机英语引擎');
   await choose.selectOption('f5');
   await panel.getByLabel('对话搭档').selectOption('am_michael');
@@ -99,4 +100,19 @@ test('English classroom previews a local GPU voice, switches back to auto and pe
   await open.click();
   await expect(choose).toHaveValue('auto');
   await expect(panel.getByLabel('对话搭档')).toHaveValue('am_michael');
+});
+
+test('a cache error releases the preview button and explains the failure', async ({ page }) => {
+  await page.route('**/api/japanese-classroom/voices', (r) => r.fulfill({ json: catalog }));
+  await page.route('**/api/english-classroom', (r) => r.fulfill({ status: 503, json: {} }));
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ status: 503, json: { errorCode: 'ENGLISH_PROMPT_CACHE' } }),
+  );
+  await page.goto('/english');
+  await page.getByRole('button', { name: 'TTS 设置', exact: true }).click();
+  const panel = page.getByRole('region', { name: '本机英语语音' });
+  const listen = panel.getByRole('button', { name: '试听主声' });
+  await listen.click();
+  await expect(panel.getByText(/无法写入英语参考音缓存/)).toBeVisible();
+  await expect(listen).toBeEnabled();
 });
