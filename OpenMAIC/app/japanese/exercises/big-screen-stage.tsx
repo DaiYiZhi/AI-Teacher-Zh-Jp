@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -18,17 +18,13 @@ import {
   Volume2,
 } from 'lucide-react';
 import { JapaneseText, ReadingControls } from '@/components/japanese-classroom/reading';
-import {
-  buildLectureSlides,
-  type LectureCourse,
-  type LectureSlide,
-} from '@/lib/japanese-classroom/lecture-course';
+import { type LectureCourse, type LectureSlide } from '@/lib/japanese-classroom/lecture-course';
 import {
   speak,
   type ClassroomVoicePrefs,
   type LocalVoicesCatalog,
-  type SpeechLine,
 } from '@/lib/japanese-classroom/voice';
+import { lecturePlayback } from '@/lib/japanese-classroom/lecture-narration';
 import styles from './lecture.module.css';
 
 export type ClassroomPacePreset = 'compact' | 'standard' | 'ample';
@@ -37,8 +33,18 @@ const PACE_CONFIG: Record<
   ClassroomPacePreset,
   { label: string; repeatMs: number; thinkMs: number; slideGapMs: number }
 > = {
-  compact: { label: '紧凑讲授 (跟读1.5s / 齐答3s)', repeatMs: 1500, thinkMs: 3000, slideGapMs: 700 },
-  standard: { label: '标准大班 (跟读3s / 齐答5s)', repeatMs: 3000, thinkMs: 5000, slideGapMs: 1000 },
+  compact: {
+    label: '紧凑讲授 (跟读1.5s / 齐答3s)',
+    repeatMs: 1500,
+    thinkMs: 3000,
+    slideGapMs: 700,
+  },
+  standard: {
+    label: '标准大班 (跟读3s / 齐答5s)',
+    repeatMs: 3000,
+    thinkMs: 5000,
+    slideGapMs: 1000,
+  },
   ample: { label: '充足互动 (跟读4.5s / 齐答8s)', repeatMs: 4500, thinkMs: 8000, slideGapMs: 1300 },
 };
 
@@ -78,9 +84,10 @@ export function BigScreenStage({
   voicePrefs,
   localVoices,
   projectorWide,
-  prebakedCount = 0,
-  prepBusy = false,
-  onOpenPrepModal,
+  suspended,
+  slides,
+  slideIdx,
+  setSlideIdx,
   onToggleProjectorWide,
   onLectureFinished,
   onSwitchToWorkbook,
@@ -89,15 +96,14 @@ export function BigScreenStage({
   voicePrefs: ClassroomVoicePrefs;
   localVoices: LocalVoicesCatalog | null;
   projectorWide: boolean;
-  prebakedCount?: number;
-  prepBusy?: boolean;
-  onOpenPrepModal?: () => void;
+  suspended: boolean;
+  slides: LectureSlide[];
+  slideIdx: number;
+  setSlideIdx: (index: number) => void;
   onToggleProjectorWide: () => void;
   onLectureFinished: () => void;
   onSwitchToWorkbook: () => void;
 }) {
-  const slides = useMemo(() => buildLectureSlides(course), [course]);
-  const [slideIdx, setSlideIdx] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [pace, setPace] = useState<ClassroomPacePreset>('standard');
   const [focusIdx, setFocusIdx] = useState<number | undefined>(undefined);
@@ -105,10 +111,13 @@ export function BigScreenStage({
   const [beatState, setBeatState] = useState<{ kind: 'repeat' | 'think'; sec: number } | null>(
     null,
   );
-  const [subtitle, setSubtitle] = useState<{ ja: string; zh: string }>(() => ({
-    ja: slides[0]?.cues[0]?.subtitleJa ?? '',
-    zh: slides[0]?.cues[0]?.subtitleZh ?? '',
-  }));
+  const [caption, setCaption] = useState<{
+    slide: LectureSlide;
+    japanese: boolean;
+    text: { ja: string; zh: string };
+    silent: boolean;
+  } | null>(null);
+  const resume = useRef({ cue: 0, segment: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -122,22 +131,19 @@ export function BigScreenStage({
 
   const activeSlide: LectureSlide = slides[Math.min(slideIdx, slides.length - 1)] ?? slides[0];
   const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
+  const currentCaption =
+    caption?.slide === activeSlide && caption.japanese === isJaOnly ? caption : null;
+  const subtitle =
+    currentCaption?.text ??
+    (playing ? null : lecturePlayback(activeSlide.cues[0], isJaOnly).captions[0]);
 
-  // Reset slide position when switching unit/part
   useEffect(() => {
-    runCtl.current?.abort();
-    setPlaying(false);
-    setSlideIdx(0);
+    resume.current = { cue: 0, segment: 0 };
+    setCaption(null);
     setFocusIdx(undefined);
     setRevealed(false);
     setBeatState(null);
-    if (slides[0]?.cues[0]) {
-      setSubtitle({
-        ja: slides[0].cues[0].subtitleJa,
-        zh: slides[0].cues[0].subtitleZh,
-      });
-    }
-  }, [course.unitId, course.part, slides]);
+  }, [activeSlide, isJaOnly]);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -156,128 +162,132 @@ export function BigScreenStage({
   }, []);
 
   const jumpToSlide = useCallback(
-    (nextIdx: number, keepPlaying = false) => {
+    (nextIdx: number) => {
       const clamped = Math.max(0, Math.min(slides.length - 1, nextIdx));
+      if (clamped === slideIdx) return;
       runCtl.current?.abort();
-      runCtl.current = null;
-      setBeatState(null);
-      setFocusIdx(undefined);
-      setRevealed(false);
       setSlideIdx(clamped);
-      const firstCue = slides[clamped]?.cues[0];
-      if (firstCue) {
-        setSubtitle({ ja: firstCue.subtitleJa, zh: firstCue.subtitleZh });
-      }
-      if (!keepPlaying) {
-        setPlaying(false);
-      }
     },
-    [slides],
+    [slides, slideIdx, setSlideIdx],
   );
 
-  // Auto-Director Loop: plays cues sequentially on activeSlide, then advances slideIdx
   useEffect(() => {
-    if (!playing) return;
+    if (suspended) stopAutoPlay();
+  }, [suspended, stopAutoPlay]);
+
+  // Each slide owns one cancellable sequence. Manual turns and auto-advance share the same path.
+  useEffect(() => {
+    if (!playing || suspended) return;
     const ctl = new AbortController();
     runCtl.current = ctl;
 
-    async function runSlideSequence(startIdx: number) {
+    async function runSlide() {
       try {
-        for (let sIdx = startIdx; sIdx < slides.length; sIdx++) {
+        const slide = activeSlide;
+        for (let cIdx = resume.current.cue; cIdx < slide.cues.length; cIdx++) {
           if (ctl.signal.aborted) return;
-          const slide = slides[sIdx];
-          setSlideIdx(sIdx);
-          setFocusIdx(undefined);
-          setRevealed(false);
-          setBeatState(null);
+          const cue = slide.cues[cIdx];
+          const prefs = voicePrefsRef.current;
+          const catalog = localVoicesRef.current;
+          const localOk = Boolean(catalog?.backendStatus === 'ok');
+          const jaOnlyNow = prefs.teachingMode !== 'bilingual';
 
-          for (let cIdx = 0; cIdx < slide.cues.length; cIdx++) {
-            if (ctl.signal.aborted) return;
-            const cue = slide.cues[cIdx];
+          // Partner voice for dialogue speaker B
+          const partnerJa =
+            prefs.engine === 'local' && catalog?.kokoroReady
+              ? prefs.jaVoice.includes('_m') || prefs.jaVoice === 'jm_kumo'
+                ? 'jf_alpha'
+                : 'jm_kumo'
+              : prefs.jaVoice;
+
+          const cuePrefs = cue.voiceRole === 'B' ? { ...prefs, jaVoice: partnerJa } : prefs;
+
+          const { speech, captions } = lecturePlayback(cue, jaOnlyNow);
+          const first = resume.current.cue === cIdx ? resume.current.segment : 0;
+          let displayed = -1;
+          // A single phrase may be split into multiple audio buffers. Its original
+          // segmentIndex survives chunking, mixed-language routing and cached WAVs.
+          function showSegment(index: number, silent = false) {
+            if (ctl.signal.aborted || index <= displayed || !captions[index]) return;
+            displayed = index;
+            resume.current = { cue: cIdx, segment: index };
             setFocusIdx(cue.focusIndex);
             if (cue.revealAnswer !== undefined) setRevealed(cue.revealAnswer);
-            setSubtitle({ ja: cue.subtitleJa, zh: cue.subtitleZh });
+            setCaption({ slide, japanese: jaOnlyNow, text: captions[index], silent });
+          }
 
-            const prefs = voicePrefsRef.current;
-            const catalog = localVoicesRef.current;
-            const localOk = Boolean(catalog?.backendStatus === 'ok');
-            const jaOnlyNow = prefs.teachingMode !== 'bilingual';
-
-            // Partner voice for dialogue speaker B
-            const partnerJa =
-              prefs.engine === 'local' && catalog?.kokoroReady
-                ? prefs.jaVoice.includes('_m') || prefs.jaVoice === 'jm_kumo'
-                  ? 'jf_alpha'
-                  : 'jm_kumo'
-                : prefs.jaVoice;
-
-            const cuePrefs =
-              cue.voiceRole === 'B' ? { ...prefs, jaVoice: partnerJa } : prefs;
-
-            const rawSpeechLines: SpeechLine[] = jaOnlyNow
-              ? cue.jaOnlyLines ?? [
-                  { lang: 'ja', text: cue.jaOnlyText, voiceRole: cue.voiceRole },
-                ]
-              : cue.bilingual;
-            const speechLines: SpeechLine[] =
-              cue.voiceRole === 'A' || cue.voiceRole === 'B'
-                ? rawSpeechLines.map((l) =>
-                    l.lang === 'ja' && !l.voiceRole ? { ...l, voiceRole: cue.voiceRole } : l,
-                  )
-                : rawSpeechLines;
-
-            if (speechLines.length > 0) {
-              try {
-                await speak(speechLines, localOk, ctl.signal, cuePrefs);
-              } catch (err) {
-                if (ctl.signal.aborted) return;
-                // Fallback reading time if TTS is not configured yet so big-screen auto-class still advances smoothly
-                const estMs = Math.min(5500, Math.max(1800, cue.jaOnlyText.length * 110));
-                await waitWithCountdown(estMs, ctl.signal, () => undefined);
-                void err;
-              }
-            }
-
+          try {
+            await speak(speech.slice(first), localOk, ctl.signal, cuePrefs, {
+              onChunkStart: (_, chunk) => {
+                if (chunk.segmentIndex !== undefined) showSegment(chunk.segmentIndex);
+              },
+            });
+          } catch {
             if (ctl.signal.aborted) return;
-            const activePace = PACE_CONFIG[paceRef.current];
-            if (cue.pauseKind === 'repeat') {
-              await waitWithCountdown(activePace.repeatMs, ctl.signal, (sec) =>
-                setBeatState(sec > 0 ? { kind: 'repeat', sec } : null),
+            // Keep all remaining lines readable if the speech engine is unavailable.
+            for (let i = Math.max(first, displayed + 1); i < speech.length; i++) {
+              showSegment(i, true);
+              await waitWithCountdown(
+                Math.min(5500, Math.max(1600, speech[i].text.length * 110)),
+                ctl.signal,
+                () => undefined,
               );
-              setBeatState(null);
-            } else if (cue.pauseKind === 'think') {
-              await waitWithCountdown(activePace.thinkMs, ctl.signal, (sec) =>
-                setBeatState(sec > 0 ? { kind: 'think', sec } : null),
-              );
-              setBeatState(null);
             }
           }
 
           if (ctl.signal.aborted) return;
-          if (sIdx < slides.length - 1) {
-            await waitWithCountdown(
-              PACE_CONFIG[paceRef.current].slideGapMs,
-              ctl.signal,
-              () => undefined,
+          const activePace = PACE_CONFIG[paceRef.current];
+          if (cue.pauseKind === 'repeat') {
+            await waitWithCountdown(activePace.repeatMs, ctl.signal, (sec) =>
+              setBeatState(sec > 0 ? { kind: 'repeat', sec } : null),
             );
-          } else {
-            setPlaying(false);
-            onLectureFinished();
+            setBeatState(null);
+          } else if (cue.pauseKind === 'think') {
+            await waitWithCountdown(activePace.thinkMs, ctl.signal, (sec) =>
+              setBeatState(sec > 0 ? { kind: 'think', sec } : null),
+            );
+            setBeatState(null);
           }
         }
+
+        if (ctl.signal.aborted) return;
+        if (slideIdx < slides.length - 1) {
+          await waitWithCountdown(
+            PACE_CONFIG[paceRef.current].slideGapMs,
+            ctl.signal,
+            () => undefined,
+          );
+          if (!ctl.signal.aborted) jumpToSlide(slideIdx + 1);
+        } else {
+          resume.current = { cue: 0, segment: 0 };
+          setPlaying(false);
+          onLectureFinished();
+        }
       } catch {
-        /* aborted cleanly on pause or manual slide navigation */
+        if (!ctl.signal.aborted) stopAutoPlay();
       }
     }
 
-    void runSlideSequence(slideIdx);
+    void runSlide();
     return () => {
       ctl.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing]);
+  }, [
+    playing,
+    suspended,
+    slideIdx,
+    activeSlide,
+    slides.length,
+    jumpToSlide,
+    onLectureFinished,
+    stopAutoPlay,
+  ]);
 
   const toggleFullscreen = useCallback(async () => {
+    if (projectorWide) {
+      onToggleProjectorWide();
+      return;
+    }
     try {
       if (!document.fullscreenElement && stageRef.current) {
         await stageRef.current.requestFullscreen();
@@ -289,30 +299,39 @@ export function BigScreenStage({
     } catch {
       onToggleProjectorWide();
     }
-  }, [onToggleProjectorWide]);
+  }, [onToggleProjectorWide, projectorWide]);
 
   // Presenter clicker / classroom keyboard shortcuts (Space, Left/Right, PageUp/PageDown, Enter, F)
   useEffect(() => {
+    if (suspended) return;
     function onKey(e: KeyboardEvent) {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (
+        e.target instanceof HTMLElement &&
+        (e.target.isContentEditable ||
+          e.target.closest('input, textarea, select, [role="dialog"], summary'))
+      )
+        return;
+      if (
+        [' ', 'Enter'].includes(e.key) &&
+        e.target instanceof HTMLElement &&
+        e.target.closest('a, button')
+      )
+        return;
       if (e.code === 'Space') {
         e.preventDefault();
         if (playing) stopAutoPlay();
         else setPlaying(true);
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
-        const wasPlaying = playing;
-        if (wasPlaying) stopAutoPlay();
-        jumpToSlide(slideIdx + 1, false);
-        if (wasPlaying) setTimeout(() => setPlaying(true), 60);
+        jumpToSlide(slideIdx + 1);
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        const wasPlaying = playing;
-        if (wasPlaying) stopAutoPlay();
-        jumpToSlide(slideIdx - 1, false);
-        if (wasPlaying) setTimeout(() => setPlaying(true), 60);
-      } else if (e.key === 'Enter' && (activeSlide.kind === 'quiz_board' || activeSlide.kind === 'dialogue_blind')) {
+        jumpToSlide(slideIdx - 1);
+      } else if (
+        e.key === 'Enter' &&
+        (activeSlide.kind === 'quiz_board' || activeSlide.kind === 'dialogue_blind')
+      ) {
         setRevealed((v) => !v);
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
@@ -321,7 +340,7 @@ export function BigScreenStage({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeSlide.kind, jumpToSlide, playing, slideIdx, stopAutoPlay, toggleFullscreen]);
+  }, [activeSlide.kind, jumpToSlide, playing, slideIdx, stopAutoPlay, toggleFullscreen, suspended]);
 
   const progressPct = slides.length > 1 ? Math.round(((slideIdx + 1) / slides.length) * 100) : 100;
 
@@ -338,77 +357,49 @@ export function BigScreenStage({
             type="button"
             className={styles.directorPlayBtn}
             data-playing={playing}
+            disabled={suspended}
             onClick={() => (playing ? stopAutoPlay() : setPlaying(true))}
           >
             {playing ? <Pause size={18} /> : <Play size={18} />}
-            {playing ? '暂停自动授课' : slideIdx > 0 ? '继续自动上课' : '开始自动上大课'}
+            {playing ? '暂停授课' : slideIdx > 0 || currentCaption ? '继续授课' : '开始授课'}
           </button>
 
           <button
             type="button"
             disabled={slideIdx <= 0}
-            onClick={() => {
-              const wasPlaying = playing;
-              stopAutoPlay();
-              jumpToSlide(slideIdx - 1, false);
-              if (wasPlaying) setTimeout(() => setPlaying(true), 50);
-            }}
+            onClick={() => jumpToSlide(slideIdx - 1)}
             title="上一页板书 (← / PageUp)"
           >
-            <ChevronLeft size={17} /> 上一板书
+            <ChevronLeft size={17} /> 上一页
           </button>
 
           <span className={styles.slideCounter}>
-            {slideIdx + 1} / {slides.length} · {activeSlide.phaseLabel}
+            {slideIdx + 1} / {slides.length}
           </span>
 
           <button
             type="button"
             disabled={slideIdx >= slides.length - 1}
-            onClick={() => {
-              const wasPlaying = playing;
-              stopAutoPlay();
-              jumpToSlide(slideIdx + 1, false);
-              if (wasPlaying) setTimeout(() => setPlaying(true), 50);
-            }}
+            onClick={() => jumpToSlide(slideIdx + 1)}
             title="下一页板书 (→ / PageDown)"
           >
-            下一板书 <ChevronRight size={17} />
+            下一页 <ChevronRight size={17} />
           </button>
 
           {slideIdx > 0 && !playing && (
-            <button
-              type="button"
-              onClick={() => jumpToSlide(0, false)}
-              title="回到第 1 页开堂板书"
-            >
-              <RotateCcw size={15} /> 重头开讲
+            <button type="button" onClick={() => jumpToSlide(0)} title="回到第 1 页开堂板书">
+              <RotateCcw size={15} /> 回到首页
             </button>
           )}
         </div>
 
         <div className={styles.directorRightControls}>
-          {onOpenPrepModal && (
-            <button
-              type="button"
-              onClick={() => {
-                stopAutoPlay();
-                onOpenPrepModal();
-              }}
-              title="课堂准备：AI 深度备课 ＋ 用高质量 TTS 预生成词汇变形与例句固定示范音"
-            >
-              <Sparkles size={15} />
-              {prepBusy
-                ? '备课生成中…'
-                : prebakedCount > 0
-                  ? `课堂准备 (${prebakedCount}音)`
-                  : '课堂准备'}
-            </button>
-          )}
+          {isFullscreen && <ReadingControls />}
 
-          <ReadingControls />
-
-          <label className={styles.paceSelectWrap} title="调节老师领读后的全班跟读与随堂题思考留白时长">
+          <label
+            className={styles.paceSelectWrap}
+            title="调节老师领读后的全班跟读与随堂题思考留白时长"
+          >
             <Timer size={14} />
             <select
               value={pace}
@@ -429,7 +420,7 @@ export function BigScreenStage({
             title="教室投影大屏全屏 (快捷键 F)"
           >
             {isFullscreen || projectorWide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            {isFullscreen ? '退出全屏' : projectorWide ? '显示目录栏' : '教室大屏全屏'}
+            {isFullscreen ? '退出全屏' : projectorWide ? '退出宽屏' : '全屏'}
           </button>
         </div>
       </div>
@@ -446,13 +437,8 @@ export function BigScreenStage({
           <span className={styles.slideUnitMeta}>
             {course.moduleTitle} · {course.unitId} 第 {course.part} 讲
           </span>
-          {course.aiEnhanced && <span className={styles.slidePrepBadge}>✨ AI 深度备课</span>}
-          {prebakedCount > 0 && (
-            <span className={styles.slideAudioBadge}>🎧 已预制 {prebakedCount} 段高清音</span>
-          )}
-          <span className={styles.slideLangTag}>
-            {isJaOnly ? '🇯🇵 全日语沉浸授课中' : '🇨🇳🇯🇵 中日双语讲授中'}
-          </span>
+          {course.aiEnhanced && <span className={styles.slidePrepBadge}>AI 讲义</span>}
+          <span className={styles.slideLangTag}>{isJaOnly ? '全日语授课' : '中日双语'}</span>
         </div>
 
         <h2 className={styles.slideHeadline}>{activeSlide.title}</h2>
@@ -461,7 +447,7 @@ export function BigScreenStage({
         {activeSlide.kind === 'opening' && (
           <div className={styles.openingBoard}>
             <div className={styles.bigGoalCard}>
-              <h3>本堂课核心攻克句型（{activeSlide.goals.length} 项）</h3>
+              <h3>本讲句型</h3>
               <ul>
                 {activeSlide.goals.map((g, i) => {
                   const parenIdx = g.indexOf('（');
@@ -482,7 +468,7 @@ export function BigScreenStage({
               </ul>
             </div>
             <div className={styles.bigPrereqCard}>
-              <h3>课前必备变形与接续基础</h3>
+              <h3>课前复习</h3>
               <p>{activeSlide.prerequisitesZh}</p>
               <div className={styles.shortcutHint}>
                 讲台快捷键：<strong>空格</strong> 播放/暂停 · <strong>← / →</strong> 翻页板书 ·{' '}
@@ -514,7 +500,9 @@ export function BigScreenStage({
                       <strong>
                         <JapaneseText text={row.word} kana={row.reading} />
                       </strong>
-                      <small>（{row.reading} · {row.meaningZh}）</small>
+                      <small>
+                        （{row.reading} · {row.meaningZh}）
+                      </small>
                     </td>
                     <td>
                       <span className={styles.bigBadge}>{row.badgeZh}</span>
@@ -728,8 +716,7 @@ export function BigScreenStage({
                   className={styles.blindSpeakerPod}
                   data-role={sp.role}
                   data-speaking={
-                    focusIdx !== undefined &&
-                    course.dialogue.lines[focusIdx]?.role === sp.role
+                    focusIdx !== undefined && course.dialogue.lines[focusIdx]?.role === sp.role
                   }
                 >
                   <div className={styles.bigAvatarCircle}>{sp.role}</div>
@@ -838,7 +825,13 @@ export function BigScreenStage({
                       data-star={isStar}
                       data-revealed={revealed}
                     >
-                      {revealed ? <JapaneseText text={ansChunk} /> : isStar ? '★' : `空${slotIdx + 1}`}
+                      {revealed ? (
+                        <JapaneseText text={ansChunk} />
+                      ) : isStar ? (
+                        '★'
+                      ) : (
+                        `空${slotIdx + 1}`
+                      )}
                     </span>
                   );
                 })}
@@ -938,7 +931,7 @@ export function BigScreenStage({
                 style={{ marginTop: 14, width: '100%' }}
                 onClick={onSwitchToWorkbook}
               >
-                <Sparkles size={17} /> 进入课后自学特训与统考卷
+                <Sparkles size={17} /> 进入基本功练习
               </button>
             </div>
           </div>
@@ -946,7 +939,7 @@ export function BigScreenStage({
       </div>
 
       {/* Live Classroom Beat Banner + Dual-Subtitle Teacher Podium Bar */}
-      <footer className={styles.podiumFooter}>
+      <footer className={styles.podiumFooter} data-playing={playing}>
         {beatState && (
           <div className={styles.beatBanner} data-kind={beatState.kind}>
             {beatState.kind === 'repeat' ? (
@@ -961,15 +954,33 @@ export function BigScreenStage({
           </div>
         )}
 
-        <div className={styles.podiumSubtitles}>
-          <div className={styles.podiumJa} lang="ja">
-            <Volume2 size={18} style={{ flexShrink: 0, marginTop: 4 }} />
-            <span>
-              <JapaneseText text={subtitle.ja} />
-            </span>
-          </div>
-          {voicePrefs.showLiveTranslation !== false && subtitle.zh && (
-            <div className={styles.podiumZh}>{subtitle.zh}</div>
+        <div
+          className={styles.podiumSubtitles}
+          role="status"
+          aria-label="课堂字幕"
+          aria-atomic="true"
+        >
+          {currentCaption?.silent && <small>语音暂不可用，已切换为文字。</small>}
+          {!subtitle ? (
+            <span>正在准备语音…</span>
+          ) : subtitle.ja ? (
+            <>
+              <div className={styles.podiumJa} lang="ja">
+                <Volume2 size={18} style={{ flexShrink: 0, marginTop: 4 }} />
+                <span>
+                  <JapaneseText text={subtitle.ja} />
+                </span>
+              </div>
+              {voicePrefs.showLiveTranslation !== false && subtitle.zh && (
+                <div className={styles.podiumZh} lang="zh-CN">
+                  {subtitle.zh}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className={styles.podiumJa} lang="zh-CN">
+              {subtitle.zh}
+            </div>
           )}
         </div>
       </footer>

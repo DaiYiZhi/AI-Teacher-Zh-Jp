@@ -58,7 +58,7 @@ export async function curriculumImport(
       throw new Error('JSON 格式不正确，请选择完整的课库单元文件。');
     }
     if (
-      data?.schema_version === 1 &&
+      (data?.schema_version === 1 || data?.schema_version === 2) &&
       Array.isArray(data.units) &&
       data.total_units === data.units.length
     )

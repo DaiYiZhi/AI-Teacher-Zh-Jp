@@ -15,8 +15,6 @@ import { japaneseLocalSpeech } from '@/lib/teacher-services';
 import { localSpeechForm } from './local-speech';
 import type { Pair, Section } from './lesson';
 import {
-  buildInflectionSpeechLines,
-  buildVocabCollocationSpeechLines,
   cleanForSpeech,
   isolatedSound,
   maxSpeechSeconds,
@@ -156,6 +154,14 @@ export const DEFAULT_VOICE_PREFS: ClassroomVoicePrefs = {
 };
 
 export const VOICE_PRESETS: VoicePreset[] = [
+  {
+    id: 'kokoro-female',
+    name: '双语 Kokoro',
+    tag: '中文晓晓与日语 Alpha',
+    zhVoice: 'zf_xiaoxiao',
+    jaVoice: 'jf_alpha',
+    crossBlend: 0,
+  },
   {
     id: 'sbv2-jvnv-f1',
     name: '纯日语 · SBV2 清澄女师（母语高低音推荐）',
@@ -1270,7 +1276,7 @@ class AbnormalSpeech extends Error {
   }
 }
 
-async function playBlob(blob: Blob, signal: AbortSignal, limit: number) {
+async function playBlob(blob: Blob, signal: AbortSignal, limit: number, onStart?: () => void) {
   signal.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const player = new Audio(url);
@@ -1279,6 +1285,7 @@ async function playBlob(blob: Blob, signal: AbortSignal, limit: number) {
     await new Promise<void>((resolve, reject) => {
       abort = () => reject(new DOMException('Stopped', 'AbortError'));
       signal.addEventListener('abort', abort, { once: true });
+      player.addEventListener('playing', () => { if (!signal.aborted) onStart?.(); }, { once: true });
       player.onended = () => resolve();
       player.onerror = () => reject(new Error('示范音频未能播放。'));
       player.onloadedmetadata = () => {
@@ -1308,13 +1315,14 @@ async function playBrowserChunks(
     const chunk = chunks[i];
     const { lang, text } = chunk;
     signal.throwIfAborted();
-    callbacks?.onChunkStart?.(i, chunk);
     const language = lang === 'ja' ? 'ja-JP' : 'zh-CN';
     const spoken =
       lang === 'ja' && prefs.jaKanjiToKana !== false
         ? await convertJaKanjiToKana(text, signal)
         : text;
+    signal.throwIfAborted();
     const playback = playBrowserTTSPreview({
+      onStart: () => { if (!signal.aborted) callbacks?.onChunkStart?.(i, chunk); },
       text: spoken,
       voice: lang === 'ja' && browserVoice && browserVoice !== 'default' ? browserVoice : language,
       language,
@@ -1598,8 +1606,9 @@ export async function runParallelSpeechQueue(
         // Wait for any Web Audio buffered tail before falling back to HTMLAudioElement
         await lastEndedPromise;
         scheduledEnd = 0;
-        options.onChunkStart?.(i, chunks[i]);
-        await playBlob(currentItem.blob, signal, options.durationLimit?.(chunks[i]) ?? maxSpeechSeconds(chunks[i]));
+        await playBlob(currentItem.blob, signal,
+          options.durationLimit?.(chunks[i]) ?? maxSpeechSeconds(chunks[i]),
+          () => options.onChunkStart?.(i, chunks[i]));
         if (i < chunks.length - 1 && chunks[i].pauseAfterMs) {
           await waitPauseMs(chunks[i].pauseAfterMs!, signal);
         }
@@ -1890,8 +1899,7 @@ async function speakQwenRealtimeHybrid(
       } else {
         await lastEndedPromise;
         scheduledEnd = 0;
-        callbacks?.onChunkStart?.(i, chunks[i]);
-        await playBlob(item.blob, signal, limit);
+        await playBlob(item.blob, signal, limit, () => callbacks?.onChunkStart?.(i, chunks[i]));
         if (i < chunks.length - 1 && chunks[i].pauseAfterMs) {
           await waitPauseMs(chunks[i].pauseAfterMs!, signal);
         }

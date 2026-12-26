@@ -1,9 +1,14 @@
 import { z } from 'zod';
 import {
-  buildInflectionSpeechLines,
-  buildVocabCollocationSpeechLines,
-  type SpokenLine,
-} from './speech-text';
+  cue,
+  ja,
+  zh,
+  inflectionCue,
+  vocabularyCue,
+  quizCues,
+  type LectureCue,
+} from './lecture-narration';
+export type { LectureCue } from './lecture-narration';
 import { partCount, splitUnit, stationWords } from './hour-lesson';
 import { lectureExamples } from './lecture-examples';
 import { sampler } from './lecture-exercises';
@@ -20,12 +25,12 @@ import type {
 export type LectureStepId = 'warmup' | 'vocab' | 'grammar' | 'dialogue' | 'drills' | 'summary';
 
 export const LECTURE_STEPS: { id: LectureStepId; index: number; label: string; sub: string }[] = [
-  { id: 'warmup', index: 0, label: '0 导学与变形唤醒', sub: '旧知衔接 · 前置活用热身' },
-  { id: 'vocab', index: 1, label: '1 生词与汉字基本功', sub: '词类自他 · 特殊拍 · 助词块' },
-  { id: 'grammar', index: 2, label: '2 语法黑板（讲一练一）', sub: '四词类接续 · 随堂套词 · 辨析' },
-  { id: 'dialogue', index: 3, label: '3 双声道情景课文', sub: '盲听抓主旨 · 逐句精讲 · 跟读' },
-  { id: 'drills', index: 4, label: '4 基本功特训与统考', sub: '假名 · 变形 · 接续 · ★排序 · 试卷' },
-  { id: 'summary', index: 5, label: '5 一页纸讲义与归集', sub: '板书提要 · PDF导出 · 错题入库' },
+  { id: 'warmup', index: 0, label: '变形热身', sub: '旧知衔接 · 前置活用热身' },
+  { id: 'vocab', index: 1, label: '生词汉字', sub: '词类自他 · 特殊拍 · 助词块' },
+  { id: 'grammar', index: 2, label: '句型语法', sub: '四词类接续 · 随堂套词 · 辨析' },
+  { id: 'dialogue', index: 3, label: '情景课文', sub: '盲听抓主旨 · 逐句精讲 · 跟读' },
+  { id: 'drills', index: 4, label: '基本功', sub: '假名 · 变形 · 接续 · 排序' },
+  { id: 'summary', index: 5, label: '本讲小结', sub: '板书提要 · 错题复习' },
 ];
 
 export interface LectureInflectionRow {
@@ -88,6 +93,7 @@ export interface LectureGrammarBoard {
   usageNoteZh: string;
   /** Optional AI-prepared 100% pure Japanese classroom tip for Full-Japanese (`ja_only`) mode */
   aiTipJa?: string;
+  aiTipTranslationZh?: string;
   connectionMatrix: { pos: string; rule: string; highlight: boolean }[];
   pitfallZh: string;
   memoryTipZh: string;
@@ -211,7 +217,11 @@ function stripParenForms(s: string): string {
   return s.replace(/（[^）]*）/gu, '').trim();
 }
 
-function deriveKanaForms(word: string, reading: string, forms: WorkspaceVocabForms): WorkspaceVocabForms {
+function deriveKanaForms(
+  word: string,
+  reading: string,
+  forms: WorkspaceVocabForms,
+): WorkspaceVocabForms {
   const w = word.trim();
   const r = reading.trim() || w;
   if (w === r || !/\p{Script=Han}/u.test(w)) {
@@ -247,11 +257,17 @@ function deriveKanaForms(word: string, reading: string, forms: WorkspaceVocabFor
 function inferPosBadge(v: WorkspaceVocabItem): string {
   if (v.pos_badge_zh) return v.pos_badge_zh;
   const p = v.pos.map((x) => x.toLowerCase());
-  const trans = p.includes('vi') && !p.includes('vt') ? '·自动' : p.includes('vt') && !p.includes('vi') ? '·他动' : '';
+  const trans =
+    p.includes('vi') && !p.includes('vt')
+      ? '·自动'
+      : p.includes('vt') && !p.includes('vi')
+        ? '·他动'
+        : '';
   if (p.some((x) => x === 'v1' || x.startsWith('v1-'))) return `二类动词（一段${trans}）`;
   if (p.some((x) => x.startsWith('v5'))) return `一类动词（五段${trans}）`;
   if (p.includes('vk')) return `三类动词（カ变${trans}）`;
-  if (p.some((x) => x.startsWith('vs'))) return p.includes('n') ? '名词 / サ变动词' : '三类动词（サ变）';
+  if (p.some((x) => x.startsWith('vs')))
+    return p.includes('n') ? '名词 / サ变动词' : '三类动词（サ变）';
   if (p.some((x) => x === 'adj-i' || x === 'adj-ix')) return 'い形容词';
   if (p.includes('adj-na')) return 'な形容词';
   if (p.some((x) => x.startsWith('adv'))) return '副词';
@@ -397,7 +413,10 @@ export function buildStarScramble(
   };
 }
 
-function handcraftedDialogue(unitId: string, part: number): {
+function handcraftedDialogue(
+  unitId: string,
+  part: number,
+): {
   title: string;
   sceneZh: string;
   lines: LectureDialogueLine[];
@@ -481,7 +500,8 @@ function handcraftedDialogue(unitId: string, part: number): {
           ja: 'すみません、ちょっとよろしいですか。この機械が動かないんです。',
           kana: 'すみません、ちょっと よろしいですか。この きかいが うごかないんです。',
           zh: '不好意思，打扰一下可以吗？这台机器不动了。',
-          grammarNote: '「動く」是一类自动词配「が」；ない形「動かない」接「んです」向对方解释求助背景。',
+          grammarNote:
+            '「動く」是一类自动词配「が」；ない形「動かない」接「んです」向对方解释求助背景。',
           patternBadge: '～んです',
           itemId: 'gr-n4-235',
         },
@@ -491,7 +511,8 @@ function handcraftedDialogue(unitId: string, part: number): {
           ja: 'ああ、どうしたんですか。ああ、この機械は今、故障なんです。',
           kana: 'ああ、どうしたんですか。ああ、この きかいは いま、こしょうなんです。',
           zh: '啊，怎么了呢？哦，这台机器现在出故障了。',
-          grammarNote: '⚠️ 基本功红线：「故障」是名词，现在肯定接「んです」必须加「な」→「故障なんです」！',
+          grammarNote:
+            '⚠️ 基本功红线：「故障」是名词，现在肯定接「んです」必须加「な」→「故障なんです」！',
           patternBadge: '名词 + なんです',
           itemId: 'gr-n4-235',
         },
@@ -501,7 +522,8 @@ function handcraftedDialogue(unitId: string, part: number): {
           ja: 'そうなんですか。東京は初めてだから、切符の買い方がよく分からないんです。',
           kana: 'そうなんですか。とうきょうは はじめてだから、きっぷの かいかたが よく わからないんです。',
           zh: '原来是这样啊。因为我是第一次来东京，不太明白车票怎么买。',
-          grammarNote: '名词「初めて」加「だから」直接交代主观原因，后半句再用「分からないんです」柔和说明困扰。',
+          grammarNote:
+            '名词「初めて」加「だから」直接交代主观原因，后半句再用「分からないんです」柔和说明困扰。',
           patternBadge: 'だから / ～んです',
           itemId: 'gr-n4-109',
         },
@@ -521,7 +543,8 @@ function handcraftedDialogue(unitId: string, part: number): {
           ja: '今ちょっと急いでいるんですが、案内所はどこですか。',
           kana: 'いま ちょっと いそいでいるんですが、あんないじょは どこですか。',
           zh: '我现在稍微有点赶时间，请问问讯处在哪里？',
-          grammarNote: '「～んですが」先铺垫自己赶时间的背景，话留半截自然引出后面的提问，非常地道。',
+          grammarNote:
+            '「～んですが」先铺垫自己赶时间的背景，话留半截自然引出后面的提问，非常地道。',
           patternBadge: '～んですが',
           itemId: 'gr-n4-235',
         },
@@ -541,7 +564,8 @@ function handcraftedDialogue(unitId: string, part: number): {
   if (unitId === 'N4-01' && part === 2) {
     return {
       title: '换乘问路与礼貌请求协助',
-      sceneZh: '林同学在车站问讯处请工作人员教换乘路线，并请求允许自己核对地图（区分请对方做 vs 请允许我做）。',
+      sceneZh:
+        '林同学在车站问讯处请工作人员教换乘路线，并请求允许自己核对地图（区分请对方做 vs 请允许我做）。',
       lines: [
         {
           speaker: '林',
@@ -568,7 +592,8 @@ function handcraftedDialogue(unitId: string, part: number): {
           ja: '山手線です。ここで少し地図を見させていただけますか。',
           kana: 'やまのてせんです。ここで すこし ちずを みさせていただけますか。',
           zh: '山手线。可以请允许我在这里稍微看一下地图吗？',
-          grammarNote: '⚠️ 核心区分：看地图的人是“我自己”，一段动词「見る」变使役て形「見させて」＋「いただけますか」。',
+          grammarNote:
+            '⚠️ 核心区分：看地图的人是“我自己”，一段动词「見る」变使役て形「見させて」＋「いただけますか」。',
           patternBadge: '～させていただけますか',
           itemId: 'gr-n4-315',
         },
@@ -732,9 +757,24 @@ const NATURAL_COLLOCATION_FIXES: Record<
   着く: { ja: '駅に 着く', kana: 'えきに つく', zh: '到达车站（落点配に）', particle: 'に' },
   出る: { ja: '部屋を 出る', kana: 'へやを でる', zh: '离开房间（起点配を）', particle: 'を' },
   乗る: { ja: '電車に 乗る', kana: 'でんしゃに のる', zh: '乘坐电车（着落配に）', particle: 'に' },
-  今年: { ja: '今年の 夏', kana: 'ことしの なつ', zh: '今年的夏天（时间名词配の）', particle: 'の' },
-  去年: { ja: '去年の 冬', kana: 'きょねんの ふゆ', zh: '去年的冬天（时间名词配の）', particle: 'の' },
-  来年: { ja: '来年の 春', kana: 'らいねんの はる', zh: '明年的春天（时间名词配の）', particle: 'の' },
+  今年: {
+    ja: '今年の 夏',
+    kana: 'ことしの なつ',
+    zh: '今年的夏天（时间名词配の）',
+    particle: 'の',
+  },
+  去年: {
+    ja: '去年の 冬',
+    kana: 'きょねんの ふゆ',
+    zh: '去年的冬天（时间名词配の）',
+    particle: 'の',
+  },
+  来年: {
+    ja: '来年の 春',
+    kana: 'らいねんの はる',
+    zh: '明年的春天（时间名词配の）',
+    particle: 'の',
+  },
   昨夜: { ja: '昨夜 寝ました', kana: 'ゆうべ ねました', zh: '昨晚睡了（时间词直接作状语）' },
   昨日: { ja: '昨日 行きました', kana: 'きのう いきました', zh: '昨天去了（时间词直接作状语）' },
   明日: { ja: '明日 行きます', kana: 'あした いきます', zh: '明天去（时间词直接作状语）' },
@@ -761,7 +801,10 @@ function sanitizeVocabEntry(
     preset?.meaningZh ||
     (/^[a-zA-Z\s]+$/.test(rawMeaningZh) && word === '一月' ? '一个月' : rawMeaningZh);
   const rawColl = v.clean_collocation;
-  if (preset && (!rawColl || /^(とても|この|それが)\s/u.test(rawColl.ja) || /[a-zA-Z]{3,}/.test(rawColl.zh))) {
+  if (
+    preset &&
+    (!rawColl || /^(とても|この|それが)\s/u.test(rawColl.ja) || /[a-zA-Z]{3,}/.test(rawColl.zh))
+  ) {
     return {
       meaningZh,
       collocation: {
@@ -814,7 +857,9 @@ export function buildDialogueListeningChecks(
     ].filter((zText) => zText !== keyTurn.zh),
   ).slice(0, 3);
 
-  const noteSuffix = keyTurn.grammarNote ? `。${keyTurn.grammarNote.replace(/^[。，\s]+/u, '')}` : '';
+  const noteSuffix = keyTurn.grammarNote
+    ? `。${keyTurn.grammarNote.replace(/^[。，\s]+/u, '')}`
+    : '';
   return [
     {
       id: `dlg-check-1-${unitId}-${part}`,
@@ -850,7 +895,17 @@ export function buildLectureCourse(
           word,
           reading,
           pitch: '',
-          pos: word.endsWith('う') ? ['v5u', 'vi'] : word.endsWith('す') ? ['v5s', 'vt'] : word.endsWith('つ') ? ['v5t', 'vi'] : word.endsWith('える') ? ['v1', 'vt'] : word.endsWith('る') ? ['v5r', 'vi'] : ['n'],
+          pos: word.endsWith('う')
+            ? ['v5u', 'vi']
+            : word.endsWith('す')
+              ? ['v5s', 'vt']
+              : word.endsWith('つ')
+                ? ['v5t', 'vi']
+                : word.endsWith('える')
+                  ? ['v1', 'vt']
+                  : word.endsWith('る')
+                    ? ['v5r', 'vi']
+                    : ['n'],
           meaning_zh: text.split(' · ')[0],
           meanings_en: [],
           clean_collocation: {
@@ -861,7 +916,10 @@ export function buildLectureCourse(
         }))
       : [];
 
-  const fullVocab = [...rawVocabSlice, ...extraVocab.filter((e) => !rawVocabSlice.some((v) => v.word === e.word))];
+  const fullVocab = [
+    ...rawVocabSlice,
+    ...extraVocab.filter((e) => !rawVocabSlice.some((v) => v.word === e.word)),
+  ];
 
   // Build rich vocab cards
   const vocabCards: LectureVocabCard[] = fullVocab.map((v) => {
@@ -895,7 +953,9 @@ export function buildLectureCourse(
   });
 
   // Step 0: Previous unit hook & Inflection Warmup Table
-  const sameLevelUnits = allUnits.filter((u) => u.level === unit.level && u.order > 0).sort((a, b) => a.order - b.order);
+  const sameLevelUnits = allUnits
+    .filter((u) => u.level === unit.level && u.order > 0)
+    .sort((a, b) => a.order - b.order);
   const prevUnit = part > 1 ? unit : sameLevelUnits.find((u) => u.order === unit.order - 1);
   const prevLinkZh =
     part > 1
@@ -934,7 +994,11 @@ export function buildLectureCourse(
 
   const formTargets: { key: keyof WorkspaceVocabForms; label: string; tip: string }[] = [
     { key: 'te', label: 'て形', tip: '一类看词尾音变（促音っ/拨音ん/い音变），二类直接去る加て。' },
-    { key: 'nai', label: 'ない形', tip: '一类把う段变あ段加ない（⚠️词尾「う」必须变「わ」！），二类去る加ない。' },
+    {
+      key: 'nai',
+      label: 'ない形',
+      tip: '一类把う段变あ段加ない（⚠️词尾「う」必须变「わ」！），二类去る加ない。',
+    },
     { key: 'ta', label: 'た形', tip: '变形规律与て形完全同步（て→た，で→だ）。' },
     { key: 'polite', label: 'ます形', tip: '一类把う段变い段加ます，二类直接去る加ます。' },
   ];
@@ -976,7 +1040,9 @@ export function buildLectureCourse(
     clusterMap.set(card.cluster, list);
   }
   const clusters = [
-    ...clusterOrder.filter((c) => clusterMap.has(c)).map((name) => ({ name, items: clusterMap.get(name)! })),
+    ...clusterOrder
+      .filter((c) => clusterMap.has(c))
+      .map((name) => ({ name, items: clusterMap.get(name)! })),
     ...[...clusterMap.entries()]
       .filter(([name]) => !clusterOrder.includes(name))
       .map(([name, items]) => ({ name, items })),
@@ -998,7 +1064,9 @@ export function buildLectureCourse(
         onyomi: k.onyomi,
         kunyomi: k.kunyomi,
         meanings: k.meanings,
-        lessonWords: matchedLessonWords.length ? matchedLessonWords.slice(0, 3) : k.words.slice(0, 3),
+        lessonWords: matchedLessonWords.length
+          ? matchedLessonWords.slice(0, 3)
+          : k.words.slice(0, 3),
       };
     });
 
@@ -1092,8 +1160,15 @@ export function buildLectureCourse(
     } else {
       const literalTarget = g.title
         .split(/[／/・]/u)
-        .map((s) => s.replace(/（[^）]*）/gu, '').replace(/^[〜～~]/u, '').trim())
-        .filter((s) => /^[ぁ-ゖァ-ヶー\p{Script=Han}]+$/u.test(s) && g.example_jp.split(s).length === 2)
+        .map((s) =>
+          s
+            .replace(/（[^）]*）/gu, '')
+            .replace(/^[〜～~]/u, '')
+            .trim(),
+        )
+        .filter(
+          (s) => /^[ぁ-ゖァ-ヶー\p{Script=Han}]+$/u.test(s) && g.example_jp.split(s).length === 2,
+        )
         .sort((a, b) => b.length - a.length)[0];
 
       if (literalTarget) {
@@ -1153,7 +1228,9 @@ export function buildLectureCourse(
     }
 
     const jaStructure = structureToJapanese(g.structure);
-    const jaPatternName = structureToJapanese(g.title.replace(/[〜～~]/gu, '')) || g.title.replace(/[〜～~（()）]/gu, '');
+    const jaPatternName =
+      structureToJapanese(g.title.replace(/[〜～~]/gu, '')) ||
+      g.title.replace(/[〜～~（()）]/gu, '');
     const jaOnlyNarration: { ja: string; zh: string }[] = [
       {
         ja: `${idx + 1}つ目の大切な文型は、「${jaPatternName}」です。`,
@@ -1285,7 +1362,13 @@ export function buildLectureCourse(
   ].slice(0, 6);
 
   // Build JLPT ★ sentence ordering questions from grammar examples & dialogue lines
-  const scrambleCandidates: { itemId: string; term: string; ja: string; zh: string; note: string }[] = [
+  const scrambleCandidates: {
+    itemId: string;
+    term: string;
+    ja: string;
+    zh: string;
+    note: string;
+  }[] = [
     ...grammarSlice.map((g) => ({
       itemId: g.id,
       term: g.title,
@@ -1363,8 +1446,7 @@ export function buildLectureCourse(
       overviewZh:
         unit.module?.overview_zh ||
         `围绕「${unit.theme}」系统掌握核心词汇词性、句型四词类接续与真实对话应用。`,
-      prerequisitesZh:
-        unit.module?.prerequisites_zh || '基础假名拼读与动词・形容词・名词词类识别',
+      prerequisitesZh: unit.module?.prerequisites_zh || '基础假名拼读与动词・形容词・名词词类识别',
       warmupFocusZh:
         unit.module?.warmup_focus_zh ||
         '先在下方完成动词/形容词核心活用热身，把变形手感打开再进入新语法。',
@@ -1380,7 +1462,9 @@ export function buildLectureCourse(
     grammar: {
       points: grammarBoards,
       contrastFocusZh:
-        unit.contrasts?.focus_zh || unit.module?.key_distinctions_zh || '对比本讲各句型的接续条件与适用场景。',
+        unit.contrasts?.focus_zh ||
+        unit.module?.key_distinctions_zh ||
+        '对比本讲各句型的接续条件与适用场景。',
       contrasts:
         unit.contrasts?.rows.filter((r) => grammarSlice.some((g) => g.id === r.id)) ??
         grammarSlice.map((g) => ({
@@ -1434,7 +1518,13 @@ export const aiDialogueResponse = z.object({
           .string()
           .trim()
           .optional()
-          .transform((val) => (val?.toUpperCase() === 'B' ? ('B' as const) : val?.toUpperCase() === 'A' ? ('A' as const) : undefined)),
+          .transform((val) =>
+            val?.toUpperCase() === 'B'
+              ? ('B' as const)
+              : val?.toUpperCase() === 'A'
+                ? ('A' as const)
+                : undefined,
+          ),
         ja: z.string().trim().min(1).max(180),
         kana: z
           .string()
@@ -1464,6 +1554,7 @@ export const aiDialogueResponse = z.object({
       z.object({
         id: z.string().trim(),
         teacherTipZh: z.string().trim().min(2).max(420),
+        teacherTipTranslationZh: z.string().trim().max(420).nullish(),
         teacherTipJa: z
           .string()
           .trim()
@@ -1499,10 +1590,10 @@ export type AiDialoguePayload = z.infer<typeof aiDialogueResponse>;
 export const lectureScriptPrompt =
   '你是面向中文母语者的资深日语大课主讲老师。请围绕给定的单元级别、本讲核心生词与本讲语法，完成本堂大课的深度备课：\n' +
   '1) 编写一篇像《标准日本语》应用课文一样自然、有头有尾的 6–8 句双人情景对话（角色 A 与 B 交替发言，ja 写正常日语汉字句子，不要夹括号注音；kana 写纯平假名读音；zh 写自然简体中文翻译；grammarNote 点明本句用到的助词、变形接续或口语细节）。\n' +
-  '2) 在 grammarTips 中为本讲每个语法（按原 id 返回）补充一段直击四词类接续红线与中式日语误区的主讲点拨 teacherTipZh（2–3 句平实中文），并同时提供 1–2 句温和简单的 100% 纯日语讲堂点拨 teacherTipJa（です・ます体，严禁夹带中文，供全日语沉浸大课朗读）。\n' +
+  '2) 在 grammarTips 中为本讲每个语法（按原 id 返回）补充一段直击四词类接续红线与中式日语误区的主讲点拨 teacherTipZh（2–3 句平实中文），并同时提供 1–2 句温和简单的 100% 纯日语讲堂点拨 teacherTipJa（です・ます体，严禁夹带中文，供全日语沉浸大课朗读）。另用 teacherTipTranslationZh 逐句翻译 teacherTipJa，保持句意与顺序一致，不添加讲义中的额外知识。\n' +
   '3) 若输入 vocab 中有搭配不够自然的词，可在 vocabCollocations 中按原词 id 给出地道简短的 2–3 词助词短块（如「部屋に 入る」「その 本」）。\n' +
   '【严格 i+1 分级铁律】除本讲提供的目标生词和目标句型外，其余词汇与变形只能使用该级别及以下最常见的基础词（N5 只用基础词+です/ます/て形；N4 只用 N5 基础词），严禁夹带超纲生僻词。语气平实克制，少用感叹号、波浪号或 Emoji。\n' +
-  '只返回纯 JSON：{"title":"课文标题","sceneZh":"一句话交代人物与场景","lines":[{"speaker":"林","role":"A","ja":"自然日语台词","kana":"纯平假名读音","zh":"自然中文翻译","grammarNote":"助词或变形接续要点","patternBadge":"句型简称或留空"}],"grammarTips":[{"id":"语法ID","teacherTipZh":"中文主讲点拨","teacherTipJa":"100%純日本語のワンポイント解説"}],"vocabCollocations":[{"id":"词汇ID","ja":"自然な短い連語","kana":"かな","zh":"短块中文意思"}]}。';
+  '只返回纯 JSON：{"title":"课文标题","sceneZh":"一句话交代人物与场景","lines":[{"speaker":"林","role":"A","ja":"自然日语台词","kana":"纯平假名读音","zh":"自然中文翻译","grammarNote":"助词或变形接续要点","patternBadge":"句型简称或留空"}],"grammarTips":[{"id":"语法ID","teacherTipZh":"中文主讲点拨","teacherTipJa":"100%純日本語のワンポイント解説","teacherTipTranslationZh":"日语点拨的准确中文译文"}],"vocabCollocations":[{"id":"词汇ID","ja":"自然な短い連語","kana":"かな","zh":"短块中文意思"}]}。';
 
 export const lectureAskInput = z.object({
   unitId: z.string().regex(/^N[1-5]-\d{2}$/),
@@ -1540,27 +1631,6 @@ export const lectureAskPrompt =
 // ---------------------------------------------------------------------------
 // Classroom Big-Screen Auto-Lecture Slide Deck & Dual-Track Director Engine
 // ---------------------------------------------------------------------------
-
-export interface LectureCue {
-  /** Spoken lines when in Mandarin-Japanese bilingual mode */
-  bilingual: SpokenLine[];
-  /** 100% pure Japanese spoken script when in Full-Japanese (`ja_only`) mode */
-  jaOnlyText: string;
-  /** Optional multi-utterance paced Japanese lines for `ja_only` mode (e.g. distinct pauses between inflection forms) */
-  jaOnlyLines?: SpokenLine[];
-  /** Live podium Japanese subtitle */
-  subtitleJa: string;
-  /** Live podium Chinese translation / summary subtitle */
-  subtitleZh: string;
-  /** Voice role: 'teacher' (default), or 'A' / 'B' for dual-voice dialogue */
-  voiceRole?: 'teacher' | 'A' | 'B';
-  /** Active element index highlighted on the big-screen slide */
-  focusIndex?: number;
-  /** Automatic classroom beat after speaking this cue */
-  pauseKind?: 'none' | 'repeat' | 'think';
-  /** Reveal quiz/drill answer overlay when this cue starts */
-  revealAnswer?: boolean;
-}
 
 export type LectureSlide =
   | {
@@ -1722,9 +1792,7 @@ function rebuildDerivedCourseSections(course: LectureCourse): LectureCourse {
   const unitOrderNum = Number(course.unitId.split('-')[1] || 1);
   const seedBase = unitOrderNum * 131 + course.part * 17;
   const fallbackItemId =
-    course.grammar.points[0]?.id ||
-    course.vocab.clusters[0]?.items[0]?.id ||
-    course.unitId;
+    course.grammar.points[0]?.id || course.vocab.clusters[0]?.items[0]?.id || course.unitId;
 
   const listeningChecks = buildDialogueListeningChecks(
     course.unitId,
@@ -1736,7 +1804,13 @@ function rebuildDerivedCourseSections(course: LectureCourse): LectureCourse {
   );
 
   // Rebuild JLPT ★ sentence ordering drills using grammar examples + current (possibly AI-prepared) dialogue lines
-  const scrambleCandidates: { itemId: string; term: string; ja: string; zh: string; note: string }[] = [
+  const scrambleCandidates: {
+    itemId: string;
+    term: string;
+    ja: string;
+    zh: string;
+    note: string;
+  }[] = [
     ...course.grammar.points.map((g) => ({
       itemId: g.id,
       term: g.title,
@@ -1753,7 +1827,10 @@ function rebuildDerivedCourseSections(course: LectureCourse): LectureCourse {
           fallbackItemId,
         term: l.patternBadge || course.theme,
         ja: l.ja
-          .replace(/^(はい、いいですよ。|ええ、大丈夫ですよ。|そうですね。|なるほど。|あ、|じゃあ、)/u, '')
+          .replace(
+            /^(はい、いいですよ。|ええ、大丈夫ですよ。|そうですね。|なるほど。|あ、|じゃあ、)/u,
+            '',
+          )
           .trim(),
         zh: l.zh.replace(/^(好的，没问题。|原来如此。|哦，|那)/u, '').trim(),
         note: l.grammarNote,
@@ -1825,12 +1902,8 @@ export function enrichLectureCourseWithAi(
   course: LectureCourse,
   generated: AiDialoguePayload,
 ): LectureCourse {
-  const tipById = new Map(
-    (generated.grammarTips ?? []).map((t) => [t.id, t] as const),
-  );
-  const collById = new Map(
-    (generated.vocabCollocations ?? []).map((c) => [c.id, c] as const),
-  );
+  const tipById = new Map((generated.grammarTips ?? []).map((t) => [t.id, t] as const));
+  const collById = new Map((generated.vocabCollocations ?? []).map((c) => [c.id, c] as const));
 
   // Normalize alternating A/B roles if LLM omitted role on any turn
   const speakerRoleMap = new Map<string, 'A' | 'B'>();
@@ -1839,7 +1912,14 @@ export function enrichLectureCourseWithAi(
     if (!role) {
       role = speakerRoleMap.get(l.speaker);
       if (!role) {
-        role = speakerRoleMap.size === 0 ? 'A' : speakerRoleMap.size === 1 ? 'B' : idx % 2 === 0 ? 'A' : 'B';
+        role =
+          speakerRoleMap.size === 0
+            ? 'A'
+            : speakerRoleMap.size === 1
+              ? 'B'
+              : idx % 2 === 0
+                ? 'A'
+                : 'B';
       }
     }
     if (!speakerRoleMap.has(l.speaker)) speakerRoleMap.set(l.speaker, role);
@@ -1889,9 +1969,7 @@ export function enrichLectureCourseWithAi(
     const cleanExZh = (ex0?.zh || '').replace(/[。！？!?]+$/u, '');
     const nextUsageZh = tip?.teacherTipZh || pt.usageNoteZh;
     const nextTipJa =
-      tip?.teacherTipJa && isCleanJapaneseScript(tip.teacherTipJa)
-        ? tip.teacherTipJa
-        : pt.aiTipJa;
+      tip?.teacherTipJa && isCleanJapaneseScript(tip.teacherTipJa) ? tip.teacherTipJa : pt.aiTipJa;
 
     const jaOnlyNarration: { ja: string; zh: string }[] = [
       {
@@ -1918,6 +1996,10 @@ export function enrichLectureCourseWithAi(
       ...pt,
       usageNoteZh: nextUsageZh,
       aiTipJa: nextTipJa,
+      aiTipTranslationZh:
+        nextTipJa && nextTipJa === tip?.teacherTipJa
+          ? tip.teacherTipTranslationZh || undefined
+          : pt.aiTipTranslationZh,
       jaOnlyNarration,
       teacherNarration: ex0
         ? [
@@ -2029,93 +2111,6 @@ export function repairCachedLectureCourse(
   });
 }
 
-function posBadgeToJapanese(badgeZh: string): string {
-  if (badgeZh.includes('一段')) {
-    return badgeZh.includes('自動') || badgeZh.includes('自动')
-      ? '二グループの自動詞です。'
-      : badgeZh.includes('他動') || badgeZh.includes('他动')
-        ? '二グループの他動詞です。'
-        : '二グループの動詞です。';
-  }
-  if (badgeZh.includes('五段')) {
-    return badgeZh.includes('自動') || badgeZh.includes('自动')
-      ? '一グループの自動詞です。'
-      : badgeZh.includes('他動') || badgeZh.includes('他动')
-        ? '一グループの他動詞です。'
-        : '一グループの動詞です。';
-  }
-  if (badgeZh.includes('サ变') || badgeZh.includes('カ变')) return '三グループの動詞です。';
-  if (badgeZh.includes('い形容词')) return 'い形容詞です。';
-  if (badgeZh.includes('な形容词')) return 'な形容詞です。名詞の前では「な」をつけます。';
-  if (badgeZh.includes('副词')) return '副詞です。';
-  if (badgeZh.includes('名词')) return '名詞です。';
-  return '大切な表現です。';
-}
-
-function drillTargetFormJa(zhPrompt: string): string {
-  if (zhPrompt.includes('て形')) return 'て形';
-  if (zhPrompt.includes('ない形')) return 'ない形';
-  if (zhPrompt.includes('た形')) return 'た形';
-  if (zhPrompt.includes('ます形')) return 'ます形';
-  return '正しい形';
-}
-
-function makeQuizSlideCues(drill: LectureDrill, indexLabel: string): LectureCue[] {
-  const answer = drill.accept[0];
-  let askJa = '';
-  if (drill.category === 'kana') {
-    askJa = `${indexLabel}です。黒板の漢字を見てください。正しい読み方は何ですか。声に出して答えてみましょう。`;
-  } else if (drill.category === 'inflection') {
-    const fName = drillTargetFormJa(drill.prompt.zh);
-    askJa = `${indexLabel}です。「${drill.term}」の「${fName}」は何ですか。考えてみましょう。`;
-  } else if (drill.category === 'scramble') {
-    askJa = `${indexLabel}、並べ替え問題です。四つの言葉を並べて、星の場所に入る番号を選んでください。`;
-  } else {
-    const cleanPromptJa = drill.prompt.ja
-      .replace(/（　）|＿＿＿/gu, '、何々、')
-      .replace(/（[^）]*）/gu, '');
-    askJa = `${indexLabel}です。黒板の文を見てください。「${cleanPromptJa}」。正しい答えはどれですか。考えてください。`;
-  }
-
-  const optionIdx = drill.choices ? drill.choices.indexOf(answer) + 1 : 0;
-  const revealJa = drill.japaneseChoices || !drill.choices
-    ? optionIdx > 0
-      ? `時間です。正解は、${optionIdx}番、「${answer}」です。もう一度確認しましょう。`
-      : `時間です。正解は、「${answer}」です。よくできましたね。`
-    : `時間です。正解は、${optionIdx}番です。黒板の解説を確認してください。`;
-
-  return [
-    {
-      bilingual: [
-        { lang: 'zh', text: `${indexLabel}。${drill.prompt.zh}请大家看大屏思考一下。` },
-      ],
-      jaOnlyText: askJa,
-      subtitleJa: askJa,
-      subtitleZh: `${indexLabel}：${drill.prompt.zh}（请思考作答）`,
-      pauseKind: 'think',
-      revealAnswer: false,
-    },
-    {
-      bilingual: [
-        {
-          lang: 'zh',
-          text: `揭晓答案：${optionIdx > 0 ? `选第 ${optionIdx} 项，` : ''}${answer}。${drill.explanation}`,
-        },
-      ],
-      jaOnlyText: revealJa,
-      subtitleJa: revealJa,
-      subtitleZh: `正确答案：${optionIdx > 0 ? `${optionIdx}. ` : ''}${answer}。${drill.explanation}`,
-      pauseKind: 'none',
-      revealAnswer: true,
-    },
-  ];
-}
-
-/**
- * Compile a `LectureCourse` into a full Big-Screen Classroom Auto-Lecture Slide Deck (`LectureSlide[]`).
- * Designed for 3-5m classroom projector viewing, hands-free auto-advancing with chorus repeat pauses
- * and countdown quiz reveals, supporting both 100% pure Japanese (`ja_only`) and bilingual (`bilingual`).
- */
 function cleanPatternNameForJa(rawTitle: string): string {
   const stripped = (rawTitle || '')
     .replace(/[〜～~]/gu, '')
@@ -2132,8 +2127,6 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
     .join('、');
 
   // 1. Opening Slide
-  const openJa1 = `皆さん、こんにちは。これから、${course.level}の第${course.part}回の授業を始めます。`;
-  const openJa2 = `今日の学習ポイントを確認しましょう。今日は「${jaPatterns}」などの大切な表現を勉強します。最後までいっしょに頑張りましょう。`;
   slides.push({
     id: 'slide-opening',
     step: 'warmup',
@@ -2144,21 +2137,28 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
     goals: course.grammar.points.map((g) => `${g.title}（${g.meaningZh}）`),
     prerequisitesZh: course.warmup.prerequisitesZh,
     cues: [
-      {
-        bilingual: [
-          {
-            lang: 'zh',
-            text: `同学们好，现在开始上课。今天我们进入${course.moduleTitle}，学习${course.unitId}第${course.part}讲：${course.unitTitle}。`,
-          },
-          {
-            lang: 'zh',
-            text: `${course.warmup.prevLinkZh}${course.warmup.painPointZh}`,
-          },
+      cue(
+        [
+          ja('皆さん、こんにちは。', '大家好。'),
+          ja(
+            `これから、${course.level}の第${course.part}回の授業を始めます。`,
+            `现在开始 ${course.level} 第 ${course.part} 讲。`,
+          ),
+          ja('今日の学習ポイントを確認しましょう。', '我们来看看今天的学习重点。'),
+          ja(
+            `今日は「${jaPatterns}」などの大切な表現を勉強します。`,
+            `今天要学习「${jaPatterns}」等重要表达。`,
+          ),
+          ja('最後までいっしょに頑張りましょう。', '一起努力到最后吧。'),
         ],
-        jaOnlyText: `${openJa1}${openJa2}`,
-        subtitleJa: `${openJa1}${openJa2}`,
-        subtitleZh: `同学们好，现在开始 ${course.unitId} 第 ${course.part} 讲「${course.unitTitle}」。${course.warmup.painPointZh}`,
-      },
+        [
+          zh(
+            `同学们好，现在开始上课。今天我们进入${course.moduleTitle}，学习${course.unitId}第${course.part}讲：${course.unitTitle}。`,
+          ),
+          zh(course.warmup.prevLinkZh),
+          zh(course.warmup.painPointZh),
+        ],
+      ),
     ],
   });
 
@@ -2173,41 +2173,21 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
     focusTipZh: course.warmup.warmupFocusZh,
     rows: infRows,
     cues: [
-      {
-        bilingual: [
-          {
-            lang: 'zh',
-            text: `进入新语法前，我们先唤醒本讲要用到的基础变形。${course.warmup.warmupFocusZh}请跟着大屏逐行朗读。`,
-          },
+      cue(
+        [
+          ja(
+            'まず、今日の文型で使う動詞と形容詞の形を練習しましょう。',
+            '首先练习今天句型中要用的动词和形容词变形。',
+          ),
+          ja('私のあとについて、声に出して読んでください。', '请跟着我大声朗读。'),
         ],
-        jaOnlyText:
-          'まず、今日の文型で使う動詞と形容詞の形を練習しましょう。私のあとについて、声に出して読んでください。',
-        subtitleJa:
-          'まず、今日の文型で使う動詞と形容詞の形を練習しましょう。声に出して読んでください。',
-        subtitleZh: `进入新句型前，先唤醒本讲核心活用变形。${course.warmup.warmupFocusZh}`,
-      },
-      ...infRows.map((row, idx): LectureCue => {
-        const lineJa = `${row.word}  ·  ${row.forms.polite}  ·  ${row.forms.te}  ·  ${row.forms.ta}  ·  ${row.forms.nai}`;
-        const pacedInflections = buildInflectionSpeechLines({
-          word: row.word,
-          polite: row.forms.polite,
-          te: row.forms.te,
-          ta: row.forms.ta,
-          nai: row.forms.nai,
-        });
-        return {
-          bilingual: [
-            { lang: 'zh', text: `${row.badgeZh}，${row.meaningZh}：`, pauseAfterMs: 320 },
-            ...pacedInflections,
-          ],
-          jaOnlyText: `${row.word}。${row.forms.polite}。${row.forms.te}。${row.forms.ta}。${row.forms.nai}。`,
-          jaOnlyLines: pacedInflections,
-          subtitleJa: lineJa,
-          subtitleZh: `${row.word}（${row.badgeZh} · ${row.meaningZh}）→ 请全班跟读四项变形`,
-          focusIndex: idx,
-          pauseKind: 'repeat',
-        };
-      }),
+        [
+          zh('进入新语法前，我们先复习本讲要用到的基础变形。'),
+          zh(course.warmup.warmupFocusZh),
+          zh('请跟着大屏逐行朗读。'),
+        ],
+      ),
+      ...infRows.map(inflectionCue),
     ],
   });
 
@@ -2220,7 +2200,7 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       title: `前置变形全班齐答（${idx + 1}/2）`,
       badgeLabel: '变形热身快答',
       drill: d,
-      cues: makeQuizSlideCues(d, `ウォーミングアップ第${idx + 1}問`),
+      cues: quizCues(d, `ウォーミングアップ第${idx + 1}問`, `热身第 ${idx + 1} 题`),
     });
   });
 
@@ -2242,60 +2222,33 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       cues: [
         ...(pageNo === 1
           ? [
-              {
-                bilingual: [
-                  {
-                    lang: 'zh' as const,
-                    text: '下面进入本讲生词精讲。请重点看清每个词的词类自他标签，连同助词短块一起大声跟读。',
-                  },
+              cue(
+                [
+                  ja('次は、新しい言葉とフレーズです。', '接下来学习新词和短语。'),
+                  ja(
+                    '助詞といっしょに覚えて、私のあとについて読んでください。',
+                    '请把助词一起记住，跟着我读。',
+                  ),
                 ],
-                jaOnlyText:
-                  '次は、新しい言葉とフレーズです。助詞といっしょに覚えて、私のあとについて読んでください。',
-                subtitleJa:
-                  '次は、新しい言葉とフレーズです。助詞といっしょに声に出して読みましょう。',
-                subtitleZh: '进入生词与助词积木领读：看清词类自他标签，听示范后全班跟读。',
-              },
+                [zh('下面学习本讲的生词。请留意词性和自他动词，连同助词搭配一起大声跟读。')],
+              ),
             ]
           : []),
-        ...slice.map((v, cIdx): LectureCue => {
-          const jaPos = posBadgeToJapanese(v.posBadgeZh);
-          const jaRead = `${v.word}。${jaPos}いっしょに読みましょう。${v.word}。${v.collocation.ja}。`;
-          const pacedPair = buildVocabCollocationSpeechLines(v.word, v.collocation.ja, 320);
-          return {
-            bilingual: [
-              ...pacedPair,
-              {
-                lang: 'zh',
-                text: `${v.posBadgeZh}，意思是“${v.meaningZh}”${v.phoneticNotes[0] ? `，注意${v.phoneticNotes[0]}` : ''}。请跟读。`,
-              },
-            ],
-            jaOnlyText: jaRead,
-            jaOnlyLines: [
-              { lang: 'ja', text: `${v.word}。`, noMerge: true, pauseAfterMs: 420 },
-              { lang: 'ja', text: `${jaPos}いっしょに読みましょう。`, noMerge: true, pauseAfterMs: 380 },
-              ...pacedPair,
-            ],
-            subtitleJa:
-              v.word !== v.reading
-                ? `${v.word}（${v.reading}） · ${v.collocation.ja}`
-                : `${v.word} · ${v.collocation.ja}`,
-            subtitleZh: `【${v.posBadgeZh}】${v.meaningZh} ｜ 搭配：${v.collocation.zh}${v.phoneticNotes.length ? `（${v.phoneticNotes.join('・')}）` : ''}`,
-            focusIndex: cIdx,
-            pauseKind: 'repeat',
-          };
-        }),
+        ...slice.map(vocabularyCue),
       ],
     });
   }
 
   if (course.vocab.kanjiCards.length > 0) {
     const kCards = course.vocab.kanjiCards.slice(0, 6);
-    const sampleWordsJa = kCards
+    const sampleWords = kCards
       .flatMap((k) => k.lessonWords.slice(0, 1))
       .map((w) => w.replace(/（[^）]*）/gu, ''))
-      .filter(Boolean)
+      .filter(Boolean);
+    const sampleWordsJa = sampleWords.join('、');
+    const sampleWordsZh = sampleWords
+      .map((word) => allVocab.find((v) => v.word === word)?.meaningZh || '「' + word + '」')
       .join('、');
-    const kanjiJa = `ここで、今日の大切な漢字と読み方を確認しましょう。${sampleWordsJa ? `「${sampleWordsJa}」などの読み方に気をつけてください。` : ''}`;
     slides.push({
       id: 'slide-kanji',
       step: 'vocab',
@@ -2304,18 +2257,26 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       title: '本讲核心汉字音读・训读对照板',
       cards: kCards,
       cues: [
-        {
-          bilingual: [
-            {
-              lang: 'zh',
-              text: '请看大屏整理一下本讲核心汉字的音读和训读规律，切忌按中文汉字直觉猜读音。',
-            },
-            ...(sampleWordsJa ? [{ lang: 'ja' as const, text: sampleWordsJa }] : []),
+        cue(
+          [
+            ja(
+              'ここで、今日の大切な漢字と読み方を確認しましょう。',
+              '现在来确认今天的重点汉字和读音。',
+            ),
+            ...(sampleWordsJa
+              ? [
+                  ja(
+                    `「${sampleWordsJa}」などの読み方に気をつけてください。`,
+                    `请注意「${sampleWordsJa}」等词的读音。`,
+                  ),
+                ]
+              : []),
           ],
-          jaOnlyText: kanjiJa,
-          subtitleJa: kanjiJa,
-          subtitleZh: '梳理本讲核心汉字的音读与训读规律，避免凭中文习惯误读长短音或清浊音。',
-        },
+          [
+            zh('请看大屏，整理本讲核心汉字的音读和训读规律，不要按中文汉字直觉猜读音。'),
+            ...(sampleWordsJa ? [ja(sampleWordsJa, sampleWordsZh)] : []),
+          ],
+        ),
       ],
     });
   }
@@ -2324,14 +2285,14 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
   course.grammar.points.forEach((pt) => {
     const rawName = pt.title.replace(/[〜～~]/gu, '');
     const pName =
-      structureToJapanese(rawName) || rawName.replace(/（[^）]*）|\([^)]*\)/gu, '').trim() || rawName;
+      structureToJapanese(rawName) ||
+      rawName.replace(/（[^）]*）|\([^)]*\)/gu, '').trim() ||
+      rawName;
     const jaStruct = structureToJapanese(pt.structure);
     const ex0 = pt.examples[0];
     const hasDistinctAiNote =
-      Boolean(pt.usageNoteZh?.trim()) &&
-      pt.usageNoteZh.trim() !== pt.explanationZh.trim();
-    const safeTipJa =
-      pt.aiTipJa && isCleanJapaneseScript(pt.aiTipJa) ? pt.aiTipJa.trim() : '';
+      Boolean(pt.usageNoteZh?.trim()) && pt.usageNoteZh.trim() !== pt.explanationZh.trim();
+    const safeTipJa = pt.aiTipJa && isCleanJapaneseScript(pt.aiTipJa) ? pt.aiTipJa.trim() : '';
     slides.push({
       id: `slide-grammar-${pt.id}`,
       step: 'grammar',
@@ -2340,37 +2301,35 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       title: `核心句型 ${pt.order}：${pt.title}`,
       board: pt,
       cues: [
-        {
-          bilingual: [
-            {
-              lang: 'zh',
-              text: `现在精讲第 ${pt.order} 个句型：${rawName}，表示“${pt.meaningZh}”。接续规则是：${pt.structure}。${hasDistinctAiNote ? pt.usageNoteZh : pt.explanationZh}${pt.pitfallZh && !hasDistinctAiNote ? `特别注意避坑：${pt.pitfallZh}` : ''}`,
-            },
+        cue(
+          [
+            ja(
+              `では、${pt.order}番の文型、「${pName}」を勉強しましょう。`,
+              `现在学习第 ${pt.order} 个句型「${pName}」。`,
+            ),
+            ja(`接続は、${jaStruct}です。`, `接续方式是「${pt.structure}」。`),
+            safeTipJa
+              ? ja(safeTipJa, pt.aiTipTranslationZh ?? null)
+              : ja(
+                  '黒板の接続の表を見て、特別な形に気をつけてください。',
+                  '请看黑板上的接续表，注意特殊形式。',
+                ),
           ],
-          jaOnlyText: `では、${pt.order}番の文型、「${pName}」を勉強しましょう。形は、${jaStruct}、をつけます。${safeTipJa ? `${safeTipJa}` : '黒板の接続の表を見て、特別な形に気をつけてください。'}`,
-          subtitleJa: `${pt.order}番の文型「${pt.title}」 · 接続：${jaStruct}`,
-          subtitleZh: `【${pt.title}】意思：${pt.meaningZh} ｜ 接续：${pt.structure}${hasDistinctAiNote ? ` ｜ 主讲点拨：${pt.usageNoteZh}` : pt.pitfallZh ? ` ｜ 避坑：${pt.pitfallZh}` : ''}`,
-        },
-        {
-          bilingual: [
-            { lang: 'zh', text: '请听代表例句，然后全班一起跟读一遍：', pauseAfterMs: 280 },
-            { lang: 'ja', text: ex0.ja, noMerge: true },
+          [
+            zh(
+              `现在精讲第 ${pt.order} 个句型「${rawName}」，表示“${pt.meaningZh}”。接续规则是：${pt.structure}。${hasDistinctAiNote ? pt.usageNoteZh : pt.explanationZh}`,
+            ),
+            ...(pt.pitfallZh && !hasDistinctAiNote ? [zh(`请注意，${pt.pitfallZh}`)] : []),
           ],
-          jaOnlyText: `例文を聞いて、あとについて読んでください。「${ex0.ja}」`,
-          jaOnlyLines: [
-            {
-              lang: 'ja',
-              text: '例文を聞いて、あとについて読んでください。',
-              noMerge: true,
-              pauseAfterMs: 320,
-            },
-            { lang: 'ja', text: ex0.ja, noMerge: true },
+        ),
+        cue(
+          [
+            ja('例文を聞いて、あとについて読んでください。', '请先听例句，再跟着读。', 320),
+            ja(ex0.ja, ex0.zh),
           ],
-          subtitleJa: `例文：${ex0.ja}`,
-          subtitleZh: `译文：${ex0.zh}（请全班开口跟读）`,
-          focusIndex: 0,
-          pauseKind: 'repeat',
-        },
+          [zh('请听代表例句，然后一起跟读一遍。', 280), ja(ex0.ja, ex0.zh)],
+          { focusIndex: 0, pauseKind: 'repeat' },
+        ),
       ],
     });
 
@@ -2382,7 +2341,7 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       title: `即学即练：${pt.title} 接续与语境核验`,
       badgeLabel: `句型 ${pt.order} 随堂快练`,
       drill: pt.microDrill,
-      cues: makeQuizSlideCues(pt.microDrill, `文型${pt.order}の練習問題`),
+      cues: quizCues(pt.microDrill, `文型${pt.order}の練習問題`, `第 ${pt.order} 个句型的练习题`),
     });
   });
 
@@ -2391,7 +2350,6 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       .map((r) => cleanPatternNameForJa(r.pattern))
       .filter(Boolean)
       .join('、と、');
-    const cJa = `ここで、今日勉強した「${namesJa}」の違いを黒板の表で比べましょう。接続の形と使う場面をしっかり整理してください。`;
     slides.push({
       id: 'slide-grammar-contrast',
       step: 'grammar',
@@ -2401,17 +2359,16 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       focusZh: course.grammar.contrastFocusZh,
       rows: course.grammar.contrasts,
       cues: [
-        {
-          bilingual: [
-            {
-              lang: 'zh',
-              text: `我们把刚才学完的句型放在同一块黑板上横向对比一下：${course.grammar.contrastFocusZh}`,
-            },
+        cue(
+          [
+            ja(
+              `ここで、今日勉強した「${namesJa}」の違いを黒板の表で比べましょう。`,
+              `我们对照黑板上的表格，比较今天学的「${namesJa.replaceAll('、と、', '」和「')}」的区别。`,
+            ),
+            ja('接続の形と使う場面をしっかり整理してください。', '请仔细梳理接续方式和使用场景。'),
           ],
-          jaOnlyText: cJa,
-          subtitleJa: cJa,
-          subtitleZh: `同章横向辨析总结：${course.grammar.contrastFocusZh}`,
-        },
+          [zh('我们把刚学过的句型放在一起比较。'), zh(course.grammar.contrastFocusZh)],
+        ),
       ],
     });
   }
@@ -2434,28 +2391,26 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       ],
       check: blindCheck,
       cues: [
-        {
-          bilingual: [
-            {
-              lang: 'zh',
-              text: `接下来进入应用主课文《${course.dialogue.title}》。第一遍大屏隐藏字幕，请大家带着屏幕上的问题用耳朵盲听。`,
-            },
+        cue(
+          [
+            ja('次は、会話の練習です。', '接下来练习会话。'),
+            ja(
+              '一回目のリスニングでは、文字を見ないで、質問の答えを考えながら耳だけで聞いてください。',
+              '第一遍请不要看文字，边听边思考问题的答案。',
+            ),
+            ja('では、始めます。', '现在开始。'),
           ],
-          jaOnlyText:
-            '次は、会話の練習です。一回目のリスニングでは、文字を見ないで、質問の答えを考えながら耳だけで聞いてください。では、始めます。',
-          subtitleJa: '一回目のリスニング：文字を見ないで、耳だけで会話を聞きましょう。',
-          subtitleZh: `第一遍盲听课文：${course.dialogue.sceneZh}（请带着下方主旨问题听对话）`,
-        },
-        ...course.dialogue.lines.map((line, lIdx): LectureCue => ({
-          bilingual: [{ lang: 'ja', text: line.ja, noMerge: true, voiceRole: line.role }],
-          jaOnlyText: line.ja,
-          jaOnlyLines: [{ lang: 'ja', text: line.ja, noMerge: true, voiceRole: line.role }],
-          subtitleJa: `${line.speaker}：（盲听播放中 · 第 ${lIdx + 1}/${course.dialogue.lines.length} 句）`,
-          subtitleZh: '正在盲听原声对话，请先抓关键词与句末语气…',
-          voiceRole: line.role,
-          focusIndex: lIdx,
-        })),
-        ...makeQuizSlideCues(blindCheck, 'リスニングの確認問題'),
+          [zh(`接下来听对话《${course.dialogue.title}》。第一遍隐藏字幕，请带着屏幕上的问题听。`)],
+        ),
+        ...course.dialogue.lines.map((line, focusIndex) => {
+          const speech = [ja(line.ja, null)];
+          return cue(speech, speech, {
+            blindLabel: `${line.speaker} · 盲听第 ${focusIndex + 1} / ${course.dialogue.lines.length} 句`,
+            voiceRole: line.role,
+            focusIndex,
+          });
+        }),
+        ...quizCues(blindCheck, 'リスニングの確認問題', '听力理解题'),
       ],
     });
   }
@@ -2476,45 +2431,42 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       cues: [
         ...(pIdx === 1
           ? [
-              {
-                bilingual: [
-                  {
-                    lang: 'zh' as const,
-                    text: '现在揭开课文字幕进入第二遍逐句精讲与全班跟读。听完每句示范后，请全班大声模仿语调跟读。',
-                  },
+              cue(
+                [
+                  ja(
+                    'では、会話の文を見ながら、一文ずつ確認して、いっしょに声に出して練習しましょう。',
+                    '现在看着对话，逐句确认，一起大声练习。',
+                  ),
                 ],
-                jaOnlyText:
-                  'では、会話の文を見ながら、一文ずつ確認して、いっしょに声に出して練習しましょう。',
-                subtitleJa: '会話の文を見ながら、一文ずつ声に出して練習しましょう。',
-                subtitleZh: '第二遍课文逐句精讲与全班跟读：注意助词停顿与句末语气。',
-              },
+                [zh('现在看着课文，听完每句示范后，请模仿语调跟读。')],
+              ),
             ]
           : []),
-        ...subLines.flatMap((line, sIdx): LectureCue[] => [
-          {
-            bilingual: [
-              { lang: 'ja', text: line.ja, noMerge: true, voiceRole: line.role, pauseAfterMs: 260 },
-              { lang: 'zh', text: `${line.zh}。${line.grammarNote}请跟读这句。` },
-            ],
-            jaOnlyText: line.ja,
-            jaOnlyLines: [{ lang: 'ja', text: line.ja, noMerge: true, voiceRole: line.role }],
-            subtitleJa: `${line.speaker}：「${line.ja}」`,
-            subtitleZh: `${line.zh} ｜ 要点：${line.grammarNote}`,
-            voiceRole: line.role,
-            focusIndex: sIdx,
-            pauseKind: 'repeat',
-          },
-        ]),
+        ...subLines.map((line, focusIndex) =>
+          cue(
+            [ja(line.ja, line.zh)],
+            [ja(line.ja, line.zh, 260), zh(line.zh), zh(line.grammarNote), zh('请跟读这句。')],
+            { voiceRole: line.role, focusIndex, pauseKind: 'repeat' },
+          ),
+        ),
       ],
     });
   }
 
   // 6. Step 4: Classroom Fundamentals Big-Screen Gauntlet (Kana + Inflection + Connection + ★ Scramble)
   const gauntlet: { label: string; drill: LectureDrill }[] = [
-    ...course.fundamentals.kana.slice(0, 1).map((d) => ({ label: '基本功 ① · 汉字特殊拍读音', drill: d })),
-    ...course.fundamentals.inflection.slice(0, 2).map((d) => ({ label: '基本功 ② · 活用变形打靶', drill: d })),
-    ...course.fundamentals.connection.slice(0, 1).map((d) => ({ label: '基本功 ③ · 助词与四词类接续', drill: d })),
-    ...course.fundamentals.scramble.slice(0, 2).map((d) => ({ label: '基本功 ④ · JLPT ★ 连词成句', drill: d })),
+    ...course.fundamentals.kana
+      .slice(0, 1)
+      .map((d) => ({ label: '基本功 ① · 汉字特殊拍读音', drill: d })),
+    ...course.fundamentals.inflection
+      .slice(0, 2)
+      .map((d) => ({ label: '基本功 ② · 活用变形打靶', drill: d })),
+    ...course.fundamentals.connection
+      .slice(0, 1)
+      .map((d) => ({ label: '基本功 ③ · 助词与四词类接续', drill: d })),
+    ...course.fundamentals.scramble
+      .slice(0, 2)
+      .map((d) => ({ label: '基本功 ④ · JLPT ★ 连词成句', drill: d })),
   ];
   gauntlet.forEach((item, gIdx) => {
     slides.push({
@@ -2525,7 +2477,7 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
       title: `全班基本功强化闯关（第 ${gIdx + 1}/${gauntlet.length} 题）`,
       badgeLabel: item.label,
       drill: item.drill,
-      cues: makeQuizSlideCues(item.drill, `基本練習の第${gIdx + 1}問`),
+      cues: quizCues(item.drill, `基本練習の第${gIdx + 1}問`, `基本练习第 ${gIdx + 1} 题`),
     });
   });
 
@@ -2541,39 +2493,28 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
     redLines: course.summary.redLines.slice(0, 4),
     goldenSentences: course.summary.goldenSentences.slice(0, 3),
     cues: [
-      {
-        bilingual: [
-          {
-            lang: 'zh',
-            text: `最后我们对照黑板总结一下今天这堂课的精华：${course.summary.redLines.slice(0, 2).join('；')}。`,
-            pauseAfterMs: 280,
-          },
-          ...(gold0 ? [{ lang: 'ja' as const, text: gold0.ja, noMerge: true, pauseAfterMs: 280 }] : []),
-          {
-            lang: 'zh',
-            text: '课后可以切到「自学与统考卷」做整卷练习或下载大课板书讲义 PDF。同学们辛苦了，下课。',
-          },
+      cue(
+        [
+          ja('最後に、今日のまとめです。', '最后来总结今天的内容。'),
+          ja('黒板の大切なフレーズと文型を確認しましょう。', '我们来复习黑板上的重点短语和句型。'),
+          ...(gold0
+            ? [
+                ja('今日の代表文をもう一度読みます。', '再读一遍今天的代表例句。', 320),
+                ja(gold0.ja, gold0.zh, 340),
+              ]
+            : []),
+          ja('復習もしっかりやってくださいね。', '课后也请认真复习。'),
+          ja('今日の授業はここまでです。', '今天的课就到这里。'),
+          ja('皆さん、よく頑張りました。お疲れ様でした。', '大家都很努力，辛苦了。'),
         ],
-        jaOnlyText: `最後に、今日のまとめです。黒板の大切なフレーズと文型を確認しましょう。${gold0 ? `今日の代表文をもう一度読みます。「${gold0.ja}」。` : ''}復習もしっかりやってくださいね。今日の授業はここまでです。皆さん、よく頑張りました。お疲れ様でした。`,
-        jaOnlyLines: gold0
-          ? [
-              {
-                lang: 'ja',
-                text: '最後に、今日のまとめです。黒板の大切なフレーズと文型を確認しましょう。今日の代表文をもう一度読みます。',
-                noMerge: true,
-                pauseAfterMs: 320,
-              },
-              { lang: 'ja', text: gold0.ja, noMerge: true, pauseAfterMs: 340 },
-              {
-                lang: 'ja',
-                text: '復習もしっかりやってくださいね。今日の授業はここまでです。皆さん、よく頑張りました。お疲れ様でした。',
-                noMerge: true,
-              },
-            ]
-          : undefined,
-        subtitleJa: `今日の授業はここまでです。皆さん、お疲れ様でした。`,
-        subtitleZh: '本讲自动授课结束！课后可切至「自学与统考工作台」完成整卷测验或导出 A4 讲义与试卷 PDF。',
-      },
+        [
+          zh('最后，我们对照黑板总结一下今天的重点。'),
+          ...course.summary.redLines.slice(0, 2).map((line) => zh(line, 280)),
+          ...(gold0 ? [ja(gold0.ja, gold0.zh, 280)] : []),
+          zh('课后可以到「统考」做整卷练习，也可以点「导出」下载讲义和试卷。'),
+          zh('同学们辛苦了，下课。'),
+        ],
+      ),
     ],
   });
 

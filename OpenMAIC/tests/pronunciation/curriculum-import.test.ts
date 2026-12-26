@@ -94,9 +94,12 @@ describe('curriculum import and teaching scope', () => {
     expect(reference.kind === 'reference' && reference.source).toContain('行って');
     expect(await loadWorkspaceUnit('N5-00')).toBeNull();
     await expect(curriculumImport(name, '{}', lookup)).rejects.toThrow('JLPT');
-    await expect(curriculumImport(name, raw.replace('让步', '不同'), lookup)).rejects.toThrow(
-      '不同',
-    );
+    const editedUnit = { ...JSON.parse(raw), title: '自定义标题' };
+    await expect(curriculumImport(name, JSON.stringify(editedUnit), lookup)).rejects.toThrow('不同');
+    for (const schema_version of [1, 2]) {
+      const index = JSON.stringify({ schema_version, units: [], total_units: 0 });
+      expect((await curriculumImport('index.json', index, lookup)).kind).toBe('catalog');
+    }
     await expect(
       curriculumImport('protocol.md', read('shared/teaching-protocol.md'), lookup),
     ).rejects.toThrow('自动加载');

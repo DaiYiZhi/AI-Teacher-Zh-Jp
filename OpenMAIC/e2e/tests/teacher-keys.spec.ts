@@ -311,15 +311,17 @@ test('each language retains its own browser API key and voice when navigating be
   await edit('alloy');
   await page.getByRole('link', { name: '日语课堂' }).click();
   await page
-    .getByRole('link', { name: /大课习题/ })
+    .getByRole('link', { name: '大课讲堂' })
     .first()
     .waitFor({ timeout: 40000 });
+  await button('课堂设置').click();
   await button('模型设置').click();
   await settings
     .getByRole('button', { name: /语音合成|Text.to.Speech|TTS Setting/i })
     .first()
     .click();
   await edit('echo');
+  await button('课堂设置').click();
   await page.getByRole('link', { name: '英语私教' }).click();
   await button('TTS 设置').click();
   await settings
@@ -410,9 +412,10 @@ test('shared sessions adopt server defaults, refresh, and scope personal choices
   await expect(page.getByText('ja-chat-2', { exact: true })).toBeVisible({ timeout: 30000 });
   await expect(page.getByText('ja-tts', { exact: true })).toBeVisible();
   await page
-    .getByRole('link', { name: /大课习题/ })
+    .getByRole('link', { name: '大课讲堂' })
     .first()
     .waitFor({ timeout: 40000 });
+  await button('课堂设置').click();
   await button('音色语速').click();
   const dialog = page.getByRole('dialog', { name: '中日音色配对台' });
   await dialog.getByLabel('中文试听句').fill('请先听一遍示范。');
@@ -434,6 +437,7 @@ test('shared sessions adopt server defaults, refresh, and scope personal choices
   await expect.poll(() => tts.at(-1)?.text).toBe('日本語の授業です。');
   expect(tts.at(-1)?.teacherVoice).toBe('ja');
   await page.keyboard.press('Escape');
+  await button('课堂设置').click();
   await page.getByRole('link', { name: '英语私教' }).click();
   await page.waitForURL('**/ai/teacher/english');
   await expect(button('跟随课堂 · AI')).toBeVisible({ timeout: 25000 });

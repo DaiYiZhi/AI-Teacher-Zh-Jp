@@ -252,6 +252,7 @@ describe('lecture-script and lecture-ask API actions', () => {
             id: 'gr-n5-69',
             teacherTipZh: '新发现的事物作主语时直接用「名词 + が」，不要混用话题「は」。',
             teacherTipJa: '新しい情報を言うときは、名詞のあとに「が」をつけます。',
+            teacherTipTranslationZh: '表达新信息时，在名词后面加「が」。',
           },
         ],
       }),
@@ -283,6 +284,7 @@ describe('lecture-script and lecture-ask API actions', () => {
     const gSlide = slides.find((s) => s.id === 'slide-grammar-gr-n5-69');
     expect(gSlide?.cues[0].bilingual[0].text).toContain('新发现的事物作主语时');
     expect(gSlide?.cues[0].jaOnlyText).toContain('新しい情報を言うときは');
+    expect(gSlide?.cues[0].jaOnlyLines.at(-1)?.translation).toBe('表达新信息时，在名词后面加「が」。');
 
     // Switching back with preferCachedAi restores the AI-prepared lecture without calling callLLM
     const switchBackRes = await POST(

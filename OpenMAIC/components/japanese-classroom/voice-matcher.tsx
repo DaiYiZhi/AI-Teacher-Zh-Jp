@@ -299,25 +299,6 @@ export function VoiceMatcher({
           </button>
         </header>
 
-        <div className="jp-teaching-mode-bar" role="group" aria-label="授课语言模式">
-          <button
-            type="button"
-            className={isJaOnly ? 'is-active' : ''}
-            onClick={() => patch({ teachingMode: 'ja_only', showLiveTranslation: true })}
-          >
-            <strong>{isJaOnly && <Check size={12} />} 全日语沉浸授课 + 实时中文对照（推荐）</strong>
-            <small>老师全程纯日语单声线流畅朗读，屏幕逐句同步高亮中文翻译，彻底告别中日切换卡顿</small>
-          </button>
-          <button
-            type="button"
-            className={!isJaOnly ? 'is-active' : ''}
-            onClick={() => patch({ teachingMode: 'bilingual' })}
-          >
-            <strong>{!isJaOnly && <Check size={12} />} 中日双语讲解</strong>
-            <small>老师交替朗读中文讲解与日语示范</small>
-          </button>
-        </div>
-
         {!sharedVoice && <div className="jp-desk-tabs" role="tablist">
           <button
             type="button"

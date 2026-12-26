@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { JapaneseClassroom } from '@/components/japanese-classroom/classroom';
-import './classroom.css';
 
 export const metadata: Metadata = { title: '中日双语课堂 · OpenMAIC' };
 export default async function JapaneseClassroomPage() {

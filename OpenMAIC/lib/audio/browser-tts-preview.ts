@@ -10,6 +10,7 @@ type PlayBrowserTTSPreviewOptions = {
   language?: string;
   rate?: number;
   voices?: SpeechSynthesisVoice[];
+  onStart?: () => void;
 };
 
 function createAbortError(): Error {
@@ -162,6 +163,7 @@ export function playBrowserTTSPreview(options: PlayBrowserTTSPreviewOptions): {
 
         utterance.onstart = () => {
           started = true;
+          if (!canceled && !settled) options.onStart?.();
         };
 
         utterance.onend = () => {

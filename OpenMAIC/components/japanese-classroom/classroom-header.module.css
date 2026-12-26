@@ -1,0 +1,154 @@
+.header {
+  color: #1e3933;
+  background: #fffefa;
+  border-bottom: 1px solid #dce4db;
+}
+.inner,
+.links,
+.brand,
+.actions,
+.inner button,
+.menu button,
+.menu a,
+.translation,
+.other {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inner {
+  width: min(1280px, 95%);
+  min-height: 64px;
+  margin: auto;
+  padding: 8px 0;
+  white-space: nowrap;
+}
+.links {
+  margin-right: auto;
+  gap: 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.brand {
+  margin-right: 18px;
+  font-size: 17px;
+  color: #165341;
+}
+.links a,
+.links [aria-current],
+.inner button,
+.menu button,
+.menu a {
+  padding: 8px 12px;
+  border-radius: 8px;
+  color: #49655a;
+  line-height: 1.45;
+}
+.links [aria-current],
+.languages button[aria-pressed='true'] {
+  color: #114e3d;
+  background: #e1f0e7;
+  font-weight: 650;
+}
+.inner button {
+  font-size: 13px;
+  background: transparent;
+  border: 1px solid #d8e2da;
+  color: #185744;
+}
+.inner button svg {
+  flex-shrink: 0;
+}
+.header .inner button:hover:not(:disabled),
+.links a:hover,
+.menu button:hover,
+.menu a:hover {
+  background: #edf4ed;
+}
+.menu {
+  display: grid;
+  gap: 5px;
+  color: #1e3933;
+  background: #fffefa;
+  font-size: 14px;
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+}
+.menu select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d6e1d8;
+  background: white;
+  color: #234638;
+  font-size: 13px;
+  border-radius: 8px;
+  padding: 8px;
+}
+.menu button,
+.menu a {
+  cursor: pointer;
+}
+.languages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #e2e9e1;
+}
+.languages button {
+  justify-content: center;
+}
+.translation {
+  padding: 7px 12px;
+  accent-color: #185744;
+}
+.other {
+  border-top: 1px solid #e2e9e1;
+  margin-top: 6px;
+  padding-top: 6px;
+}
+@media (max-width: 900px) {
+  .brand span,
+  .settings span {
+    display: none;
+  }
+  .brand {
+    margin-right: 6px;
+  }
+  .links a,
+  .links [aria-current],
+  .inner button {
+    padding: 8px;
+  }
+}
+@media (max-width: 700px) {
+  .inner {
+    flex-wrap: wrap;
+    min-height: 54px;
+    gap: 6px;
+  }
+  .links {
+    font-size: 13px;
+  }
+  .actions:has(> :nth-child(2)) {
+    order: 1;
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .actions button {
+    font-size: 12px;
+    gap: 4px;
+    padding: 8px 6px;
+  }
+}
+@media (max-width: 370px) {
+  .brand,
+  .actions button svg {
+    display: none;
+  }
+}
+@media print {
+  .header {
+    display: none;
+  }
+}

@@ -9,7 +9,6 @@ import { partCount, pacePreparedLesson } from '@/lib/japanese-classroom/hour-les
 import { MAX_OUTLINE, type Lesson, type Plan } from '@/lib/japanese-classroom/lesson';
 import {
   askTeacher,
-  fetchWorkspaceCatalog,
   fetchWorkspaceUnit,
   type WorkspaceCatalog,
 } from '@/lib/japanese-classroom/client';
@@ -30,18 +29,24 @@ const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
 
 export function OutlineDesk({
   current,
+  catalog,
   close,
   settings,
 }: {
   current: Classroom;
+  catalog: WorkspaceCatalog;
   close: () => void;
   settings: () => void;
 }) {
-  const [tab, setTab] = useState<'jlpt' | 'custom'>('jlpt');
-  const [catalog, setCatalog] = useState<WorkspaceCatalog | null>(null);
-  const [selectedLevel, setSelectedLevel] = useState<string>('N4');
-  const [selectedUnitId, setSelectedUnitId] = useState<string>('N4-01');
-  const [part, setPart] = useState(1);
+  const initialUnit = current.record.material.unitId || catalog.currentUnit || 'N4-01';
+  const [tab, setTab] = useState<'jlpt' | 'custom'>(catalog.available ? 'jlpt' : 'custom');
+  const [selectedLevel, setSelectedLevel] = useState(initialUnit.slice(0, 2));
+  const [selectedUnitId, setSelectedUnitId] = useState(initialUnit);
+  const [part, setPart] = useState(
+    current.record.material.unitId
+      ? (current.record.material.part ?? 1)
+      : (catalog.currentPart ?? 1),
+  );
   const [query, setQuery] = useState('');
   const [imported, setImported] = useState<{ file: string; id?: string; titles?: string[] }>();
 
@@ -54,34 +59,10 @@ export function OutlineDesk({
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const pending = useRef<AbortController | null>(null);
-  const pickedFile = useRef(false);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let live = true;
-    const ctl = new AbortController();
-    void fetchWorkspaceCatalog(ctl.signal)
-      .then((data) => {
-        if (!live) return;
-        setCatalog(data);
-        if (pickedFile.current) return;
-        if (!data.available) {
-          setTab('custom');
-        } else {
-          const cur = current.record.material.unitId || data.currentUnit || 'N4-01';
-          const lvl = cur.split('-')[0] || 'N4';
-          setSelectedLevel(lvl);
-          setSelectedUnitId(cur);
-          setPart(cur === data.currentUnit ? data.currentPart ?? 1 : current.record.material.part ?? 1);
-        }
-      })
-      .catch(() => {
-        if (live) {
-          setCatalog({ available: false });
-          setTab('custom');
-        }
-      });
-
     listCourses()
       .then((all) => {
         if (live) setLibrary(all);
@@ -91,10 +72,9 @@ export function OutlineDesk({
       });
     return () => {
       live = false;
-      ctl.abort();
       pending.current?.abort();
     };
-  }, [current.record.material.unitId, current.record.material.part]);
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -211,7 +191,6 @@ export function OutlineDesk({
 
   function read(file: File | undefined) {
     if (!file) return;
-    pickedFile.current = true;
     void work('解析文件', async (signal) => {
       const parsed = await readOutlineFile(file);
       const identified = await curriculumImport(file.name, parsed, (unitId) =>
@@ -219,21 +198,23 @@ export function OutlineDesk({
       );
       signal.throwIfAborted();
       if (identified.kind === 'unit' || identified.kind === 'catalog') {
-        const currentCatalog = catalog ?? await fetchWorkspaceCatalog(signal);
-        signal.throwIfAborted();
-        if (!currentCatalog.available) throw new Error('未找到工作区课库，请检查 curriculum 目录。');
+        if (!catalog.available) throw new Error('未找到工作区课库，请检查 curriculum 目录。');
         const unit = identified.kind === 'unit' ? identified.loaded.unit : undefined;
-        const id = unit?.unit_id ?? currentCatalog.currentUnit ?? 'N4-01';
-        setCatalog(currentCatalog);
+        const id = unit?.unit_id ?? catalog.currentUnit ?? 'N4-01';
         setQuery('');
         setSelectedLevel(id.slice(0, 2));
         setSelectedUnitId(id);
-        setPart(id === currentCatalog.currentUnit ? currentCatalog.currentPart ?? 1 : 1);
-        setImported({ file: file.name, id, titles: identified.kind === 'unit' ? identified.loaded.partTitles : undefined });
+        setPart(id === catalog.currentUnit ? (catalog.currentPart ?? 1) : 1);
+        setImported({
+          file: file.name,
+          id,
+          titles: identified.kind === 'unit' ? identified.loaded.partTitles : undefined,
+        });
         setTab('jlpt');
         return;
       }
-      if (identified.source.length > MAX_OUTLINE) throw new Error('大纲超过 60,000 字，请按单元拆分。');
+      if (identified.source.length > MAX_OUTLINE)
+        throw new Error('大纲超过 60,000 字，请按单元拆分。');
       if (identified.kind === 'guide') {
         await savePlan(file.name, identified.source, identified.plan, signal);
         return;
@@ -257,7 +238,9 @@ export function OutlineDesk({
   function analyze() {
     void work('AI 正在读取大纲', async (signal) => {
       const original = source.trim();
-      const result = parseCurriculumGuide(original)?.plan ?? await askTeacher<Plan>('plan', { outline: original }, signal);
+      const result =
+        parseCurriculumGuide(original)?.plan ??
+        (await askTeacher<Plan>('plan', { outline: original }, signal));
       signal.throwIfAborted();
       await savePlan(name, original, result, signal);
     });
@@ -282,9 +265,8 @@ export function OutlineDesk({
           );
       signal.throwIfAborted();
       const guide = material && parseCurriculumGuide(chosen.source);
-      const preparedLesson = material && guide
-        ? applyGuide(pacePreparedLesson(material), guide, index + 1)
-        : material;
+      const preparedLesson =
+        material && guide ? applyGuide(pacePreparedLesson(material), guide, index + 1) : material;
       await openLesson(chosen.id, index, preparedLesson);
       close();
     });
@@ -299,45 +281,44 @@ export function OutlineDesk({
         if (!v) close();
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogTitle>课程与艾宾浩斯复习台</DialogTitle>
-        <DialogDescription>
-          可直接选课，也可导入课库单元、精编教案或自定义大纲。
-        </DialogDescription>
+      <DialogContent className="max-h-[90dvh] max-w-[95vw] gap-4 overflow-y-auto sm:max-w-2xl">
+        <DialogTitle>选课与复习</DialogTitle>
+        <DialogDescription>可直接选课，也可导入课库单元、精编教案或自定义大纲。</DialogDescription>
 
-        <div className="flex gap-2 border-b pb-2 text-sm">
-          {catalog?.available && (
+        {catalog.available && (
+          <div className="flex gap-2 border-b pb-2 text-sm">
             <button
               type="button"
               onClick={() => setTab('jlpt')}
               className={`rounded-md px-3 py-1.5 font-medium ${
-                tab === 'jlpt'
+                tab === 'jlpt' ? 'bg-emerald-900 text-white' : 'border bg-background hover:bg-muted'
+              }`}
+            >
+              <BookOpenCheck className="mr-1.5 inline h-4 w-4" />
+              JLPT 课库（{catalog.totalUnits ? catalog.totalUnits - 1 : 260} 单元）
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('custom')}
+              className={`rounded-md px-3 py-1.5 font-medium ${
+                tab === 'custom'
                   ? 'bg-emerald-900 text-white'
                   : 'border bg-background hover:bg-muted'
               }`}
             >
-              <BookOpenCheck className="mr-1.5 inline h-4 w-4" />
-              JLPT 体系课库（{catalog.totalUnits ? catalog.totalUnits - 1 : 260} 单元）
+              <FileUp className="mr-1.5 inline h-4 w-4" />
+              导入课程
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setTab('custom')}
-            className={`rounded-md px-3 py-1.5 font-medium ${
-              tab === 'custom'
-                ? 'bg-emerald-900 text-white'
-                : 'border bg-background hover:bg-muted'
-            }`}
-          >
-            <FileUp className="mr-1.5 inline h-4 w-4" />
-            导入课程（.json / .md / .docx）
-          </button>
-        </div>
+          </div>
+        )}
 
-        {tab === 'jlpt' && catalog?.available ? (
-          <div className="space-y-4 text-sm">
+        {tab === 'jlpt' && catalog.available ? (
+          <div className="min-w-0 space-y-4 text-sm">
             {imported?.id === selectedUnitId && (
-              <p role="status" className="rounded border border-emerald-200 bg-emerald-50 p-3 text-emerald-950">
+              <p
+                role="status"
+                className="rounded border border-emerald-200 bg-emerald-50 p-3 text-emerald-950"
+              >
                 已识别 {imported.file}。请选择课次直接开课，沿用课库学习进度，无需 AI 解析。
               </p>
             )}
@@ -345,19 +326,19 @@ export function OutlineDesk({
             <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold text-emerald-950">
-                    当前主线：{catalog.currentUnit || 'N4-01'}（N5 查漏池已就绪）
-                  </p>
+                  <p className="font-semibold text-emerald-950">主线进度</p>
                   <p className="text-xs text-emerald-900/80">
                     累计完课 {catalog.progress?.lessons_completed ?? 0} 节 · 已追踪{' '}
-                    {catalog.progress?.total_tracked_items ?? 0} 项 · 今日待夹带复习{' '}
-                    {catalog.due?.length ?? 0} 项 · 活跃薄弱点 {catalog.weakCount ?? 0} 项
+                    {catalog.progress?.total_tracked_items ?? 0} 项 · 今日待复习{' '}
+                    {catalog.due?.length ?? 0} 项 · 薄弱点 {catalog.weakCount ?? 0} 项
                   </p>
                 </div>
                 <button
                   type="button"
                   disabled={!!busy}
-                  onClick={() => startUnit(catalog.currentUnit || 'N4-01', false, catalog.currentPart ?? 1)}
+                  onClick={() =>
+                    startUnit(catalog.currentUnit || 'N4-01', false, catalog.currentPart ?? 1)
+                  }
                   className="inline-flex items-center gap-1.5 rounded-md bg-emerald-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-950 disabled:opacity-50"
                 >
                   <Zap size={14} />
@@ -415,12 +396,16 @@ export function OutlineDesk({
 
             {/* Unit Selector grouped by Modular Chapters */}
             <label className="block">
-              选择章节与主题单元（{selectedLevel} 共 {groupedUnits.length} 章 · {filteredUnits.length} 单元）
+              选择章节与主题单元（{selectedLevel} 共 {groupedUnits.length} 章 ·{' '}
+              {filteredUnits.length} 单元）
               <select
                 className="mt-1 w-full rounded border bg-background p-2"
                 disabled={!!busy}
                 value={selectedUnitId}
-                onChange={(e) => { setSelectedUnitId(e.target.value); setPart(1); }}
+                onChange={(e) => {
+                  setSelectedUnitId(e.target.value);
+                  setPart(1);
+                }}
               >
                 {groupedUnits.map(([chapterTitle, list]) => (
                   <optgroup key={chapterTitle} label={chapterTitle}>
@@ -436,12 +421,21 @@ export function OutlineDesk({
             </label>
 
             {activeUnitObj && (
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex flex-wrap items-center gap-2 text-sm">
                 第几课
-                <select value={part} onChange={e => setPart(Number(e.target.value))} disabled={!!busy}
-                  className="rounded border bg-background px-3 py-2">
-                  {Array.from({ length: partCount(activeUnitObj.counts) }, (_, i) =>
-                    <option value={i + 1} key={i}>第 {i + 1} 课 · {(imported?.id === selectedUnitId && imported.titles?.[i]) || (i ? '复测与进阶' : '基础与新授')}</option>)}
+                <select
+                  value={part}
+                  onChange={(e) => setPart(Number(e.target.value))}
+                  disabled={!!busy}
+                  className="max-w-full rounded border bg-background px-3 py-2"
+                >
+                  {Array.from({ length: partCount(activeUnitObj.counts) }, (_, i) => (
+                    <option value={i + 1} key={i}>
+                      第 {i + 1} 课 ·{' '}
+                      {(imported?.id === selectedUnitId && imported.titles?.[i]) ||
+                        (i ? '复测与进阶' : '基础与新授')}
+                    </option>
+                  ))}
                 </select>
                 共 {partCount(activeUnitObj.counts)} 课 · 每课 60 分钟
               </label>
@@ -459,7 +453,6 @@ export function OutlineDesk({
                   {activeUnitObj.counts.vocab} 个 · 汉字 {activeUnitObj.counts.kanji} 个
                   {activeUnitObj.lesson_guide ? ' · 含精编教案与 6 句促音/拨音跟读' : ''}
                 </p>
-                <p>建议先在「大课讲堂」系统学透四词类接续、基本功与双人课文，再来一对一私教开口实战。</p>
               </div>
             )}
 
@@ -471,7 +464,7 @@ export function OutlineDesk({
                 className="inline-flex items-center gap-1.5 rounded bg-emerald-900 px-4 py-2 text-white hover:bg-emerald-950 disabled:opacity-50"
               >
                 <Zap size={15} />
-                开启一对一私教（本单元）
+                私教直接开课
               </button>
               <Link
                 prefetch={false}
@@ -483,7 +476,7 @@ export function OutlineDesk({
                 className="inline-flex items-center gap-1.5 rounded border border-emerald-800 bg-emerald-50 px-4 py-2 text-emerald-950 hover:bg-emerald-100"
               >
                 <GraduationCap size={15} />
-                去大课讲堂学本讲
+                进入大课讲堂
               </Link>
               <button
                 type="button"
@@ -492,12 +485,12 @@ export function OutlineDesk({
                 className="inline-flex items-center gap-1.5 rounded border px-4 py-2 hover:bg-muted disabled:opacity-50"
               >
                 <Sparkles size={15} />
-                AI 重编一对一讲义
+                AI 重编私教讲义
               </button>
             </div>
           </div>
         ) : (
-          <div className="space-y-4 text-sm">
+          <div className="min-w-0 space-y-4 text-sm">
             <label className="block">
               已保存的课程
               <select
@@ -543,10 +536,16 @@ export function OutlineDesk({
                 read(f);
               }}
             />
-            <p className="text-xs text-muted-foreground">课库原文件自动匹配单元与课次。N5-00 是基础查漏资料，通用协议会自动加载。</p>
+            <p className="text-xs text-muted-foreground">
+              课库原文件自动匹配单元与课次。N5-00 是基础查漏资料，通用协议会自动加载。
+            </p>
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span>可编辑示例</span>
-              <a className="underline" href={classroomPath('/course-outlines/campus.md')} download="校园里的日语.md">
+              <a
+                className="underline"
+                href={classroomPath('/course-outlines/campus.md')}
+                download="校园里的日语.md"
+              >
                 Markdown 大纲
               </a>
               <a
