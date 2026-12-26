@@ -17,6 +17,7 @@ import { takeDictation } from '@/lib/japanese-classroom/client';
 import { getActiveClassroomThinkingConfig } from '@/lib/japanese-classroom/thinking';
 import type { ThinkingConfig } from '@/lib/types/provider';
 import type { EnglishPurpose } from '@/lib/teacher-services';
+import { letters, selectedLetters, type Exercise } from '@/lib/english-classroom/ielts';
 import { getRecording, readEnglish, stopReading, type EnglishVoice } from './audio';
 import {
   answerKey,
@@ -134,7 +135,8 @@ function generationRequest(
       ? { blueprint: options.blueprint }
       : {}),
     ...(options?.itemCount ? { itemCount: options.itemCount } : {}),
-    ...(options?.avoidSources?.length ? { avoidSources: options.avoidSources } : {}),
+    ...(options?.exercise ? { exercise: options.exercise } : {}),
+    ...(options?.avoidSources?.length ? { avoidSources: options.avoidSources.slice(-4) } : {}),
   };
 }
 
@@ -191,6 +193,7 @@ export async function askLiveTutorTurn(
 
 export async function generateGeneralizedSet(
   payload: {
+    exercise?: Exercise;
     level: Lesson['level'];
     track: Track;
     mode: 'listening' | 'reading';
@@ -209,6 +212,7 @@ export async function generateGeneralizedSet(
 
 export async function authorLiveLesson(
   payload: {
+    exercise?: Exercise;
     track: Track;
     id: string;
     variant: number;
@@ -647,21 +651,28 @@ export function Material({
   show = false,
   paper = false,
   independent = false,
+  useLessonInstruction = true,
 }: {
   unit: Lesson;
   source: string;
   show?: boolean;
   paper?: boolean;
   independent?: boolean;
+  useLessonInstruction?: boolean;
 }) {
   if (!source) return null;
   if (unit.skill === 'listening')
     return (
       <div className={styles.listening}>
         {!paper && (
-          <Listen text={source} label="播放长听力" purpose="listening" slow={['Pre-A1', 'A1'].includes(unit.level)} />
+          <Listen
+            text={source}
+            label="播放长听力"
+            purpose="listening"
+            slow={['Pre-A1', 'A1'].includes(unit.level)}
+          />
         )}
-        {taskInstruction(unit) ? (
+        {useLessonInstruction && taskInstruction(unit) ? (
           <p lang="en">{taskInstruction(unit)}</p>
         ) : (
           paper && <p>听录音，按录音顺序完成下列题目。</p>
@@ -697,7 +708,7 @@ export function Material({
     );
   return (
     <>
-      {taskInstruction(unit) && <p lang="en">{taskInstruction(unit)}</p>}
+      {useLessonInstruction && taskInstruction(unit) && <p lang="en">{taskInstruction(unit)}</p>}
       <div lang={/\p{Script=Han}/u.test(source) ? 'zh-CN' : 'en'} className={styles.passage}>
         {source}
       </div>
@@ -813,6 +824,19 @@ function TileAssembler({
   );
 }
 
+export function MatchingOptions({ item }: { item: Item }) {
+  if (!item.bank || !item.choices || item.choices.every((v, i) => v === letters[i])) return null;
+  return (
+    <ol className={styles.matchingOptions} aria-label="配对选项" lang="en">
+      {item.choices.map((v, i) => (
+        <li key={v}>
+          <b>{letters[i]}</b> {v}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function ResponseField({
   item,
   unit,
@@ -833,22 +857,52 @@ export function ResponseField({
     last.current = value;
   }, [value]);
 
-  if (item.choices) {
-    const letters = 'ABCDEF';
+  if (item.bank && item.choices) {
     return (
-      <div className={styles.options} role="group" aria-label={id}>
+      <select
+        className={styles.bankSelect}
+        aria-label={id}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => change(e.target.value)}
+      >
+        <option value="">选择匹配项</option>
         {item.choices.map((v, i) => (
-          <button
-            key={v}
-            type="button"
-            aria-pressed={answerKey(value) === answerKey(v)}
-            disabled={disabled}
-            onClick={() => change(v)}
-          >
-            {v !== letters[i] && <b>{letters[i]}</b>}
-            <span>{v}</span>
-          </button>
+          <option key={v} value={v}>
+            {v === letters[i] ? v : letters[i] + '. ' + v}
+          </option>
         ))}
+      </select>
+    );
+  }
+  if (item.choices) {
+    const multi = item.kind === 'multi';
+    const picks = selectedLetters(value);
+    return (
+      <div>
+        {multi && <small>选两项，全部选对得分 · 已选 {picks.length} / 2</small>}
+        <div className={styles.options} role="group" aria-label={id}>
+          {item.choices.map((v, i) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={multi ? picks.includes(letters[i]) : answerKey(value) === answerKey(v)}
+              disabled={disabled || (multi && picks.length >= 2 && !picks.includes(letters[i]))}
+              onClick={() => {
+                if (!multi) return change(v);
+                const key = letters[i];
+                change(
+                  (picks.includes(key) ? picks.filter((c) => c !== key) : [...picks, key])
+                    .sort()
+                    .join(', '),
+                );
+              }}
+            >
+              {v !== letters[i] && <b>{letters[i]}</b>}
+              <span>{v}</span>
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -901,16 +955,24 @@ export function DistractorBreakdown({
   item: Item;
   selected?: string;
 }) {
-  if (item.kind !== 'choice' || !item.distractorNotes) return null;
+  if (!item.choices || !item.distractorNotes) return null;
+  const multi = item.kind === 'multi';
+  const optionKey = (choice: string) =>
+    letters[item.choices!.findIndex((v) => answerKey(v) === answerKey(choice))];
   const entries = Object.entries(item.distractorNotes).filter(
-    ([choice, note]) => answerKey(choice) !== answerKey(item.answer) && note.trim(),
+    ([choice, note]) =>
+      (multi
+        ? !selectedLetters(item.answer).includes(optionKey(choice))
+        : answerKey(choice) !== answerKey(item.answer)) && note.trim(),
   );
   if (!entries.length) return null;
   const pickedKey = selected ? answerKey(selected) : '';
   return (
     <ul className={styles.trapList} aria-label="干扰项陷阱拆解">
       {entries.map(([choice, note]) => {
-        const hit = Boolean(pickedKey && answerKey(choice) === pickedKey);
+        const hit = multi
+          ? selectedLetters(selected ?? '').includes(optionKey(choice))
+          : Boolean(pickedKey && answerKey(choice) === pickedKey);
         return (
           <li key={choice} data-picked={hit || undefined}>
             <b>{hit ? '你误选的干扰项' : '干扰项排雷'} · {choice}</b>

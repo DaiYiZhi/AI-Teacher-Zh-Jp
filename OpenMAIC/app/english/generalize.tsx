@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
@@ -31,18 +31,20 @@ import {
   inferProgressLevel,
   localPart,
   sheetId,
-  type GeneralizedSet,
   type Sheet,
   type Turn,
 } from '@/lib/english-classroom/practice';
 import { scenariosForBand } from '@/lib/english-classroom/listening-bank';
 import type { LearnProps } from './room';
 import { ListeningTest } from './listening-test';
+import { useExercisePicker } from './exercise-picker';
+import { exerciseLabel } from '@/lib/english-classroom/ielts';
 import {
   DistractorBreakdown,
   Feedback,
   Pending,
   ResponseField,
+  MatchingOptions,
   askForAdvice,
   generateGeneralizedSet,
   turnSchema,
@@ -55,13 +57,13 @@ type GenMode = 'listening' | 'reading' | 'mixed';
 
 const storedEntrySchema = z.object({
   mode: z.enum(['listening', 'reading']),
+  level: z.enum(levels).optional(),
   set: generalizedSetSchema,
   ai: z.boolean(),
 });
 
 const studioStateSchema = z.object({
   sessionId: z.string().max(120).optional(),
-  autoBooted: z.boolean().default(false),
   levelOverride: z.enum(levels).optional(),
   mode: z.enum(['listening', 'reading', 'mixed']).default('mixed'),
   itemCount: z.union([z.literal(5), z.literal(8), z.literal(10)]).default(8),
@@ -70,14 +72,13 @@ const studioStateSchema = z.object({
   answers: z.record(z.string(), z.string().max(9000)).default({}),
   submitted: z.boolean().default(false),
   avoidTopics: z.array(z.string().max(160)).max(24).default([]),
-  round: z.number().int().min(1).max(999999).default(1),
+  round: z.number().int().min(0).max(999999).default(1),
   askLog: z.array(turnSchema).max(6).default([]),
 });
 
 type StudioState = z.infer<typeof studioStateSchema>;
 
 const initialStudio: StudioState = {
-  autoBooted: false,
   mode: 'mixed',
   itemCount: 8,
   interest: '',
@@ -85,7 +86,7 @@ const initialStudio: StudioState = {
   answers: {},
   submitted: false,
   avoidTopics: [],
-  round: 1,
+  round: 0,
   askLog: [],
 };
 
@@ -109,9 +110,11 @@ export function GeneralizeStudio({
   const [error, setError] = useState('');
   const [question, setQuestion] = useState('');
   const op = useOperation();
+  const picker = useExercisePicker('generalize');
   const busy = !!op.pending;
 
-  const activeLevel: Level = state.levelOverride ?? inferred.level;
+  const requestedLevel: Level = state.levelOverride ?? inferred.level;
+  const activeLevel = state.entries[0]?.level ?? requestedLevel;
   const slow = ['Pre-A1', 'A1'].includes(activeLevel);
   const reveal = state.submitted || showKey;
 
@@ -165,7 +168,10 @@ export function GeneralizeStudio({
         id: entry.mode === 'listening' ? listeningAnchor.id : readingAnchor.id,
         pack: packSchema.parse({
           ...entry.set.pack,
-          task: `【${entry.set.genreLabel} · ${entry.set.topicTitle}】${entry.set.pack.task ?? ''}`,
+          task: `【${entry.set.topicTitle}】${entry.set.pack.task ?? '根据材料完成以下各题。'}`.slice(
+            0,
+            400,
+          ),
         }),
         ai: entry.ai,
       })),
@@ -180,32 +186,34 @@ export function GeneralizeStudio({
   function buildLocalFallback(mode: GenMode, round: number): StudioState['entries'] {
     const out: StudioState['entries'] = [];
     if (mode === 'listening' || mode === 'mixed') {
-      const pool = scenariosForBand(activeLevel);
+      const pool = scenariosForBand(requestedLevel);
       const picked = pool[round % pool.length]!;
       out.push({
         mode: 'listening',
+        level: requestedLevel,
         ai: false,
         set: {
           topicTitle: picked.title,
           genreLabel: '本地多体裁长听力',
-          difficultyNote: `按 ${activeLevel} 级别自动抽选的真实场景长听力（连接对话模型后可无限现编任意题材）。`,
+          difficultyNote: `${requestedLevel} 级本地听力练习。`,
           pack: { task: picked.task, source: picked.source, items: picked.items },
         },
       });
     }
     if (mode === 'reading' || mode === 'mixed') {
       const readings = course(track).filter(
-        (l) => l.level === activeLevel && l.skill === 'reading',
+        (l) => l.level === requestedLevel && l.skill === 'reading',
       );
       const picked = readings[round % readings.length] ?? unit;
       const pack = localPart(picked, round).pack;
       out.push({
         mode: 'reading',
+        level: requestedLevel,
         ai: false,
         set: {
           topicTitle: `${picked.module} · ${picked.title}`,
           genreLabel: '本地多段阅读理解',
-          difficultyNote: `按 ${activeLevel} 级别自动抽选的阅读理解（连接对话模型后可无限现编任意题材）。`,
+          difficultyNote: `${requestedLevel} 级本地阅读练习。`,
           pack,
         },
       });
@@ -213,122 +221,92 @@ export function GeneralizeStudio({
     return out;
   }
 
-  const runGenerate = useCallback(
-    (useAI: boolean, skipConfirm = false) => {
-      if (
-        !skipConfirm &&
-        !state.submitted &&
-        answeredCount > 0 &&
-        !window.confirm('现编全新泛化练习将开启新题组（当前题组已自动保存在「本地记录」中），继续吗？')
+  function runGenerate(useAI: boolean) {
+    if (
+      !state.submitted &&
+      answeredCount > 0 &&
+      !window.confirm(
+        '现编全新泛化练习将开启新题组（当前题组已自动保存在「本地记录」中），继续吗？',
       )
-        return;
-      setError('');
-      const nextRound = (state.round % 999990) + 1;
-      const newSessionId = createArchiveSessionId('gen');
-      const modesToRun: ('listening' | 'reading')[] =
-        state.mode === 'mixed' ? ['listening', 'reading'] : [state.mode];
+    )
+      return;
+    setError('');
+    const nextRound = (state.round % 999990) + 1;
+    const newSessionId = createArchiveSessionId('gen');
+    const modesToRun: ('listening' | 'reading')[] =
+      state.mode === 'mixed' ? ['listening', 'reading'] : [state.mode];
 
-      if (!useAI || !ai) {
-        const localEntries = buildLocalFallback(state.mode, nextRound);
-        save((prev) => ({
-          ...prev,
-          sessionId: newSessionId,
-          autoBooted: true,
-          round: nextRound,
-          entries: localEntries,
-          answers: {},
-          submitted: false,
-          askLog: [],
-        }));
-        setShowKey(false);
-        return;
-      }
+    if (!useAI || !ai) {
+      const localEntries = buildLocalFallback(state.mode, nextRound);
+      save((prev) => ({
+        ...prev,
+        sessionId: newSessionId,
+        round: nextRound,
+        entries: localEntries,
+        answers: {},
+        submitted: false,
+        askLog: [],
+      }));
+      setShowKey(false);
+      return;
+    }
 
-      void op.run(
-        state.mode === 'mixed'
-          ? `AI 正在按 ${activeLevel} 进度并行现编全新长听力 + 长阅读（自动存入本地记录）…`
-          : state.mode === 'listening'
-            ? `AI 正在按 ${activeLevel} 进度自由创作全新长听力（${state.itemCount} 题）…`
-            : `AI 正在按 ${activeLevel} 进度自由创作全新多段阅读理解（${state.itemCount} 题）…`,
-        async (signal) => {
-          try {
-            const archivedTopics = await getRecentArchivedTopics(24);
-            const mergedAvoid = [...new Set([...state.avoidTopics, ...archivedTopics])].slice(-24);
-            const results = await Promise.all(
-              modesToRun.map((m, idx) =>
-                generateGeneralizedSet(
-                  {
-                    level: activeLevel,
-                    track,
-                    mode: m,
-                    itemCount: state.itemCount,
-                    completedCount: inferred.completedCount,
-                    weakPrompts: inferred.weakPrompts,
-                    avoidTopics: mergedAvoid,
-                    customInterest: state.interest.trim() || undefined,
-                    seed: nextRound * 17 + idx * 31 + (Date.now() % 1000),
-                  },
-                  signal,
-                ).then((set): { mode: 'listening' | 'reading'; set: GeneralizedSet; ai: boolean } => ({
+    const planned = modesToRun.map((mode) => picker.next(mode));
+    void op.run(
+      `正在生成 ${requestedLevel} · ${planned.map(exerciseLabel).join(' / ')}`,
+      async (signal) => {
+        try {
+          const archivedTopics = await getRecentArchivedTopics(24);
+          const mergedAvoid = [...new Set([...state.avoidTopics, ...archivedTopics])].slice(-24);
+          const results = await Promise.all(
+            modesToRun.map((m, idx) =>
+              generateGeneralizedSet(
+                {
+                  level: requestedLevel,
+                  track,
                   mode: m,
-                  set,
-                  ai: true,
-                })),
-              ),
+                  exercise: planned[idx],
+                  itemCount: state.itemCount,
+                  completedCount: inferred.completedCount,
+                  weakPrompts: inferred.weakPrompts,
+                  avoidTopics: mergedAvoid,
+                  customInterest: state.interest.trim() || undefined,
+                  seed: 1 + ((nextRound * 17 + idx * 31 + (Date.now() % 1000)) % 999999),
+                },
+                signal,
+              ).then((set) => ({
+                mode: m,
+                level: requestedLevel,
+                set,
+                ai: true,
+              })),
+            ),
+          );
+          if (signal.aborted) return;
+          picker.advance(modesToRun);
+          const newTitles = results.map((r) => r.set.topicTitle);
+          save((prev) => ({
+            ...prev,
+            sessionId: newSessionId,
+            round: nextRound,
+            entries: results,
+            answers: {},
+            submitted: false,
+            askLog: [],
+            avoidTopics: [...new Set([...mergedAvoid, ...newTitles])].slice(-24),
+          }));
+          setShowKey(false);
+        } catch (err) {
+          if (!signal.aborted) {
+            const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
+            setError(
+              `未能从 AI 模型生成泛化题${detail}。请检查右上角「模型设置」，或先点「离线备用抽一组」练习。`,
             );
-            if (signal.aborted) return;
-            const newTitles = results.map((r) => r.set.topicTitle);
-            save((prev) => ({
-              ...prev,
-              sessionId: newSessionId,
-              autoBooted: true,
-              round: nextRound,
-              entries: results,
-              answers: {},
-              submitted: false,
-              askLog: [],
-              avoidTopics: [...new Set([...mergedAvoid, ...newTitles])].slice(-24),
-            }));
-            setShowKey(false);
-          } catch (err) {
-            if (!signal.aborted) {
-              const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
-              save((prev) => ({ ...prev, autoBooted: true }));
-              setError(
-                `未能从 AI 模型生成泛化题${detail}。请检查右上角「模型设置」，或先点「离线备用抽一组」练习。`,
-              );
-            }
           }
-        },
-      );
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      activeLevel,
-      ai,
-      answeredCount,
-      inferred.completedCount,
-      inferred.weakPrompts,
-      op,
-      save,
-      state.avoidTopics,
-      state.interest,
-      state.itemCount,
-      state.mode,
-      state.round,
-      state.submitted,
-      track,
-    ],
-  );
-
-  // Auto-generate on first open when entries are empty and AI is active (StrictMode-safe)!
-  useEffect(() => {
-    if (!ai || state.autoBooted || state.entries.length > 0 || busy) return;
-    const timer = window.setTimeout(() => {
-      runGenerate(true, true);
-    }, 50);
-    return () => window.clearTimeout(timer);
-  }, [ai, busy, runGenerate, state.autoBooted, state.entries.length]);
+        }
+      },
+    );
+  }
 
   // Auto-sync generated sets & answers to persistent Local Archive!
   useEffect(() => {
@@ -339,29 +317,28 @@ export function GeneralizeStudio({
       kind: 'generalize',
       track,
       level: activeLevel,
-      skill:
-        state.entries.length > 1
-          ? 'mixed'
-          : state.entries[0]!.mode,
+      skill: state.entries.length > 1 ? 'mixed' : state.entries[0]!.mode,
       unitId: unit.id,
       unitTitle: `${activeLevel} · AI 泛化精练`,
-      topicTitle: state.entries.map((e) => e.set.topicTitle).join(' ＋ '),
-      genreLabel: state.entries.map((e) => e.set.genreLabel).join(' / '),
+      topicTitle: state.entries
+        .map((e) => e.set.topicTitle)
+        .join(' ＋ ')
+        .slice(0, 200),
+      genreLabel: state.entries
+        .map((e) => e.set.genreLabel)
+        .join(' / ')
+        .slice(0, 100),
       aiGenerated: state.entries.some((e) => e.ai),
       status: state.submitted ? 'completed' : 'in_progress',
-      scoreSummary: state.submitted
-        ? { correct: correctCount, total: closed.length }
-        : undefined,
-      packs: state.entries.map((e) => ({
-        ...e.set.pack,
-        task: `【${e.set.genreLabel} · ${e.set.topicTitle}】${e.set.pack.task ?? ''}`,
-      })),
+      scoreSummary: state.submitted ? { correct: correctCount, total: closed.length } : undefined,
+      packs: printableSheet!.parts.map((part) => part.pack),
       answers: state.answers,
     });
   }, [
     activeLevel,
     closed.length,
     correctCount,
+    printableSheet,
     state.answers,
     state.entries,
     state.round,
@@ -440,9 +417,9 @@ export function GeneralizeStudio({
       <section className={styles.card}>
         <div className={styles.bar}>
           <h3>
-            AI 开放世界泛化精练{' '}
+            雅思听读练习{' '}
             <small>
-              无需预设场景 · 自动按进度（{inferred.level} · 已学 {inferred.completedCount} 课）现编全新听读
+              推荐 {inferred.level} · 已学 {inferred.completedCount} 课
             </small>
           </h3>
         </div>
@@ -450,10 +427,17 @@ export function GeneralizeStudio({
         <div className={styles.inline}>
           <select
             aria-label="泛化训练难度"
-            value={activeLevel}
+            value={requestedLevel}
             disabled={busy}
             onChange={(e) =>
-              save((prev) => ({ ...prev, levelOverride: e.target.value as Level }))
+              save((prev) => ({
+                ...prev,
+                entries: prev.entries.map((entry) => ({
+                  ...entry,
+                  level: entry.level ?? activeLevel,
+                })),
+                levelOverride: e.target.value as Level,
+              }))
             }
           >
             {levels.map((lvl) => (
@@ -468,13 +452,11 @@ export function GeneralizeStudio({
             aria-label="泛化训练类型"
             value={state.mode}
             disabled={busy}
-            onChange={(e) =>
-              save((prev) => ({ ...prev, mode: e.target.value as GenMode }))
-            }
+            onChange={(e) => save((prev) => ({ ...prev, mode: e.target.value as GenMode }))}
           >
-            <option value="mixed">长听力 + 阅读理解（综合泛化）</option>
-            <option value="listening">纯长听力泛化（随机真实体裁）</option>
-            <option value="reading">纯阅读理解泛化（多段长文）</option>
+            <option value="mixed">听力 + 阅读</option>
+            <option value="listening">听力专项</option>
+            <option value="reading">阅读专项</option>
           </select>
 
           <select
@@ -494,11 +476,14 @@ export function GeneralizeStudio({
           </select>
         </div>
 
+        {state.mode !== 'reading' && picker.controls('listening', busy || !ai)}
+        {state.mode !== 'listening' && picker.controls('reading', busy || !ai)}
+        <small>轮换选项显示下一组内容。选定材料或题型后，AI 会按你的选择出题。</small>
         <div className={styles.inline}>
           <input
             aria-label="可选话题方向"
             className={styles.tileInputFallback}
-            placeholder="可选：留空 = AI 完全自由选材（推荐）；也可随手填兴趣词，如 航天 / 消费维权 / 睡眠"
+            placeholder="可选话题，如航天、消费维权、睡眠"
             maxLength={120}
             value={state.interest}
             disabled={busy}
@@ -512,16 +497,16 @@ export function GeneralizeStudio({
             className={styles.primary}
             disabled={busy || !ai}
             onClick={() => runGenerate(true)}
-            title={ai ? '由 AI 根据当前级别即时创作全新题材长听力和/或长阅读' : '请先在顶部切换为 AI 私教并配置模型'}
+            title={
+              ai
+                ? '由 AI 根据当前级别即时创作全新题材长听力和/或长阅读'
+                : '请先在顶部切换为 AI 私教并配置模型'
+            }
           >
             <Sparkles size={15} />
             {state.entries.length ? 'AI 再编一组全新泛化题' : 'AI 现编一组泛化题'}
           </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => runGenerate(false)}
-          >
+          <button type="button" disabled={busy} onClick={() => runGenerate(false)}>
             <Shuffle size={15} /> 离线备用抽一组
           </button>
           {openArchive && (
@@ -541,10 +526,7 @@ export function GeneralizeStudio({
           )}
         </div>
 
-        <small>
-          已自动记录最近 {state.avoidTopics.length} 个已练题材用于排重，保证每次生成的长听力与阅读理解都是全新内容。
-          {!ai && ' 当前处于「本地带练」模式，切回右上角「AI 私教」即可启用无限自由现编。'}
-        </small>
+        <small>离线抽题使用本地题库。{!ai && ' 切换到「AI 私教」后可按指定题型出题。'}</small>
 
         <Pending operation={op} />
         {storageErr && <small role="alert">浏览器存储空间受限，当前练习仅在页面内有效。</small>}
@@ -618,7 +600,9 @@ export function GeneralizeStudio({
                       <p lang="en">{entry.set.pack.source}</p>
                     </details>
                   ) : (
-                    <small>盲听作答中：请点击上方「播放听力」连续作答，交卷后自动展开录音原文。</small>
+                    <small>
+                      盲听作答中：请点击上方「播放听力」连续作答，交卷后自动展开录音原文。
+                    </small>
                   )}
                 </div>
               ) : (
@@ -627,6 +611,7 @@ export function GeneralizeStudio({
                 </div>
               )}
 
+              <MatchingOptions item={entry.set.pack.items[0]} />
               {entry.set.pack.items.map((q, qIdx) => {
                 const key = `${eIdx}-${qIdx}`;
                 const n = allQuestions.findIndex((item) => item.key === key) + 1;

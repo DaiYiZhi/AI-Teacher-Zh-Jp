@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { exerciseSchema, multipleKey } from './ielts';
 import { buildSyllabus, type LessonGuide } from './syllabus';
 
 export const levels = ['Pre-A1', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
@@ -45,9 +46,10 @@ export function answerKey(s: string) {
 const phrase = z.string().trim().min(1).max(650);
 export const itemSchema = z
   .object({
-    kind: z.enum(['choice', 'gap', 'open']),
+    kind: z.enum(['choice', 'gap', 'open', 'multi']),
     prompt: phrase,
-    choices: z.array(z.string().trim().min(1).max(200)).min(2).max(6).optional(),
+    choices: z.array(z.string().trim().min(1).max(200)).min(2).max(14).optional(),
+    bank: z.literal(true).optional(),
     tiles: z.array(z.string().trim().min(1).max(90)).min(4).max(12).optional(),
     accept: z.array(z.string().trim().min(1).max(160)).min(1).max(8).optional(),
     distractorNotes: z.record(z.string(), z.string().trim().min(2).max(260)).optional(),
@@ -56,22 +58,25 @@ export const itemSchema = z
     why: phrase,
   })
   .refine((q) => q.kind === 'open' || !!answerKey(q.answer))
-  .refine(
-    (q) =>
-      q.kind === 'choice'
-        ? !!q.choices &&
-          q.choices.every((c) => answerKey(c)) &&
-          new Set(q.choices.map(answerKey)).size === q.choices.length &&
-          q.choices.some((c) => answerKey(c) === answerKey(q.answer))
-        : !q.choices && (q.kind !== 'gap' || q.answer.length <= 140),
-    '选择题的选项不能重复，answer 须填正确选项原文。填空和开放题须省略 choices，填空答案最多 140 字符。',
-  )
+  .refine((q) => {
+    if (q.bank && q.kind !== 'choice') return false;
+    if (q.kind !== 'choice' && q.kind !== 'multi')
+      return !q.choices && (q.kind !== 'gap' || q.answer.length <= 140);
+    const options = q.choices?.map(answerKey);
+    if (!options || options.some((s) => !s) || new Set(options).size !== options.length)
+      return false;
+    if (q.kind === 'multi') return options.length === 5 && !!multipleKey(q.answer) && !q.accept;
+    return (q.bank || options.length <= 6) && options.includes(answerKey(q.answer));
+  }, '选项不能重复。单选答案用选项原文，五选二用两个不同字母（如 A,C）。填空和开放题省略 choices。')
   .transform((q) =>
     q.kind === 'choice'
       ? { ...q, answer: q.choices!.find((c) => answerKey(c) === answerKey(q.answer))! }
-      : q,
+      : q.kind === 'multi'
+        ? { ...q, answer: multipleKey(q.answer) }
+        : q,
   );
 export const packSchema = z.object({
+  exercise: exerciseSchema.optional(),
   source: z.string().trim().max(9000),
   items: z.array(itemSchema).min(1).max(20),
   task: z.string().trim().min(10).max(400).optional(),

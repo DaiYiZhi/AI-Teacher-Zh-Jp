@@ -291,6 +291,10 @@ export function validateLiveGeneratedBundle(
         const audit = auditPackDifficulty(pack.source, [q], {
           requireEnglishChoices,
           checkParaphrase: reading,
+          fieldLabel:
+            pack.exercise?.question === 'form' ||
+            pack.exercise?.question === 'notes' ||
+            (!reading && pack.exercise?.question === 'mixed'),
           level: unit.level,
           mode,
         });
@@ -409,7 +413,7 @@ export function buildLiveLessonPlan(
       ? localPart(unit, variant + 1).pack
       : primaryPack;
   const activeSetting = aiBundle?.scenarioZh?.trim() || setting;
-  const lessonBannerTitle = aiBundle ? `${aiBundle.topicTitle}` : unit.title;
+  const lessonBannerTitle = (aiBundle?.topicTitle ?? unit.title).slice(0, 110);
 
   const tasks: LiveTaskNode[] = [];
   let activePhases: LivePhaseSpec[] = [];
@@ -434,10 +438,11 @@ export function buildLiveLessonPlan(
         phase: 'reading',
         phaseIndex: 0,
         title: `阅读理解 (${idx + 1}/${mainItems.length})`,
-        goal: '直接精读多段短文，完成主旨、同义定位、态度推理与证据核查。',
+        goal: '精读文章，完成主旨、同义定位、态度推理与证据核查。',
         teacherIntroZh:
           idx === 0
-            ? `这是一节阅读专项课，我们直接切入文章，不做无关热身。先通读右侧多段篇章，抓每段首句和转折词，再看第 1 题。`
+            ? (primaryPack.exercise && primaryPack.task) ||
+              '先通读文章，抓每段首句和转折词，再看第 1 题。'
             : `继续同一篇阅读理解的第 ${idx + 1} 题。留意题干同义替换，警惕绝对化与偷换范围干扰项。`,
         teacherIntroEn:
           idx === 0
@@ -544,7 +549,7 @@ export function buildLiveLessonPlan(
       pickExtraListeningPack(unit, primaryPack.source, variant, preferredGenre);
     activePhases = [
       { key: 'listening', label: '主听力精听', minutes: 14 },
-      { key: 'roleplay', label: '换体裁拓展听力', minutes: 12 },
+      { key: 'roleplay', label: '换场景拓展听力', minutes: 12 },
       { key: 'exit', label: '关键句跟读复述', minutes: 5 },
     ];
 
@@ -558,11 +563,12 @@ export function buildLiveLessonPlan(
         goal: '在盲听状态下按录音顺序捕捉主旨、口语改口与细节笔记。',
         teacherIntroZh:
           idx === 0
-            ? `这是一节听力专项课，直接进入盲听实战。点击「播放本段长听力」，留意说话人的改口信号与排除项，回答第 1 题。`
+            ? (primaryPack.exercise && primaryPack.task) ||
+              '点击「播放本段长听力」，听清录音后回答第 1 题。'
             : `继续同一段长听力的第 ${idx + 1} 题（按录音顺序推进）。需要重听细节可随时点播放。`,
         teacherIntroEn:
           idx === 0
-            ? `Let's jump right into listening. Play the full recording and watch for self-corrections and distractors.`
+            ? 'Play the recording and listen for the details you need to answer the questions.'
             : `Question ${idx + 1} on this recording—listen carefully for the confirmed detail.`,
         card: {
           kind: 'listening',
@@ -570,7 +576,7 @@ export function buildLiveLessonPlan(
           audioText: primaryPack.source,
           hideTranscript: !isLast,
           zh: primaryPack.task ?? unit.task,
-          tip: '真考盲听保护中；答完本段最后一题自动解锁完整原文。顶部可随时点「AI 现编全新听力」切换不同真实体裁。',
+          tip: '真考盲听保护中；答完本段最后一题自动解锁完整原文。选择材料和题型后，点「AI 现做全新一课」切换练习。',
           item,
           questionIndex: idx + 1,
           questionTotal: primaryPack.items.length,
@@ -587,14 +593,14 @@ export function buildLiveLessonPlan(
         phase: 'roleplay',
         phaseIndex: 1,
         title: `拓展体裁听力 (${idx + 1}/${secondItems.length})`,
-        goal: '切换完全不同的真实听力体裁与场景，训练跨场景听辨适应力。',
+        goal: '根据第二段新录音完成拓展练习。',
         teacherIntroZh:
           idx === 0
-            ? `第一段练得很扎实！现在切换一段完全不同体裁的全新长听力（不复用音频），继续锻炼临场抓细节能力。`
+            ? '现在换一段新录音，先看作答要求，再听细节。'
             : `拓展长听力第 ${idx + 1} 题：抓住关键信号词和具体数字/条件。`,
         teacherIntroEn:
           idx === 0
-            ? `Now let's switch to a completely different listening scenario for fresh practice.`
+            ? "Now let's listen to a new recording."
             : `Follow-up listening question ${idx + 1}.`,
         card: {
           kind: 'listening',
@@ -602,7 +608,7 @@ export function buildLiveLessonPlan(
           audioText: secondPack.source,
           hideTranscript: !isLast,
           zh: secondPack.task,
-          tip: '这是与第一段完全不同体裁的新录音。答完最后一题解锁原文对照。',
+          tip: '答完本段最后一题后，可对照原文复盘。',
           item,
           questionIndex: idx + 1,
           questionTotal: secondItems.length,

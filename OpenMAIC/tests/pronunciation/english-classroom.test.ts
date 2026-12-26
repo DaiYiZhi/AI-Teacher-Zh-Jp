@@ -324,6 +324,71 @@ async function ask(body: object) {
   );
 }
 describe('English teacher', () => {
+  it('checks the requested format before calling the model and repairs only invalid IELTS questions', async () => {
+    const exercise = { mode: 'listening', material: 'announcement', question: 'form' };
+    const request = {
+      action: 'generalize',
+      level: 'Pre-A1',
+      mode: 'listening',
+      track: 'Academic',
+      exercise,
+      itemCount: 4,
+    };
+    expect((await ask({ ...request, mode: 'reading' })).status).toBe(400);
+    expect(
+      (await ask({ ...cfg, action: 'author_live', id: 'first-objects', exercise })).status,
+    ).toBe(400);
+    expect(
+      (
+        await ask({
+          ...cfg,
+          action: 'generate',
+          review: false,
+          freeExam: true,
+          exercise: { ...exercise, question: 'facts' },
+        })
+      ).status,
+    ).toBe(400);
+    expect(callLLM).not.toHaveBeenCalled();
+
+    const source =
+      'Welcome to our school shop. My name is Kim. The shop is on the first floor, next to the library. We are open on Monday. Please come to our desk at seven in the morning. You can bring a friend with you. Thank you for listening.';
+    const items = ['Kim', 'first', 'Monday', 'seven'].map((answer, i) => ({
+      kind: 'gap',
+      prompt: ['Name', 'Floor', 'Day', 'Time'][i] + ': ___',
+      answer,
+      why: '根据录音填写。',
+    }));
+    const pack = { source, items };
+    callLLM
+      .mockResolvedValueOnce({
+        text: JSON.stringify({
+          topicTitle: '校园商店',
+          difficultyNote: '听清时间和地点。',
+          pack: { source, items: items.map((q, i) => (i === 1 ? { ...q, answer: 'second' } : q)) },
+        }),
+      })
+      .mockResolvedValueOnce({ text: JSON.stringify({ items: [items[1]] }) });
+    const response = await ask(request);
+    expect(response.status).toBe(200);
+    const { result, timing } = await response.json();
+    expect(timing.attempts).toBe(2);
+    expect(result.pack).toMatchObject({ ...pack, exercise });
+    expect(JSON.parse(callLLM.mock.calls[1][0].prompt).questions).toHaveLength(1);
+
+    callLLM.mockResolvedValueOnce({ text: JSON.stringify(pack) });
+    const paper = await ask({
+      ...cfg,
+      action: 'generate',
+      freeExam: true,
+      review: false,
+      exercise,
+      itemCount: 4,
+    });
+    expect(paper.status).toBe(200);
+    expect((await paper.json()).result.exercise).toEqual(exercise);
+  });
+
   it('accepts stored long missed prompts and a complete model essay in one live lesson', async () => {
     const essay = 'Good public transport can improve access to education and work. '
       .repeat(26)

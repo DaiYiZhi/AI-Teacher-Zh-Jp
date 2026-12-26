@@ -690,6 +690,62 @@
 .bar h3 small {
   margin-left: 7px;
 }
+.examPicker {
+  display: grid;
+  grid-template-columns: 68px repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f5f8fd;
+}
+.session .examPicker {
+  margin-block: 12px 4px;
+}
+.examPicker > span,
+.examPicker label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.examPicker > span {
+  color: var(--blue);
+  font-weight: 600;
+}
+.room .examPicker select {
+  width: 100%;
+  text-overflow: ellipsis;
+  color: #132644;
+}
+.room .matchingOptions {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 6px 18px;
+  padding: 14px;
+  background: #f5f8fd;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.matchingOptions b {
+  color: var(--blue);
+  margin-right: 5px;
+}
+.room .bankSelect {
+  width: 100%;
+  font-size: 16px;
+}
+@media (max-width: 680px) {
+  .examPicker {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}
 .prompt {
   font-size: 18px;
   color: #132644;

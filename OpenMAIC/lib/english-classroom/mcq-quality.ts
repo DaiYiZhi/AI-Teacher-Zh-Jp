@@ -1,5 +1,6 @@
 import type { Item, Level } from './course';
 import { levels } from './course';
+import { letters, multipleKey, selectedLetters } from './ielts';
 
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'and', 'or', 'but', 'nor', 'so', 'yet', 'for', 'of', 'in', 'on', 'at', 'to',
@@ -131,6 +132,21 @@ export function auditMcqQuality(
   item: Item,
   options: McqAuditOptions = {},
 ): McqAuditResult {
+  if (item.kind === 'multi') {
+    if (item.choices?.length !== 5 || !multipleKey(item.answer))
+      return { ok: false, reasons: ['invalid_multi'] };
+    const correct = selectedLetters(item.answer);
+    const distractors = item.choices.filter((_, i) => !correct.includes(letters[i]));
+    const reasons = correct.flatMap((key) => {
+      const answer = item.choices![letters.indexOf(key)];
+      return auditMcqQuality(
+        source,
+        { ...item, kind: 'choice', answer, choices: [answer, ...distractors] },
+        options,
+      ).reasons;
+    });
+    return { ok: !reasons.length, reasons: [...new Set(reasons)] };
+  }
   if (item.kind !== 'choice' || !item.choices) {
     return { ok: true, reasons: [] };
   }
@@ -183,6 +199,18 @@ export function auditMcqQuality(
     }
   }
 
+  // A shared list includes valid answers for the other paragraphs. Compare the
+  // title with the text itself, not with the lexical overlap of those answers.
+  if (item.bank) {
+    if (
+      advanced &&
+      options.checkParaphrase &&
+      longestVerbatimRun(tokenizeRaw(source), tokenizeRaw(answer)) >= 4
+    )
+      reasons.push('verbatim_clause_giveaway');
+    return { ok: !reasons.length, reasons };
+  }
+
   // 2. Asymmetric extreme-modifier giveaway (all 3 distractors extreme while answer is hedged)
   if (distractors.length >= 3) {
     const answerIsEnExtreme = EXTREME_EN_MODIFIER.test(answer);
@@ -219,9 +247,7 @@ export function auditMcqQuality(
     const sourceRaw = tokenizeRaw(source);
     const choiceWordCounts = item.choices.map((c) => tokenizeRaw(c).length);
     const isMultiWordEnglish =
-      sourceRaw.length >= 55 &&
-      !answerHasHan &&
-      choiceWordCounts.every((n) => n >= 4);
+      sourceRaw.length >= 55 && !answerHasHan && choiceWordCounts.every((n) => n >= 4);
 
     if (isMultiWordEnglish) {
       const sourceStemSet = new Set(contentStems(source));
@@ -259,10 +285,16 @@ export function auditMcqQuality(
  * Audits gap / summary-completion prompts at B2/C1/C2 so learners cannot just Ctrl+F
  * a verbatim passage sentence with one blanked-out word.
  */
+interface GapAuditOptions {
+  level?: Level;
+  mode?: 'reading' | 'listening';
+  fieldLabel?: boolean;
+}
+
 export function auditGapQuality(
   source: string,
   item: Item,
-  options: { level?: Level; mode?: 'reading' | 'listening' } = {},
+  options: GapAuditOptions = {},
 ): McqAuditResult {
   if (item.kind !== 'gap' || !isAdvancedLevel(options.level) || !source.trim()) {
     return { ok: true, reasons: [] };
@@ -289,7 +321,12 @@ export function auditGapQuality(
   const runLimit = options.mode === 'listening' ? 5 : 4;
   const overlapLimit = options.mode === 'listening' ? 0.78 : 0.65;
 
-  if (run >= runLimit || overlap >= overlapLimit) {
+  // A note like "Equity issue: farms appear in ___ areas" has two short
+  // fragments. Keep the verbatim-copy check, but don't score a field label
+  // and its value together as a prose sentence.
+  const fields = options.fieldLabel ? stem.split(':') : [];
+  const shortField = fields.length === 2 && fields.every((part) => tokenizeRaw(part).length < 5);
+  if (run >= runLimit || (!shortField && overlap >= overlapLimit)) {
     reasons.push('verbatim_gap_prompt');
   }
 
@@ -316,13 +353,13 @@ export function auditPackMcqs(
 export function auditPackDifficulty(
   source: string,
   items: Item[],
-  options: McqAuditOptions & { mode?: 'reading' | 'listening' } = {},
+  options: McqAuditOptions & GapAuditOptions = {},
 ): McqAuditResult {
   const allReasons: string[] = [];
   for (const item of items) {
     const mcqRes = auditMcqQuality(source, item, options);
     if (!mcqRes.ok) allReasons.push(...mcqRes.reasons);
-    const gapRes = auditGapQuality(source, item, { level: options.level, mode: options.mode });
+    const gapRes = auditGapQuality(source, item, options);
     if (!gapRes.ok) allReasons.push(...gapRes.reasons);
   }
   return { ok: allReasons.length === 0, reasons: [...new Set(allReasons)] };

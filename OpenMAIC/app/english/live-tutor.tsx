@@ -76,6 +76,7 @@ import {
   Pending,
   RecordVoice,
   ResponseField,
+  MatchingOptions,
   ShadowPractice,
   askLiveTutorTurn,
   authorLiveLesson,
@@ -83,6 +84,8 @@ import {
   useSaved,
 } from './tools';
 import { Wordbook, useWordbook } from './wordbook';
+import { multipleKey } from '@/lib/english-classroom/ielts';
+import { useExercisePicker } from './exercise-picker';
 import styles from './room.module.css';
 
 const DAILY_EN_STORAGE_KEY = 'english-live-daily-v1';
@@ -294,6 +297,8 @@ export function LiveTutor({
   const book = useWordbook(scopeKey);
   const voice = useContext(EnglishVoiceContext);
   const op = useOperation();
+  const picker = useExercisePicker('tutor');
+  const skill = unit.skill === 'listening' || unit.skill === 'reading' ? unit.skill : undefined;
   const autoAuthorStarted = useRef(false);
   const greetedSession = useRef<string | null>(null);
   const speechCtrl = useRef<AbortController | null>(null);
@@ -459,7 +464,7 @@ export function LiveTutor({
     save(nextState);
   }, [onConsumeReplay, replayRecord, s.variant, save, unit.id]);
 
-  // Auto-author a brand-new AI lesson immediately on first open when AI mode is active!
+  // Keep the current lesson and its answers until a replacement has passed validation.
   const runFreshAiLesson = useCallback(
     (nextVariant: number) => {
       const newSessionId = createArchiveSessionId(`live-${unit.id}`);
@@ -488,6 +493,7 @@ export function LiveTutor({
                 track,
                 id: unit.id,
                 variant: nextVariant + 1,
+                exercise: skill ? picker.next(skill) : undefined,
                 avoidTopics,
                 weakPrompts,
                 seed: Math.max(1, nextVariant * 19 + (Date.now() % 10000)),
@@ -511,6 +517,7 @@ export function LiveTutor({
               autoBooted: true,
             };
             save(freshState);
+            if (skill) picker.advance([skill]);
             persistLiveSessionToArchive(freshState, freshPlan);
           } catch (err) {
             if (!signal.aborted) {
@@ -535,13 +542,14 @@ export function LiveTutor({
         },
       );
     },
-    [ai, op, persistLiveSessionToArchive, progress, save, track, unit],
+    [ai, op, persistLiveSessionToArchive, progress, save, track, unit, picker, skill],
   );
 
-  // Wait for the saved model. Cancelling a run must not schedule another one.
+  // Listening and reading wait for the learner to choose an exercise before generating.
   useEffect(() => {
     if (
       !ai ||
+      skill ||
       autoAuthorStarted.current ||
       s.aiBundle ||
       s.autoBooted ||
@@ -567,6 +575,7 @@ export function LiveTutor({
     ai,
     op.pending,
     runFreshAiLesson,
+    skill,
     s.aiBundle,
     s.autoBooted,
     s.draft,
@@ -1206,6 +1215,12 @@ export function LiveTutor({
           stopped={s.finished}
         />
       </div>
+      {ai && skill && (
+        <>
+          {picker.controls(skill, !!op.pending)}
+          <small>选好后点「AI 现做全新一课」。轮换选项显示下一课的内容。</small>
+        </>
+      )}
       <ol>
         {basePlan.activePhases.map((spec, idx) => {
           const phaseTasks = basePlan.tasks.filter((t) => t.phaseIndex === idx);
@@ -1661,6 +1676,7 @@ export function LiveTutor({
             >
               {item.prompt}
             </p>
+            <MatchingOptions item={item} />
             <ResponseField
               key={`${currentTask.id}-${s.attemptCount}`}
               item={item}
@@ -1698,7 +1714,11 @@ export function LiveTutor({
               <button
                 type="button"
                 className={styles.primary}
-                disabled={!s.draft.trim() || !!op.pending}
+                disabled={
+                  !s.draft.trim() ||
+                  (item?.kind === 'multi' && !multipleKey(s.draft)) ||
+                  !!op.pending
+                }
                 onClick={() => submitTurn('answer')}
               >
                 {currentTask.phase === 'warmup'

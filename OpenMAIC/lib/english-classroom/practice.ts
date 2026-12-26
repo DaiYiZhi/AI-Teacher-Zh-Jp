@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { multipleKey, type Exercise } from './ielts';
 import {
   answerKey,
   course,
@@ -152,6 +153,8 @@ function canonicalEnglishKey(s: string): string {
 
 export function check(item: Item, raw: string): boolean | null {
   if (item.kind === 'open') return null;
+  if (item.kind === 'multi')
+    return !!multipleKey(raw) && multipleKey(raw) === multipleKey(item.answer);
   const key = answerKey(raw);
   if (!key) return false;
   const accepted = [item.answer, ...(item.accept ?? [])];
@@ -213,6 +216,13 @@ export function diagnoseObjectiveAttempt(item: Item, raw: string): AttemptDiagno
     };
   }
 
+  if (item.kind === 'multi') {
+    return {
+      correct: false,
+      nearMiss: false,
+      socraticHint: '选出两项。分别核对每个选项的主体、范围和时间，两项都正确才得分。',
+    };
+  }
   if (item.kind === 'choice') {
     const matchedNote =
       item.distractorNotes?.[trimmed] ??
@@ -351,7 +361,15 @@ export function selectLessons(
 
   // Specialized Exam Blueprint & Scaled Volume Selection
   const desiredParts =
-    targetCount === 24 ? 5 : targetCount === 16 ? 3 : scope === 'current' ? 1 : 2;
+    targetCount === 24
+      ? 5
+      : targetCount === 16
+        ? 3
+        : blueprint === 'exam_mix'
+          ? 2
+          : scope === 'current'
+            ? 1
+            : 2;
   const sameModule = all.filter(
     (l) => l.level === focus.level && l.moduleNumber === focus.moduleNumber,
   );
@@ -374,7 +392,11 @@ export function selectLessons(
     const pushUnique = (l?: Lesson) => {
       if (l && !picked.some((p) => p.id === l.id)) picked.push(l);
     };
-    pushUnique(focus);
+    if (blueprint === 'exam_mix') {
+      for (const skill of ['listening', 'reading'] as const)
+        pushUnique(candidates.find((lesson) => lesson.skill === skill));
+    }
+    if (picked.length < desiredParts) pushUnique(focus);
     for (const sk of ['listening', 'reading', 'writing', 'speaking'] as const) {
       if (picked.length >= desiredParts) break;
       pushUnique(sameModule.find((l) => l.skill === sk && !picked.some((p) => p.id === l.id)));
@@ -400,7 +422,12 @@ export function localPart(unit: Lesson, variant: number): SheetPart {
     for (const char of unit.id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619);
   }
   const items = original.items.map((q) => {
-    if (!q.choices || (['TRUE', 'YES'].includes(q.choices[0]) && q.choices.includes('NOT GIVEN')))
+    if (
+      !q.choices ||
+      q.kind === 'multi' ||
+      q.bank ||
+      (['TRUE', 'YES'].includes(q.choices[0]) && q.choices.includes('NOT GIVEN'))
+    )
       return q;
     if (q.choices.every((v) => /^[A-F]$/.test(v))) return { ...q, choices: [...q.choices].sort() };
     const choices = [...q.choices];
@@ -511,6 +538,7 @@ export function lexicon(track: Track, unit: Lesson, practiced: string[] = []) {
 }
 
 export interface AuthoringOptions {
+  exercise?: Exercise;
   freeExam?: boolean;
   itemCount?: number;
   blueprint?: ExamBlueprint;
@@ -578,14 +606,13 @@ export function authoringPlan(
     missed: review ? missed : [],
     reference,
     sourceParagraphs,
-    gapParagraph:
-      !freeExam && sourceParagraphs === 2 && unit.id.endsWith('-scope') ? 2 : undefined,
+    gapParagraph: !freeExam && sourceParagraphs === 2 && unit.id.endsWith('-scope') ? 2 : undefined,
     maxWords,
     allowed: !freeExam && rank <= 2 ? lexicon(track, unit, practiced) : undefined,
     freeExam: freeExam || undefined,
     blueprint: options?.blueprint,
     targetItemCount,
-    avoidSources: options?.avoidSources?.slice(0, 4),
+    avoidSources: options?.avoidSources?.slice(-4),
   };
 }
 

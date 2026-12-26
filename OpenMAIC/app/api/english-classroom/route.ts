@@ -5,6 +5,7 @@ import { teach, type ClassroomCorrection } from '@/lib/server/classroom-model';
 import { statusFromError } from '@/lib/server/llm-error-response';
 import { createLogger } from '@/lib/logger';
 import {
+  answerKey,
   course,
   itemSchema,
   levels,
@@ -14,11 +15,19 @@ import {
   type Skill,
 } from '@/lib/english-classroom/course';
 import { material } from '@/lib/english-classroom/tutorial';
+import { exerciseSchema } from '@/lib/english-classroom/ielts';
+import {
+  correctExercise,
+  exercisePlan,
+  exercisePrompt,
+  plannedOutput,
+} from '@/lib/english-classroom/ielts-author';
 import {
   authoringPlan,
   examBlueprints,
   offlineAdvice,
   generatedPack,
+  generalizedSetSchema,
   generatedLesson,
   lessonId,
   lessonIds,
@@ -51,6 +60,7 @@ const advice = z.object({
 const input = z.discriminatedUnion('action', [
   requestConfig.extend({
     action: z.literal('generate'),
+    exercise: exerciseSchema.optional(),
     withGuide: z.boolean().optional(),
     review: z.boolean(),
     missed: missedPrompts.optional(),
@@ -68,9 +78,7 @@ const input = z.discriminatedUnion('action', [
     ask: z.boolean(),
     activity: z.enum(['read', 'listen', 'speak', 'write', 'core']).optional(),
     previousRounds: z.array(z.string().max(1500)).max(5).optional(),
-    history: z
-      .array(z.object({ student: z.string().max(9000), advice, ask: z.boolean() }))
-      .max(5),
+    history: z.array(z.object({ student: z.string().max(9000), advice, ask: z.boolean() })).max(5),
   }),
   requestConfig.extend({
     action: z.literal('turn'),
@@ -95,6 +103,7 @@ const input = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('generalize'),
+    exercise: exerciseSchema.optional(),
     level: z.enum(levels),
     track: z.enum(tracks),
     mode: z.enum(['listening', 'reading']),
@@ -107,6 +116,7 @@ const input = z.discriminatedUnion('action', [
   }),
   requestConfig.extend({
     action: z.literal('author_live'),
+    exercise: exerciseSchema.optional(),
     avoidTopics: z.array(z.string().max(160)).max(30).optional(),
     weakPrompts: missedPrompts.max(5).optional(),
     seed: z.number().int().min(1).max(999999).default(1),
@@ -339,11 +349,27 @@ export async function POST(req: NextRequest) {
 
   try {
     if (data.action === 'generalize') {
+      if (data.exercise && data.exercise.mode !== data.mode)
+        return apiError('INVALID_REQUEST', 400, '材料与所选听读模式不符。');
+      const target = data.exercise && exercisePlan(data.exercise, data.level, data.itemCount);
+      const schema = target
+        ? plannedOutput(
+            generalizedSetSchema.refine(
+              (set) => !data.avoidTopics?.some((t) => answerKey(t) === answerKey(set.topicTitle)),
+              { path: ['topicTitle'], message: '请换一个未练过的话题。' },
+            ),
+            target,
+            'sheet',
+          )
+        : validateGeneralizedSet(data.level, data.mode, data.itemCount, data.avoidTopics);
       return await teach(
         req,
         body,
         'scene-content',
-        generalizePrompt,
+        target
+          ? exercisePrompt(target) +
+              '\n输出 {"topicTitle":"简短中文标题","difficultyNote":"中文考点说明","pack":{"source":"英文材料","items":[...]}}。需要的 bank 或 extraHeadings 放在 pack 内。'
+          : generalizePrompt,
         {
           level: data.level,
           track: data.track,
@@ -355,40 +381,64 @@ export async function POST(req: NextRequest) {
           customInterest: data.customInterest?.trim() || undefined,
           seed: data.seed,
         },
-        validateGeneralizedSet(data.level, data.mode, data.itemCount, data.avoidTopics),
+        schema,
         undefined,
         '命题质检未通过：A2+ 听读题干与4个选项必须为纯英文；B2+ 严禁直查题（正确项禁止照搬原文 4+ 连续词或高重合度；TRUE/YES 须彻底同义改写；gap 填空题干须重写为摘要句，禁直接抠原文句子）；干扰项须含原文真词微调、禁用极端荒诞词、保持长度均衡；补全中文 distractorNotes 与 why。',
         'english-classroom',
+        target ? correctExercise(target, 'sheet') : undefined,
       );
     }
 
     const unit = course(data.track).find((l) => l.id === data.id)!;
     if (data.action === 'author_live') {
+      if (data.exercise && data.exercise.mode !== unit.skill)
+        return apiError('INVALID_REQUEST', 400, '所选题型与课次不符。');
+      const target = data.exercise && exercisePlan(data.exercise, unit.level, 5);
+      const second =
+        data.exercise?.mode === 'listening'
+          ? exercisePlan(data.exercise, unit.level, 3)
+          : undefined;
+      const schema = validateLiveGeneratedBundle(unit, data.track, data.avoidTopics);
+      const liveFormat = second
+        ? `另写 secondaryPack，包含不同情景的完整 source 和正好 3 题，使用相同体裁和篇幅，${second.speakers > 1 ? '也要有 ' + second.speakers + ' 人，每人至少说两次。' : '同样为单人独白。'}questionOrder = ${JSON.stringify(second.order)}。另提供 shadowLine，取第一段中一句有用的英语原话，去掉说话人标签。`
+        : '另提供 vocabCards，两张取自本文的词卡，每张有 term、gloss、sentence、translation 和三个 distractors。';
       return await teach(
         req,
         body,
         'scene-content',
-        liveAuthorPromptForSkill(unit.skill),
+        target
+          ? exercisePrompt(target) +
+              '\n围绕课纲主题和级别备课。上述题组放在 primaryPack 内。' +
+              liveFormat +
+              '\n同时输出简短中文 topicTitle 和 exitItem（kind 为 open，prompt 为中文概括要求，answer 为英文示范，why 为中文核对要点）。'
+          : liveAuthorPromptForSkill(unit.skill),
         {
           track: unit.exam ? data.track : undefined,
           level: unit.level,
           skill: unit.skill,
           module: unit.module,
           syllabusTopic: unit.title,
-          syllabusGoal: unit.task,
-          minimumSourceWords: unit.skill === 'reading' ? minimumReadingWords(unit.level) : undefined,
-          method: unit.method,
-          exam: unit.exam,
+          syllabusGoal: target ? undefined : unit.task,
+          minimumSourceWords:
+            target?.minWords ??
+            (unit.skill === 'reading' ? minimumReadingWords(unit.level) : undefined),
+          maximumSourceWords: target?.maxWords,
+          primaryItemCount: target?.count,
+          secondaryItemCount: second?.count,
+          method: target ? undefined : unit.method,
+          exam: target ? undefined : unit.exam,
           minWords: unit.minWords,
           weakPrompts: data.weakPrompts,
           avoidTopics: data.avoidTopics,
           seed: data.seed,
         },
-        validateLiveGeneratedBundle(unit, data.track, data.avoidTopics),
+        target ? plannedOutput(schema, target, 'live', second) : schema,
         undefined,
         '请按当前课 skill 完整输出原创课堂 JSON：确保与 avoidTopics 不重样；A2+ 听读四选一为纯英文且正确项同义改写；B2+ 严禁直查题（TRUE/YES 须同义改写，gap 题干须全新摘要改写禁抠原句）；干扰项含原文真词微调；填空答案可在原文核验。',
         'english-classroom',
-        (draft, error) => questionCorrection(unit, draft, error),
+        target
+          ? correctExercise(target, 'live', second)
+          : (draft, error) => questionCorrection(unit, draft, error),
       );
     }
 
@@ -407,6 +457,44 @@ export async function POST(req: NextRequest) {
           avoidSources: data.avoidSources,
         },
       );
+      if (data.exercise) {
+        if (data.withGuide || !plan.freeExam || data.exercise.mode !== plan.skill)
+          return apiError('INVALID_REQUEST', 400, '专项题型与本卷技能不符。');
+        const target = exercisePlan(
+          data.exercise,
+          unit.level,
+          plan.targetItemCount ?? 6,
+          plan.maxWords,
+        );
+        return await teach(
+          req,
+          body,
+          'scene-content',
+          exercisePrompt(target) + '\n直接输出题组对象，围绕课纲主题出题。',
+          {
+            level: plan.level,
+            track: data.track,
+            topic: plan.topic,
+            module: plan.module,
+            missed: plan.missed,
+            avoidSources: plan.avoidSources,
+            variant: plan.variant,
+          },
+          plannedOutput(
+            packSchema.refine(
+              (pack) =>
+                !plan.avoidSources?.some((source) => answerKey(source) === answerKey(pack.source)),
+              { path: ['source'], message: '请换一篇新材料。' },
+            ),
+            target,
+            'pack',
+          ),
+          undefined,
+          '请严格按照指定材料和题型生成。',
+          'english-classroom',
+          correctExercise(target, 'pack'),
+        );
+      }
       if (data.withGuide) {
         const { lines, expressions, setting } = material(unit, data.track);
         const cards = [...lines, ...expressions];

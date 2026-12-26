@@ -3,6 +3,7 @@ import { PDFDocument, PageSizes, StandardFonts, grayscale, type PDFPage } from '
 import decompress from 'woff2-encoder/decompress';
 import { course, skills, dataTable, taskInstruction } from '@/lib/english-classroom/course';
 import { sheetId, type Sheet } from '@/lib/english-classroom/practice';
+import { letters } from '@/lib/english-classroom/ielts';
 
 export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Array) {
   const doc = await PDFDocument.create();
@@ -154,7 +155,10 @@ export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Arra
   }
   let number = 0;
   for (const [i, part] of sheet.parts.entries()) {
-    const u = lessons.find((l) => l.id === part.id)!;
+    const lesson = lessons.find((l) => l.id === part.id)!;
+    const u = part.pack.exercise
+      ? { ...lesson, skill: part.pack.exercise.mode, exam: undefined, minWords: undefined }
+      : lesson;
     const { source, items } = part.pack;
     const listen = u.skill === 'listening';
     const material = listen && !teacher ? 'Listen to the recording or to your teacher.' : source;
@@ -185,25 +189,42 @@ export async function englishPdf(sheet: Sheet, teacher: boolean, woff: Uint8Arra
         true,
       );
     paragraph(part.pack.task ?? u.task, 10.5);
-    if (taskInstruction(u)) paragraph(taskInstruction(u), 10.5);
+    if (!part.pack.exercise && taskInstruction(u)) paragraph(taskInstruction(u), 10.5);
     if (table) chart(table);
     else if (material) paragraph(listen && teacher ? 'Transcript\n' + source : material);
+    const common =
+      items[0].bank &&
+      items.every((q) => q.bank && q.choices?.join('\n') === items[0].choices?.join('\n'))
+        ? items[0].choices
+        : undefined;
+    if (common && !teacher && !common.every((v, i) => v === letters[i])) {
+      paragraph('Matching options', 11, 0, true);
+      common.forEach((v, i) => paragraph(letters[i] + '.   ' + v, 11, 12, false, 2));
+    }
     for (const q of items) {
       number++;
       const tileBank =
         q.tiles?.length && !teacher
           ? `\nChunks:   [ ${q.tiles.join(' ]   /   [ ')} ]`
           : '';
-      const stem = `${number}.   ${q.prompt}${tileBank}`;
-      const letters = 'ABCDEF';
-      const choices =
-        q.choices?.map((v, j) => (v === letters[j] ? v : `${letters[j]}.   ${v}`)) ?? [];
+      const stem = `${number}.   ${q.kind === 'multi' ? 'Choose TWO. ' : ''}${q.prompt}${tileBank}`;
+      const choices = common
+        ? []
+        : (q.choices?.map((v, j) => (v === letters[j] ? v : `${letters[j]}.   ${v}`)) ?? []);
       const options =
         choices.length && wrap(choices.join('          '), 11, 19, false).length === 1
           ? [choices.join('          ')]
           : choices;
       const letter = q.choices && letters[q.choices.indexOf(q.answer)];
-      const answer = letter && q.answer !== letter ? `${letter}   ${q.answer}` : q.answer;
+      const answer =
+        q.kind === 'multi'
+          ? q.answer
+              .split(', ')
+              .map((key) => key + '. ' + q.choices![letters.indexOf(key)])
+              .join(' / ')
+          : letter && q.answer !== letter
+            ? `${letter}   ${q.answer}`
+            : q.answer;
       const extra = teacher ? [answer, q.why] : options;
       const needed =
         wrap(stem, 12, 0, true).length * 18 +

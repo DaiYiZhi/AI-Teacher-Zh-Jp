@@ -25,6 +25,7 @@ import {
   type Track,
 } from '@/lib/english-classroom/course';
 import { check, type Sheet } from '@/lib/english-classroom/practice';
+import { selectedLetters, letters } from '@/lib/english-classroom/ielts';
 import {
   ARCHIVE_UPDATED_EVENT,
   deleteArchiveRecord,
@@ -159,7 +160,10 @@ export function ArchiveVault({
       track: record.track,
       variant: Math.max(1, record.createdAt % 9999),
       parts: record.packs.slice(0, 8).map((p) => ({
-        id: fallbackLesson.id,
+        id:
+          (p.exercise &&
+            all.find((l) => l.level === record.level && l.skill === p.exercise?.mode)?.id) ||
+          fallbackLesson.id,
         pack: packSchema.parse({
           ...p,
           task: p.task ?? `【${record.topicTitle}】完成以下练习。`,
@@ -184,7 +188,8 @@ export function ArchiveVault({
           <h3>
             <Archive size={18} /> 本地课程与题库档案库{' '}
             <small>
-              共保存 {records.length} 份 AI 现做课程/听读语篇（自动保存于浏览器 IndexedDB，随时回看或导出文件）
+              共保存 {records.length} 份 AI 现做课程/听读语篇（自动保存于浏览器
+              IndexedDB，随时回看或导出文件）
             </small>
           </h3>
           <div className={styles.inline}>
@@ -272,7 +277,7 @@ export function ArchiveVault({
           <h3>{records.length === 0 ? '还没有保存的课程记录' : '没有匹配当前筛选条件的记录'}</h3>
           <p>
             {records.length === 0
-              ? '现在每次点开「一对一私教」「AI 泛化精练」或「习题与试卷」，AI 都会当场为你现做全新内容，并自动保存到这里供你随时调出复习、重听音频或导出笔记。'
+              ? '生成的课程和练习会自动保存到这里，方便复习、重听音频或导出笔记。'
               : '试试清空搜索词或切换上方筛选条件。'}
           </p>
           {records.length === 0 && (
@@ -301,9 +306,8 @@ export function ArchiveVault({
                       <span>{KIND_LABELS[record.kind]}</span>
                       {' · '}
                       <span>
-                        {record.level} ·{' '}
-                        {record.skill === 'mixed' ? '综合' : skills[record.skill]} ·{' '}
-                        {record.genreLabel}
+                        {record.level} · {record.skill === 'mixed' ? '综合' : skills[record.skill]}{' '}
+                        · {record.genreLabel}
                       </span>
                       {' · '}
                       <small>{new Date(record.updatedAt).toLocaleString('zh-CN')}</small>
@@ -386,7 +390,9 @@ export function ArchiveVault({
                     {record.packs.map((pack, pIdx) => {
                       const isAudio =
                         Boolean(pack.source.trim()) &&
-                        (record.skill === 'listening' || /^A:/m.test(pack.source));
+                        (pack.exercise
+                          ? pack.exercise.mode === 'listening'
+                          : record.skill === 'listening' || /^A:/m.test(pack.source));
                       const table = pack.source ? dataTable(pack.source) : undefined;
 
                       return (
@@ -403,6 +409,7 @@ export function ArchiveVault({
                                   <Listen
                                     text={pack.source}
                                     label="重听本段录音"
+                                    purpose="listening"
                                     slow={slow}
                                   />
                                 </div>
@@ -446,10 +453,15 @@ export function ArchiveVault({
                                 {q.choices && (
                                   <ul className={styles.trapList}>
                                     {q.choices.map((c, cIdx) => {
-                                      const isRight = check(q, c) === true;
+                                      const isRight =
+                                        q.kind === 'multi'
+                                          ? selectedLetters(q.answer).includes(letters[cIdx])
+                                          : check(q, c) === true;
                                       const isPicked =
                                         Boolean(studentAns) &&
-                                        c.trim().toLowerCase() === studentAns.toLowerCase();
+                                        (q.kind === 'multi'
+                                          ? selectedLetters(studentAns).includes(letters[cIdx])
+                                          : c.trim().toLowerCase() === studentAns.toLowerCase());
                                       return (
                                         <li
                                           key={c}
