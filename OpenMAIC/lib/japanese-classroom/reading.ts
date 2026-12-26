@@ -70,7 +70,9 @@ Object.assign(syllables, {
 });
 
 export function kanaRomaji(value: string, particle = false) {
-  const kana = hira(value);
+  if (han.test(value)) return '';
+  const kana = hira(value).replace(/[〜～~・.．\s]/gu, '');
+  if (!kana) return '';
   if (particle && kana === 'は') return 'wa';
   if (particle && kana === 'へ') return 'e';
   if (kana === 'こんにちは') return 'konnichiwa';
@@ -85,6 +87,11 @@ export function kanaRomaji(value: string, particle = false) {
     }
     if (ch === 'ー') {
       if (/[aeiou]$/.test(result)) result += result.slice(-1);
+      continue;
+    }
+    if (/[0-9]/u.test(ch)) {
+      geminate = false;
+      result += ch;
       continue;
     }
     const combo = i + 1 < kana.length ? syllables[kana.slice(i, i + 2)] : undefined;
@@ -132,13 +139,38 @@ function align(text: string, kana?: string): ReadingPart[] {
 
 let segmenter: Intl.Segmenter | undefined;
 function localWords(text: string): ReadingToken[] {
-  if (!('Segmenter' in Intl)) return [{ text }];
-  segmenter ??= new Intl.Segmenter('ja', { granularity: 'word' });
-  return Array.from(segmenter.segment(text), ({ segment, index }) => ({
-    text: segment,
-    particle: index > 0 && /^(は|へ|を)$/u.test(segment),
-    suffix: /^(ます|まし|ませ|ない|たい|た|だっ|さん|かった|ましょ|しょう|う)$/u.test(segment),
-  }));
+  const rawSegments =
+    'Segmenter' in Intl
+      ? Array.from((segmenter ??= new Intl.Segmenter('ja', { granularity: 'word' })).segment(text), (s) => ({
+          segment: s.segment,
+          index: s.index,
+        }))
+      : [{ segment: text, index: 0 }];
+
+  const out: ReadingToken[] = [];
+  for (const { segment, index } of rawSegments) {
+    // Split mixed Kanji+Kana segments (e.g. 遅れた -> 遅 + れた) when no dictionary reading is loaded yet,
+    // so every Kana syllable still gets instant Romaji while waiting for Kanji furigana tokens.
+    if (han.test(segment) && /[ぁ-ゖァ-ヶー]/u.test(segment)) {
+      const subPieces = segment.match(/[\p{Script=Han}々〆]+|[^\p{Script=Han}々〆]+/gu) || [segment];
+      let subOffset = index;
+      for (const piece of subPieces) {
+        out.push({
+          text: piece,
+          particle: subOffset > 0 && /^(は|へ|を)$/u.test(piece),
+          suffix: /^(ます|まし|ませ|ない|たい|た|だっ|さん|かった|ましょ|しょう|う)$/u.test(piece),
+        });
+        subOffset += piece.length;
+      }
+      continue;
+    }
+    out.push({
+      text: segment,
+      particle: index > 0 && /^(は|へ|を)$/u.test(segment),
+      suffix: /^(ます|まし|ませ|ない|たい|た|だっ|さん|かった|ましょ|しょう|う)$/u.test(segment),
+    });
+  }
+  return out;
 }
 
 export function readingSource(raw: string) {

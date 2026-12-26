@@ -2013,19 +2013,50 @@
 
 .jp-dock-textform {
   width: 100%;
-  max-width: 640px;
+  max-width: 720px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .jp-dock-textform input {
   flex: 1;
+  min-width: 210px;
   padding: 9px 13px;
   border-radius: 999px;
   border: 1px solid #bfd0c3;
   background: #fff;
   font-size: 14px;
   color: var(--ink);
+}
+.jp-dictate-append-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.jp-dictate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 11px;
+  border-radius: 999px;
+  border: 1px solid #b5cebf;
+  background: #eef6f1;
+  color: #16543f;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.jp-dictate-pill:hover:not(:disabled) {
+  background: #dff0e6;
+  border-color: #84b49b;
+}
+.jp-dictate-pill.is-recording {
+  background: #b84232;
+  border-color: #b84232;
+  color: #fff;
+  box-shadow: 0 0 0 4px rgba(184, 66, 50, 0.18);
 }
 
 .jp-mode-switch {

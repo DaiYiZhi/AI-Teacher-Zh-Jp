@@ -110,22 +110,25 @@ class HeavyGpuManager:
             prev = self._active_name
             self.release_current()
             print(f"Swapped GPU heavy slot: unloaded {prev} -> activating {name}", flush=True)
-        # Reclaim auxiliary F5-TTS (~750 MiB) only when the incoming heavy engine genuinely needs the headroom:
-        #   - s2pro (~5.4 GiB GGUF + mmproj): needs >= 5.8 GiB free VRAM
+        # Reclaim auxiliary lightweight GPU models before loading heavy engines:
+        #   - s2pro (GGUF + 2.05 GB mmproj + DAC): unconditionally reclaim F5-TTS & Kokoro-GPU so 8 GB cards never OOM
         #   - fish (~3.5 GiB): needs >= 4.4 GiB free VRAM (coexists with F5 on 8 GB GPUs)
         #   - sbv2 (~2.0 GiB): needs >= 2.6 GiB free VRAM (easily coexists with F5 + Kokoro on 8 GB GPUs)
         if self._reclaim_lightweight is not None:
-            min_free_gib = 5.8 if name == "s2pro" else (4.4 if name == "fish" else 2.6)
-            try:
-                import torch
-                if torch.cuda.is_available():
-                    free_bytes, _ = torch.cuda.mem_get_info()
-                    if free_bytes < int(min_free_gib * 1024**3):
-                        self._reclaim_lightweight(
-                            f"free VRAM {free_bytes / 1024**3:.2f} GiB < {min_free_gib:.1f} GiB before loading {name}"
-                        )
-            except Exception:
-                pass
+            if name == "s2pro":
+                self._reclaim_lightweight("reserving full 8 GB VRAM headroom for Fish S2-Pro llama-server")
+            else:
+                min_free_gib = 4.4 if name == "fish" else 2.6
+                try:
+                    import torch
+                    if torch.cuda.is_available():
+                        free_bytes, _ = torch.cuda.mem_get_info()
+                        if free_bytes < int(min_free_gib * 1024**3):
+                            self._reclaim_lightweight(
+                                f"free VRAM {free_bytes / 1024**3:.2f} GiB < {min_free_gib:.1f} GiB before loading {name}"
+                            )
+                except Exception:
+                    pass
         self._active_name = name
         self._active_engine = engine
         if self._on_activate:
@@ -369,8 +372,29 @@ class StyleBertVits2Engine:
             print(f"Style-Bert-VITS2 warmup note: {exc}", file=sys.stderr, flush=True)
 
 
+S2PRO_QUANT_SPECS = (
+    ("q5_k_m", "Q5_K_M", "8G均衡甜点 · ~5.5G显存"),
+    ("q4_k_m", "Q4_K_M", "8G省显存防爆 · ~5.1G显存"),
+    ("q6_k", "Q6_K", "高显存满血 · ~6.1G显存"),
+    ("q8_0", "Q8_0", "12G+无损级"),
+    ("q4_k_s", "Q4_K_S", "轻量省显存"),
+    ("q3_k_m", "Q3_K_M", "极限低显存"),
+)
+
+
+def parse_s2pro_voice_id(voice_id: str) -> tuple[str, str]:
+    """Parse `s2pro:<quant>:<speaker>` or legacy `s2pro:<speaker>` into `(quant_key, speaker_short_id)`."""
+    raw = (voice_id or "").strip()
+    parts = raw.split(":")
+    if len(parts) >= 3 and parts[0].lower() == "s2pro":
+        return parts[1].strip().lower(), parts[2].strip() or "zh_female"
+    if len(parts) == 2 and parts[0].lower() == "s2pro":
+        return "", parts[1].strip() or "zh_female"
+    return "", raw or "zh_female"
+
+
 class FishS2ProEngine:
-    """Fish Audio S2-Pro Q6_K GGUF via official llama-server `/tts` (44.1 kHz expressive ZH/JA + zero-shot cloning)."""
+    """Fish Audio S2-Pro GGUF (Q4_K_M / Q5_K_M / Q6_K) via official llama-server `/tts` (44.1 kHz ZH/JA + cloning)."""
 
     def __init__(
         self,
@@ -390,61 +414,117 @@ class FishS2ProEngine:
         self._load_audio = load_audio_fn
         self._pcm16_wav = pcm_wav_fn
         self._proc: subprocess.Popen | None = None
+        self._active_model_path: Path | None = None
+        self.active_quant: str = ""
         self._ref_b64_cache: dict[tuple[str, float], tuple[str, str]] = {}
         self._warmed = False
         atexit.register(self.unload)
 
-    def _find_files(self) -> tuple[Path, Path, Path] | None:
+    def _base_binaries(self) -> tuple[Path, Path] | None:
         exe_name = "llama-server.exe" if os.name == "nt" else "llama-server"
         server_exe = self.llama_dir / exe_name
         if not (server_exe.is_file() and self.model_dir.is_dir()):
             return None
-        mmprojs = sorted(self.model_dir.glob("*mmproj*.gguf"))
+        mmprojs = sorted(
+            p for p in self.model_dir.glob("*mmproj*.gguf") if not p.name.endswith(".part")
+        )
+        if not mmprojs:
+            return None
+        return server_exe, mmprojs[0]
+
+    def available_quants(self) -> list[tuple[str, str, str, Path]]:
+        """Return installed GGUF quantizations ordered for 8 GB GPU usability: `(quant_key, label, vram_hint, path)`."""
+        if self._base_binaries() is None:
+            return []
         models = sorted(
             p for p in self.model_dir.glob("*.gguf")
             if "mmproj" not in p.name.lower() and not p.name.endswith(".part")
         )
-        if not (mmprojs and models):
+        if not models:
+            return []
+        found: list[tuple[str, str, str, Path]] = []
+        claimed: set[Path] = set()
+        for q_key, q_label, vram_hint in S2PRO_QUANT_SPECS:
+            hit = next((p for p in models if q_key in p.name.lower()), None)
+            if hit is not None:
+                found.append((q_key, q_label, vram_hint, hit))
+                claimed.add(hit)
+        for extra in models:
+            if extra not in claimed:
+                stem_key = extra.stem.lower().replace("fish-audio-s2-pro-", "").replace("s2-pro-", "")
+                found.append((stem_key, extra.stem, "自定义量化", extra))
+        return found
+
+    def _resolve_quant_files(self, requested_quant: str = "") -> tuple[Path, Path, Path, str, str] | None:
+        base = self._base_binaries()
+        quants = self.available_quants()
+        if base is None or not quants:
             return None
-        # Prefer Q6_K when multiple quantizations exist
-        q6 = next((p for p in models if "q6_k" in p.name.lower()), models[0])
-        return server_exe, q6, mmprojs[0]
+        server_exe, mmproj_file = base
+        req = (requested_quant or "").strip().lower()
+        picked = next((q for q in quants if q[0] == req), None) if req else None
+        if picked is None:
+            # Default to Q5_K_M (or Q4_K_M) when available so 8 GB GPUs don't OOM on legacy `s2pro:zh_female`
+            picked = quants[0]
+        q_key, q_label, _, model_path = picked
+        return server_exe, model_path, mmproj_file, q_key, q_label
+
+    def _find_files(self, requested_quant: str = "") -> tuple[Path, Path, Path] | None:
+        resolved = self._resolve_quant_files(requested_quant)
+        if resolved is None:
+            return None
+        return resolved[0], resolved[1], resolved[2]
 
     def weights_available(self) -> bool:
-        return self._find_files() is not None
+        return bool(self.available_quants())
+
+    def is_voice_warmed(self, voice_hint: str = "") -> bool:
+        if not (self._warmed and self._server_healthy()):
+            return False
+        req_quant, _ = parse_s2pro_voice_id(voice_hint)
+        if req_quant and self.active_quant and req_quant != self.active_quant:
+            return False
+        return True
 
     def list_voices(self) -> tuple[list[dict], list[dict]]:
-        files = self._find_files()
-        if files is None:
+        quants = self.available_quants()
+        if not quants:
             return [], []
-        quant_tag = "Q6_K" if "q6_k" in files[1].name.lower() else files[1].stem
         profiles = self._discover_refs()
         zh_list, ja_list = [], []
-        for pid, prof in profiles.items():
-            short = pid.split(":", 1)[-1]
-            sid = f"s2pro:{short}"
-            base_name = (
-                prof["name"]
-                .replace("(F5-TTS · 标准普通话)", "")
-                .replace("· F5-TTS 极速中文", "")
-                .strip()
-            )
-            suffix = f"Fish S2-Pro {quant_tag} 克隆 · 44kHz" if prof.get("custom") else f"Fish S2-Pro {quant_tag} · 44kHz 旗舰"
-            entry = {
-                "id": sid,
-                "name": f"{base_name} ({suffix})",
-                "engine": "fish-s2",
-                "gender": prof["gender"],
-                "blendable": False,
-                "custom": bool(prof.get("custom")),
-            }
-            zh_list.append(entry)
-            ja_list.append(entry)
+        for q_key, q_label, vram_hint, _ in quants:
+            for pid, prof in profiles.items():
+                short = pid.split(":", 1)[-1]
+                sid = f"s2pro:{q_key}:{short}"
+                base_name = (
+                    prof["name"]
+                    .replace("(F5-TTS · 标准普通话)", "")
+                    .replace("· F5-TTS 极速中文", "")
+                    .strip()
+                )
+                suffix = (
+                    f"Fish S2-Pro {q_label} 克隆 · {vram_hint}"
+                    if prof.get("custom")
+                    else f"Fish S2-Pro {q_label} · {vram_hint}"
+                )
+                entry = {
+                    "id": sid,
+                    "name": f"{base_name} ({suffix})",
+                    "engine": "fish-s2",
+                    "quant": q_key,
+                    "gender": prof["gender"],
+                    "blendable": False,
+                    "custom": bool(prof.get("custom")),
+                }
+                zh_list.append(entry)
+                ja_list.append(entry)
         return zh_list, ja_list
 
     def unload(self):
         proc = self._proc
         self._proc = None
+        self._active_model_path = None
+        self.active_quant = ""
         self._warmed = False
         if proc is None:
             return
@@ -474,15 +554,20 @@ class FishS2ProEngine:
         except Exception:
             return False
 
-    def _ensure_server_locked(self):
+    def _ensure_server_locked(self, requested_quant: str = ""):
         self.manager.acquire("s2pro", self)
-        if self._server_healthy():
-            return
-        self.unload()
-        files = self._find_files()
-        if files is None:
+        resolved = self._resolve_quant_files(requested_quant)
+        if resolved is None:
             raise RuntimeError(f"Fish Audio S2-Pro GGUF or llama-server missing under {self.model_dir}")
-        server_exe, model_file, mmproj_file = files
+        server_exe, model_file, mmproj_file, q_key, q_label = resolved
+        if self._server_healthy() and self._active_model_path == model_file:
+            return
+        if self._proc is not None:
+            print(
+                f"Switching Fish S2-Pro quantization: {self.active_quant or 'old'} -> {q_label} ({model_file.name})",
+                flush=True,
+            )
+        self.unload()
         cmd = [
             str(server_exe),
             "-m", str(model_file),
@@ -490,7 +575,7 @@ class FishS2ProEngine:
             "--host", "127.0.0.1",
             "--port", str(self.port),
             "--fit", "on",
-            "--fit-target", "320",
+            "--fit-target", "512",
             "-c", "1024",
             "-fa", "on",
             "-ctk", "q8_0",
@@ -500,7 +585,7 @@ class FishS2ProEngine:
             "-np", "1",
         ]
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        print(f"Starting Fish Audio S2-Pro llama-server ({model_file.name}) on 127.0.0.1:{self.port}...", flush=True)
+        print(f"Starting Fish Audio S2-Pro {q_label} llama-server ({model_file.name}) on 127.0.0.1:{self.port}...", flush=True)
         self._proc = subprocess.Popen(
             cmd,
             cwd=str(self.llama_dir),
@@ -519,8 +604,10 @@ class FishS2ProEngine:
                     except Exception:
                         pass
                 self._proc = None
-                raise RuntimeError(f"S2-Pro llama-server exited early: {out}")
+                raise RuntimeError(f"S2-Pro ({q_label}) llama-server exited early: {out}")
             if self._server_healthy():
+                self._active_model_path = model_file
+                self.active_quant = q_key
                 # Drain stdout asynchronously so pipe buffer never blocks during long sessions
                 proc_ref = self._proc
                 def _drain():
@@ -531,14 +618,14 @@ class FishS2ProEngine:
                         except Exception:
                             pass
                 threading.Thread(target=_drain, daemon=True).start()
-                print(f"Fish Audio S2-Pro Q6_K server ready on 127.0.0.1:{self.port}", flush=True)
+                print(f"Fish Audio S2-Pro {q_label} server ready on 127.0.0.1:{self.port}", flush=True)
                 return
             time.sleep(0.4)
         self.unload()
-        raise RuntimeError("S2-Pro llama-server timed out waiting for /health")
+        raise RuntimeError(f"S2-Pro ({q_label}) llama-server timed out waiting for /health")
 
     def _resolve_profile(self, profiles: dict[str, dict], voice_id: str) -> dict:
-        short = (voice_id or "").split(":", 1)[-1].strip() or "zh_female"
+        _, short = parse_s2pro_voice_id(voice_id)
         return (
             profiles.get(f"fish:{short}")
             or profiles.get(f"f5:{short}")
@@ -561,6 +648,7 @@ class FishS2ProEngine:
         return b64, ref_text
 
     def synthesize(self, text: str, language: str, voice_id: str, tone: str = "calm", speed: float = 1.0, *, profile=None) -> bytes:
+        req_quant, _ = parse_s2pro_voice_id(voice_id)
         if profile is None:
             profiles = self._discover_refs()
             if not profiles:
@@ -580,7 +668,7 @@ class FishS2ProEngine:
         ).encode("utf-8")
 
         with self.manager.lock:
-            self._ensure_server_locked()
+            self._ensure_server_locked(req_quant)
             req = urllib.request.Request(
                 f"http://127.0.0.1:{self.port}/tts",
                 data=body,
@@ -614,12 +702,12 @@ class FishS2ProEngine:
             return
         try:
             with self.manager.lock:
-                if self._warmed and self._server_healthy():
+                if self.is_voice_warmed(voice_id):
                     return
             self.synthesize("こんにちは。", "ja", voice_id=voice_id, tone="calm", speed=1.0)
-            print(f"Fish S2-Pro Q6_K loaded & warmed ({voice_id})", flush=True)
+            print(f"Fish S2-Pro ({self.active_quant or 'default'}) loaded & warmed ({voice_id})", flush=True)
         except Exception as exc:
-            print(f"Fish S2-Pro Q6_K warmup note: {exc}", file=sys.stderr, flush=True)
+            print(f"Fish S2-Pro warmup note: {exc}", file=sys.stderr, flush=True)
 
 
 class FishS1MiniEngine:

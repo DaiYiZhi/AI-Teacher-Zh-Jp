@@ -8,6 +8,7 @@ import {
   StandardFonts,
 } from 'pdf-lib';
 import decompress from 'woff2-encoder/decompress';
+import type { LectureCourse } from './lecture-course';
 import { questionLabels, type LecturePaper, type LectureQuestion } from './lecture-exercises';
 
 export type Edition = 'student' | 'teacher';
@@ -357,6 +358,215 @@ export async function renderLecturePdf(paper: LecturePaper, edition: Edition, wo
     page = p;
     line(left, height - 46, right, 0.5);
     text(`${config.unitId}     /     ${code}`, left, height - 30, 9, 'number', 0.32);
+    end(`${i + 1}   /   ${all.length}`, right, height - 30, 9, 'number');
+  });
+  return pdf.save();
+}
+
+/**
+ * Render an A4 searchable Masterclass Board Handout PDF (一页/两页大课板书讲义):
+ * covers Chapter Map, Inflection Warmup Matrix, Core Particle-Bound Vocab Blocks,
+ * 4-POS Grammar Connection Blackboards, and the Full Situational Dialogue.
+ */
+export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint8Array[]) {
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const fonts: PDFFont[] = [];
+  for (const bytes of woff2)
+    fonts.push(await pdf.embedFont(await decompress(bytes), { subset: true }));
+  const sets = fonts.map((f) => new Set(f.getCharacterSet()));
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+
+  const safeText = (s: string) =>
+    printable(s)
+      .replace(/[⚠️⭕❌★]/gu, '')
+      .replace(/[・]/gu, ' / ');
+
+  function fontFor(char: string, face: Face) {
+    if (face === 'number') return bold;
+    const cp = char.codePointAt(0)!;
+    const first = face === 'ja' ? 0 : 1;
+    const i = sets[first].has(cp) ? first : sets.findIndex((set) => set.has(cp));
+    return i >= 0 ? fonts[i] : fonts[0];
+  }
+
+  let page: PDFPage = pdf.addPage(PageSizes.A4);
+  const measure = (s: string, size: number, face: Face) =>
+    Array.from(safeText(s)).reduce(
+      (acc, c) => acc + fontFor(c, face).widthOfTextAtSize(c, size),
+      0,
+    );
+
+  function text(s: string, x: number, y: number, size: number, face: Face = 'zh', tone = 0.1) {
+    let run = '';
+    let font: PDFFont | undefined;
+    const flush = () => {
+      if (!run || !font) return;
+      page.drawText(run, { x, y: height - y, font, size, color: grayscale(tone) });
+      x += font.widthOfTextAtSize(run, size);
+      run = '';
+    };
+    for (const c of safeText(s)) {
+      const f = fontFor(c, face);
+      if (f !== font) flush();
+      font = f;
+      run += c;
+    }
+    flush();
+  }
+
+  function end(s: string, x: number, y: number, size = 9, face: Face = 'zh', tone = 0.28) {
+    text(s, x - measure(s, size, face), y, size, face, tone);
+  }
+
+  function hline(x: number, y: number, x2: number, tone = 0.65, thickness = 0.6) {
+    page.drawLine({
+      start: { x, y: height - y },
+      end: { x: x2, y: height - y },
+      color: grayscale(tone),
+      thickness,
+    });
+  }
+
+  function wrapLines(s: string, limit: number, size: number, face: Face) {
+    const out: string[] = [];
+    let row = '';
+    let w = 0;
+    for (const c of safeText(s)) {
+      const a = fontFor(c, face).widthOfTextAtSize(c, size);
+      if (row && w + a > limit) {
+        out.push(row.trimEnd());
+        row = '';
+        w = 0;
+      }
+      if (c === ' ' && !row) continue;
+      row += c;
+      w += a;
+    }
+    if (row) out.push(row);
+    return out;
+  }
+
+  const ref = `${course.unitId}   /   第 ${course.part} 讲（共 ${course.partCount} 讲）`;
+  pdf.setTitle(`${course.unitId} 第${course.part}讲 大课板书讲义 ${course.unitTitle}`);
+  pdf.setCreator('日语大课讲堂');
+
+  function paintHeader(firstPage: boolean) {
+    text('日本語', left, 42, 11, 'ja');
+    text('大课板书讲义', left + 45, 42, 10);
+    end(ref, right, 42, 9.5);
+    hline(left, 51, right, 0.14, 1.15);
+    if (!firstPage) return 70;
+    text(course.moduleTitle, left, 76, 10.5, 'zh', 0.3);
+    text(course.unitTitle, left, 100, 17, 'zh', 0.06);
+    let y = 120;
+    for (const lineStr of wrapLines(`前置基本功：${course.warmup.prerequisitesZh}`, body, 9.5, 'zh')) {
+      text(lineStr, left, y, 9.5, 'zh', 0.25);
+      y += 14;
+    }
+    hline(left, y + 2, right, 0.75, 0.5);
+    return y + 18;
+  }
+
+  let y = paintHeader(true);
+  function ensureRoom(needed: number) {
+    if (y + needed > bottom) {
+      page = pdf.addPage(PageSizes.A4);
+      y = paintHeader(false);
+    }
+  }
+
+  function sectionTitle(tag: string, title: string) {
+    ensureRoom(38);
+    page.drawRectangle({
+      x: left,
+      y: height - y - 18,
+      width: 58,
+      height: 18,
+      color: grayscale(0.16),
+    });
+    text(tag, left + 8, y + 13, 9.5, 'zh', 1);
+    text(title, left + 66, y + 13, 11, 'zh', 0.08);
+    hline(left, y + 20, right, 0.3, 0.75);
+    y += 32;
+  }
+
+  // 1. Inflection Warmup Matrix
+  sectionTitle('STEP 0', '前置变形唤醒表（ます形 / て形 / た形 / ない形）');
+  for (const row of course.warmup.inflectionTable.slice(0, 5)) {
+    ensureRoom(22);
+    text(`${row.word}（${row.reading}）`, left, y, 10.5, 'ja', 0.06);
+    text(row.badgeZh, left + 128, y, 9, 'zh', 0.32);
+    text(
+      `${row.forms.polite}  /  ${row.forms.te}  /  ${row.forms.ta}  /  ${row.forms.nai}`,
+      left + 252,
+      y,
+      10,
+      'ja',
+      0.12,
+    );
+    y += 17;
+  }
+  y += 6;
+
+  // 2. Core Vocab Blocks
+  sectionTitle('STEP 1', '核心生词与助词绑定积木');
+  const allVocab = course.vocab.clusters.flatMap((c) => c.items).slice(0, 14);
+  for (const v of allVocab) {
+    ensureRoom(20);
+    text(`${v.word}（${v.reading}）`, left, y, 10.5, 'ja', 0.06);
+    text(`${v.posBadgeZh} · ${v.meaningZh}`, left + 138, y, 9.5, 'zh', 0.22);
+    end(v.collocation.ja, right, y, 10, 'ja', 0.12);
+    y += 16.5;
+  }
+  y += 8;
+
+  // 3. Grammar Blackboards
+  sectionTitle('STEP 2', '核心句型与四词类接续红线');
+  for (const g of course.grammar.points) {
+    ensureRoom(68);
+    text(`${g.order}. ${g.title}   [${g.structure}]`, left, y, 11, 'ja', 0.05);
+    end(g.meaningZh, right, y, 9.5, 'zh', 0.22);
+    y += 15;
+    const connText = g.connectionMatrix.map((m) => `${m.pos}：${m.rule}`).join('  ｜  ');
+    for (const rLine of wrapLines(connText, body - 10, 9.2, 'zh')) {
+      ensureRoom(15);
+      text(rLine, left + 8, y, 9.2, 'zh', 0.2);
+      y += 13.5;
+    }
+    if (g.pitfallZh) {
+      for (const pLine of wrapLines(`避坑：${g.pitfallZh}`, body - 10, 9.2, 'zh')) {
+        ensureRoom(15);
+        text(pLine, left + 8, y, 9.2, 'zh', 0.28);
+        y += 13.5;
+      }
+    }
+    ensureRoom(18);
+    text(`例：${g.examples[0].ja}`, left + 8, y, 10, 'ja', 0.08);
+    y += 14;
+    text(`译：${g.examples[0].zh}`, left + 8, y, 9.2, 'zh', 0.3);
+    y += 18;
+  }
+
+  // 4. Situational Dialogue
+  sectionTitle('STEP 3', `应用课文：${course.dialogue.title}`);
+  for (const turn of course.dialogue.lines) {
+    ensureRoom(42);
+    for (const jLine of wrapLines(`${turn.speaker}：${turn.ja}`, body, 10.5, 'ja')) {
+      text(jLine, left, y, 10.5, 'ja', 0.06);
+      y += 15;
+    }
+    for (const zLine of wrapLines(`译：${turn.zh}（${turn.grammarNote}）`, body - 12, 9, 'zh')) {
+      text(zLine, left + 12, y, 9, 'zh', 0.28);
+      y += 13.5;
+    }
+    y += 4;
+  }
+
+  pdf.getPages().forEach((p, i, all) => {
+    page = p;
+    hline(left, height - 46, right, 0.5);
+    text(`${course.unitId}   /   大课板书讲义`, left, height - 30, 9, 'zh', 0.32);
     end(`${i + 1}   /   ${all.length}`, right, height - 30, 9, 'number');
   });
   return pdf.save();

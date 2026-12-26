@@ -26,20 +26,20 @@ const plan = planLectureAI(paper, index, units);
 
 describe('lecture progress and offline papers', () => {
   it('follows the open class, bounds review to earlier parts of the same level and rejects invalid requests', async () => {
-    expect(await lectureStart({ root: '..', units: index }, 'N2-29', 23)).toMatchObject({
+    expect(await lectureStart({ root: '..', units: index }, 'N2-29', 2)).toMatchObject({
       unitId: 'N2-29',
-      part: 23,
+      part: 2,
     });
     const config = { ...start, scope: 'cumulative' as const };
     expect(lectureSources(config, index)).toEqual([{ unitId: start.unitId, part: 1 }]);
     const second = buildLecturePaper({ ...config, part: 2 }, index, units);
     expect(second.reviewCount).toBe(6);
     expect(second.questions.filter((q) => q.part === 1)).toHaveLength(6);
-    const late = await loadLecture('..', index, { ...config, unitId: 'N2-29', part: 15 });
+    const late = await loadLecture('..', index, { ...config, unitId: 'N2-29', part: 2 });
     expect(late.units.size).toBeLessThanOrEqual(4);
     for (const q of late.paper.questions) {
       expect(q.unitId.startsWith('N2-')).toBe(true);
-      expect(q.unitId < 'N2-29' || (q.unitId === 'N2-29' && q.part <= 15)).toBe(true);
+      expect(q.unitId < 'N2-29' || (q.unitId === 'N2-29' && q.part <= 2)).toBe(true);
     }
     for (const bad of [
       { unitId: 'N5-00' },

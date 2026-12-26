@@ -8,12 +8,13 @@ import { planLectureAI } from '@/lib/japanese-classroom/lecture-ai';
 import {
   lectureCache,
   lectureCatalog,
+  lectureCourseCache,
   lectureStart,
   loadLecture,
 } from '@/lib/japanese-classroom/lecture-workspace';
 import { LectureDesk } from './lecture-desk';
 
-export const metadata: Metadata = { title: '大课习题 · 日语课堂' };
+export const metadata: Metadata = { title: '日语大课讲堂与统考工作台 · 日语课堂' };
 
 export default async function LecturePage({
   searchParams,
@@ -45,24 +46,34 @@ export default async function LecturePage({
     scope: query.scope ?? start.scope,
   });
   const config = parsed.success ? parsed.data : start;
-  const { paper, units: files } = await loadLecture(catalog.root, catalog.units, config);
-  // Opening a class link may restore an existing AI paper, but never incurs a model call.
+  const { paper, course, units: files } = await loadLecture(catalog.root, catalog.units, config);
+  // Opening a class link may restore an existing AI paper/course, but never incurs a model call.
   const saved =
     query.engine === 'ai'
       ? await lectureCache(paper, planLectureAI(paper, catalog.units, files)).read()
       : null;
+  const savedCourse = await lectureCourseCache(course).read();
   const units = catalog.units.map((u) => ({
     id: u.unit_id,
     level: u.level,
+    order: u.order,
+    moduleId: u.module_id,
+    moduleOrder: u.module_order,
+    moduleTitle: u.module_title,
+    featuredGrammar: u.featured_grammar,
+    theme: u.theme,
     title: u.title,
     parts: partCount(u.counts),
   }));
   return (
     <LectureDesk
       shared={shared}
-      key={JSON.stringify([config, !!saved])}
+      key={JSON.stringify([config.unitId, config.part])}
       initial={saved ?? paper}
+      initialCourse={savedCourse ?? course}
+      modules={catalog.modules}
       units={units}
+      initialStep={query.step}
       initialNotice={
         query.engine === 'ai' && !saved ? '本机未找到这份 AI 卷，当前显示同进度的本地卷。' : ''
       }

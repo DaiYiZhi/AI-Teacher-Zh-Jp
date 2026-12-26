@@ -5,39 +5,68 @@ import { readingSource, readingWords, type ReadingToken } from '@/lib/japanese-c
 import { classroomPath } from '@/lib/classroom-path';
 
 type Aid = 'ruby' | 'romaji' | 'spacing';
-const labels = { ruby: '注音', romaji: '罗马音', spacing: '分词' };
+const ALL_AIDS: Aid[] = ['ruby', 'romaji', 'spacing'];
+const labels: Record<Aid, string> = { ruby: '假名', romaji: '罗马音', spacing: '分词' };
+const titles: Record<Aid, string> = {
+  ruby: '在日文汉字上方显示平假名注音（振假名）',
+  romaji: '在日语词句下方显示罗马音标（Romaji）',
+  spacing: '按日语词块自动拉开分词间距',
+};
+const GLOBAL_READING_KEY = 'jp-reading-prefs-v3';
 type Settings = Record<Aid, boolean>;
 const Reading = createContext<{ settings: Settings; available: Aid[]; toggle: (key: Aid) => void }>(
   {
-    settings: { ruby: false, romaji: false, spacing: false },
-    available: [],
+    settings: { ruby: true, romaji: true, spacing: true },
+    available: ALL_AIDS,
     toggle: () => {},
   },
 );
 
+function defaultSettingsForLevel(level: string): Settings {
+  const norm = (level || '').toUpperCase();
+  const isAdvanced = norm === 'N3' || norm === 'N2' || norm === 'N1';
+  // Kanji furigana (`ruby`) is ON by default across all levels so Kanji always has Kana annotations;
+  // Romaji (`romaji`) & word spacing (`spacing`) are ON by default for beginner stages (N5, N4, custom).
+  return {
+    ruby: true,
+    romaji: !isAdvanced,
+    spacing: !isAdvanced,
+  };
+}
+
+function readStoredSettings(level: string): Settings {
+  const defaults = defaultSettingsForLevel(level);
+  try {
+    const raw = localStorage.getItem(GLOBAL_READING_KEY);
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw);
+    for (const key of ALL_AIDS) {
+      if (typeof saved?.[key] === 'boolean') defaults[key] = saved[key];
+    }
+  } catch {
+    /* Use level defaults when storage is unavailable (e.g. SSR). */
+  }
+  return defaults;
+}
+
 export function ReadingProvider({ level, children }: { level: string; children: ReactNode }) {
-  const beginner = level === 'N5' || level === 'N4';
-  const available: Aid[] =
-    level === 'N5' ? ['ruby', 'romaji', 'spacing'] : beginner ? ['ruby', 'spacing'] : ['spacing'];
-  const storageKey = 'jp-reading-v1-' + level;
-  const [settings, setSettings] = useState<Settings>(() => {
-    const defaults = { ruby: beginner, romaji: level === 'N5', spacing: beginner };
-    try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
-      for (const key of available) if (typeof saved[key] === 'boolean') defaults[key] = saved[key];
-    } catch {
-      /* Use level defaults when storage is unavailable. */
-    }
-    return defaults;
-  });
+  const available: Aid[] = ALL_AIDS;
+  const [settings, setSettings] = useState<Settings>(() => defaultSettingsForLevel(level));
+
+  useEffect(() => {
+    setSettings(readStoredSettings(level));
+  }, [level]);
+
   function toggle(key: Aid) {
-    const updated = { ...settings, [key]: !settings[key] };
-    setSettings(updated);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(updated));
-    } catch {
-      /* Session only. */
-    }
+    setSettings((prev) => {
+      const updated = { ...prev, [key]: !prev[key] };
+      try {
+        localStorage.setItem(GLOBAL_READING_KEY, JSON.stringify(updated));
+      } catch {
+        /* Session only. */
+      }
+      return updated;
+    });
   }
   return <Reading.Provider value={{ settings, available, toggle }}>{children}</Reading.Provider>;
 }
@@ -45,9 +74,15 @@ export function ReadingProvider({ level, children }: { level: string; children: 
 export function ReadingControls() {
   const { available, settings, toggle } = useContext(Reading);
   return (
-    <div className="jp-reading-tools" role="group" aria-label="阅读辅助">
+    <div className="jp-reading-tools" role="group" aria-label="假名与罗马音标辅助开关">
       {available.map((key) => (
-        <button type="button" key={key} aria-pressed={settings[key]} onClick={() => toggle(key)}>
+        <button
+          type="button"
+          key={key}
+          aria-pressed={settings[key]}
+          title={titles[key]}
+          onClick={() => toggle(key)}
+        >
           {labels[key]}
         </button>
       ))}

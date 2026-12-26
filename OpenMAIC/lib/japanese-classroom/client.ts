@@ -15,7 +15,7 @@ export interface TeacherTimingMeta {
 }
 
 export async function askTeacher<T>(
-  action: 'plan' | 'lesson' | 'turn' | 'lecture',
+  action: 'plan' | 'lesson' | 'turn' | 'lecture' | 'lecture-script' | 'lecture-ask',
   input: unknown,
   signal: AbortSignal,
   opts?: {
@@ -23,7 +23,9 @@ export async function askTeacher<T>(
     onTiming?: (timing: TeacherTimingMeta) => void;
   },
 ): Promise<T> {
-  const localPaper = action === 'lecture' && (input as { engine?: string })?.engine === 'local';
+  const localPaper =
+    (action === 'lecture' || action === 'lecture-script') &&
+    (input as { engine?: string })?.engine === 'local';
   const effectiveThinking = localPaper
     ? undefined
     : opts && 'thinkingConfig' in opts
@@ -34,13 +36,15 @@ export async function askTeacher<T>(
       ? { ...(input as Record<string, unknown>), thinkingConfig: effectiveThinking }
       : input;
 
+  const isLectureAi =
+    action === 'lecture' || action === 'lecture-script' || action === 'lecture-ask';
   const res = await fetch(classroomPath(`/api/japanese-classroom/${action}`), {
     method: 'POST',
     headers: localPaper
       ? { 'Content-Type': 'application/json' }
       : {
           ...teacherModelHeaders(),
-          ...(action === 'lecture' && { 'x-teacher-engine': 'ai' }),
+          ...(isLectureAi && { 'x-teacher-engine': 'ai' }),
         },
     body: JSON.stringify(payload),
     signal,
@@ -94,10 +98,29 @@ export async function takeDictation(
   return data.text.trim() as string;
 }
 
+export interface WorkspaceModuleMeta {
+  module_id: string;
+  level: string;
+  order: number;
+  code: string;
+  name: string;
+  title: string;
+  theme: string;
+  overview_zh: string;
+  prerequisites_zh: string;
+  warmup_focus_zh?: string;
+  key_distinctions_zh: string;
+  unit_ids: string[];
+}
+
 export interface WorkspaceUnitMeta {
   unit_id: string;
   level: string;
   order: number;
+  module_id?: string;
+  module_order?: number;
+  module_title?: string;
+  featured_grammar?: string[];
   theme: string;
   title: string;
   file: string;
@@ -112,7 +135,11 @@ export interface WorkspaceCatalog {
   currentUnit?: string;
   currentPart?: number;
   totalUnits?: number;
-  summary?: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
+  summary?: Record<
+    string,
+    { modules?: number; units: number; vocab: number; grammar: number; kanji: number }
+  >;
+  modules?: Record<string, WorkspaceModuleMeta[]>;
   units?: WorkspaceUnitMeta[];
   progress?: {
     current_unit: string;
@@ -193,5 +220,30 @@ export async function archiveLessonToSrs(
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || '归档艾宾浩斯账本失败。');
+  return data;
+}
+
+export async function syncLectureMistakesToSrs(
+  payload: {
+    unitId: string;
+    part: number;
+    lessonTitle: string;
+    signals: SrsSignal[];
+  },
+  signal?: AbortSignal,
+): Promise<{
+  ok: boolean;
+  today: string;
+  recorded: number;
+  events: { id: string; event: string; next_review: string; weak: boolean }[];
+}> {
+  const res = await fetch(classroomPath('/api/japanese-classroom/workspace'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'sync-mistakes', ...payload }),
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '同步大课错题至薄弱点账本失败。');
   return data;
 }

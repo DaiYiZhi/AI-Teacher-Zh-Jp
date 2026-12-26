@@ -1,18 +1,28 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   alignBilingualSegments,
+  buildInflectionSpeechLines,
   convertJaKanjiToKana,
   DEFAULT_VOICE_PREFS,
+  prebakeLectureAudio,
   runParallelSpeechQueue,
   speak,
   speechChunks,
 } from '@/lib/japanese-classroom/voice';
+import {
+  clearActivePrebakeMemory,
+  DEFAULT_PREBAKE_PREFS,
+  setPrebakePlaybackEnabled,
+} from '@/lib/japanese-classroom/tts-prebake';
+import { buildLectureCourse } from '@/lib/japanese-classroom/lecture-course';
+import { readFileSync } from 'node:fs';
 import { isolatedSound, maxSpeechSeconds } from '@/lib/japanese-classroom/speech-text';
 import { useTeacherDefaults } from '@/lib/teacher-defaults';
 
 const signal = new AbortController().signal;
 const cleaned = (text: string) => speechChunks([{ lang: 'ja', text }]).map((l) => l.text);
 const played: number[] = [];
+const startedAt: number[] = [];
 class AudioFixture {
   currentTime = 0;
   state = 'running';
@@ -27,7 +37,8 @@ class AudioFixture {
       connect() {},
       disconnect() {},
       stop() {},
-      start() {
+      start(when = 0) {
+        startedAt.push(when);
         played.push(this.buffer!.duration);
         queueMicrotask(() => this.onended());
       },
@@ -37,7 +48,10 @@ class AudioFixture {
 
 afterEach(() => {
   useTeacherDefaults.setState({ services: {}, personal: {} });
+  clearActivePrebakeMemory();
+  setPrebakePlaybackEnabled(true);
   played.length = 0;
+  startedAt.length = 0;
   vi.unstubAllGlobals();
 });
 
@@ -172,5 +186,140 @@ describe('short sound and abnormal audio handling', () => {
     ).rejects.toThrow('过长');
     expect(recover).toHaveBeenCalledTimes(2);
     expect(played).toEqual([0.4]);
+  });
+
+  it('keeps vocabulary inflection forms unmerged and schedules physical silence pauses on Web Audio timeline', async () => {
+    vi.stubGlobal('window', { AudioContext: AudioFixture });
+    const lines = buildInflectionSpeechLines({
+      word: '書く',
+      polite: '書きます',
+      te: '書いて',
+      ta: '書いた',
+      nai: '書かない',
+    });
+    const chunks = speechChunks(lines);
+    // Even though each form is only 3-5 chars (< minMerge), noMerge keeps all 5 distinct
+    expect(chunks.map((c) => c.text)).toEqual([
+      '書く。',
+      '書きます。',
+      '書いて。',
+      '書いた。',
+      '書かない。',
+    ]);
+    expect(chunks.every((c) => c.noMerge && c.rateScale === 0.9)).toBe(true);
+
+    await runParallelSpeechQueue(
+      chunks,
+      async () => new Blob(['0.5']),
+      { initialParallel: 3, maxInflight: 3 },
+      signal,
+    );
+    expect(startedAt).toHaveLength(5);
+    // Gap after '書く。' (0.5s duration) must include >= 0.60s silence (startAt[1] - (startAt[0] + 0.5) >= 0.60)
+    expect(startedAt[1] - (startedAt[0] + 0.5)).toBeCloseTo(0.62, 2);
+    expect(startedAt[2] - (startedAt[1] + 0.5)).toBeCloseTo(0.54, 2);
+    expect(startedAt[3] - (startedAt[2] + 0.5)).toBeCloseTo(0.54, 2);
+    expect(startedAt[4] - (startedAt[3] + 0.5)).toBeCloseTo(0.54, 2);
+  });
+
+  it('pre-bakes fixed inflection & dialogue clips with high-quality TTS, hands VRAM back to fast TTS, and serves pre-baked clips in 0ms during live speech', async () => {
+    vi.stubGlobal('window', {
+      AudioContext: AudioFixture,
+      location: { pathname: '/japanese/lecture' },
+    });
+    const catalogJson = JSON.parse(readFileSync('../curriculum/index.json', 'utf8'));
+    const unitJson = JSON.parse(readFileSync('../curriculum/N5/N5-04.json', 'utf8'));
+    const course = buildLectureCourse(unitJson, 1, catalogJson.units);
+
+    const synthCalls: { voice: string; lang: string; text: string }[] = [];
+    const warmPayloads: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/api/japanese-classroom/voices') && init?.method === 'POST') {
+          warmPayloads.push(JSON.parse(String(init.body)));
+          return Response.json({ ok: true, status: 'warming' });
+        }
+        if (init?.body instanceof FormData) {
+          const voice = String(init.body.get('voice') || '');
+          const lang = String(init.body.get('language') || '');
+          const text = String(init.body.get('referenceText') || '');
+          synthCalls.push({ voice, lang, text });
+          // Encode distinct duration (0.77s for HQ S2-Pro pre-baked clips, 0.41s for fast live TTS)
+          const dur = voice.startsWith('s2pro:') ? '0.77' : '0.41';
+          return new Response(dur);
+        }
+        return Response.json({});
+      }),
+    );
+
+    const liveFastPrefs = {
+      ...DEFAULT_VOICE_PREFS,
+      engine: 'local' as const,
+      teachingMode: 'bilingual' as const,
+      zhVoice: 'f5:zh_female',
+      jaVoice: 'jf_alpha',
+      parallelSynthesis: false,
+    };
+
+    const bakeDone = await prebakeLectureAudio({
+      course,
+      prebakePrefs: {
+        ...DEFAULT_PREBAKE_PREFS,
+        engine: 'local',
+        jaVoice: 's2pro:q5_k_m:zh_female',
+        stages: {
+          inflections: true,
+          vocab: false,
+          grammar: false,
+          dialogue: true,
+        },
+        autoHandoffToFastLive: true,
+      },
+      liveVoicePrefs: liveFastPrefs,
+      localAvailable: true,
+      signal,
+    });
+
+    expect(bakeDone.phase).toBe('done');
+    expect(bakeDone.synthesizedCount).toBeGreaterThan(15);
+    // Role A & inflections baked with s2pro:q5_k_m:zh_female, Role B dialogue baked with s2pro:q5_k_m:zh_male
+    expect(synthCalls.some((c) => c.voice === 's2pro:q5_k_m:zh_female')).toBe(true);
+    expect(synthCalls.some((c) => c.voice === 's2pro:q5_k_m:zh_male')).toBe(true);
+    // Heavy S2-Pro VRAM automatically released & fast live voices warmed at the end of pre-bake
+    expect(warmPayloads).toEqual([
+      {
+        zhVoice: 'f5:zh_female',
+        jaVoice: 'jf_alpha',
+        releaseHeavy: true,
+      },
+    ]);
+
+    // Now simulate live classroom lecture playback: Mandarin explanation + 5 inflection forms
+    synthCalls.length = 0;
+    played.length = 0;
+    const firstRow = course.warmup.inflectionTable[0];
+    await speak(
+      [
+        { lang: 'zh', text: '一类动词，拉，拽：', pauseAfterMs: 320 },
+        ...buildInflectionSpeechLines({
+          word: firstRow.word,
+          polite: firstRow.forms.polite,
+          te: firstRow.forms.te,
+          ta: firstRow.forms.ta,
+          nai: firstRow.forms.nai,
+        }),
+      ],
+      true,
+      signal,
+      liveFastPrefs,
+    );
+
+    // ONLY the dynamic Mandarin explanation hit live fast TTS (`f5:zh_female`);
+    // all 5 fixed Japanese inflection forms hit the pre-baked S2-Pro cache with 0 live JA requests!
+    expect(synthCalls).toEqual([
+      { voice: 'f5:zh_female', lang: 'zh', text: '一类动词，拉，拽' },
+    ]);
+    expect(played).toEqual([0.41, 0.77, 0.77, 0.77, 0.77, 0.77]);
   });
 });

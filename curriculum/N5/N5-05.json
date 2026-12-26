@@ -2,74 +2,270 @@
   "unit_id": "N5-05",
   "level": "N5",
   "order": 5,
+  "module_id": "N5-M02",
+  "module_order": 2,
+  "module_title": "第 2 章 · 空间时间与格助词体系",
   "theme": "助词与格标记",
-  "title": "助词与格标记（第 4 组）",
+  "title": "对象工具与范围助词（から・まで・など）",
+  "featured_grammar": [
+    "から",
+    "まで",
+    "など",
+    "しか"
+  ],
+  "module": {
+    "id": "N5-M02",
+    "order": 2,
+    "title": "第 2 章 · 空间时间与格助词体系",
+    "overview_zh": "系统建立日语助词与复合助词的“空间・时间・逻辑角色”地图，打通存在点、动作舞台、移动方向、起止范围与话题对象。",
+    "prerequisites_zh": "日语 SOV（宾语/状语在前、谓语动词置后）基本语序与自动词/他动词区分",
+    "warmup_focus_zh": "唤醒“名词 + 格助词 + 动词”积木语序：先判动词是静态存在、动态活动还是移动，再填助词。",
+    "key_distinctions_zh": "重点区分静态落点（に）与动态舞台（で）、移动方向（へ/に）与穿过区域（を）、起止界限（から/まで）及高阶对象基准（に対して/について/にとって）。"
+  },
+  "contrasts": {
+    "focus_zh": "重点区分静态落点（に）与动态舞台（で）、移动方向（へ/に）与穿过区域（を）、起止界限（から/まで）及高阶对象基准（に対して/について/にとって）。",
+    "rows": [
+      {
+        "id": "gr-n5-74",
+        "pattern": "から（起点）",
+        "structure": "时间 / 地点 + から",
+        "meaning_zh": "从……；自……起",
+        "nuance_zh": "常和「まで」一起表示从……到……。",
+        "caution_zh": "不要和原因「から」混淆；起点用法前面通常是名词。",
+        "example_jp": "授業は九時から始まります。",
+        "example_zh": "课从九点开始。"
+      },
+      {
+        "id": "gr-n5-75",
+        "pattern": "まで",
+        "structure": "终点 + まで",
+        "meaning_zh": "直到……为止",
+        "nuance_zh": "「までに」表示截止期限；「まで」表示持续到某点。",
+        "caution_zh": "「五時まで」和「五時までに」不同，前者持续到五点，后者五点前完成。",
+        "example_jp": "五時まで図書館にいます。",
+        "example_zh": "我会在图书馆待到五点。"
+      },
+      {
+        "id": "gr-n5-78",
+        "pattern": "など",
+        "structure": "举例 + など",
+        "meaning_zh": "等等；之类",
+        "nuance_zh": "可和「や」一起用，也可单独接在一个例子后。",
+        "caution_zh": "正式写作中过度使用「など」会显得范围不清。",
+        "example_jp": "スーパーで野菜や果物などを買いました。",
+        "example_zh": "在超市买了蔬菜、水果等。"
+      },
+      {
+        "id": "gr-n5-80",
+        "pattern": "しか",
+        "structure": "只 + しか",
+        "meaning_zh": "只……；除此之外不……",
+        "nuance_zh": "后面必须是否定形式，如「千円しかありません」。",
+        "caution_zh": "不要说「しかあります」；「しか」后面要接否定。",
+        "example_jp": "財布には千円しか入っていません。",
+        "example_zh": "钱包里只有一千日元。"
+      },
+      {
+        "id": "gr-n5-81",
+        "pattern": "だけ",
+        "structure": "只 + だけ",
+        "meaning_zh": "只；仅仅",
+        "nuance_zh": "与「しか」不同，「だけ」后面不需要否定。",
+        "caution_zh": "「だけ」语气中性；「しか〜ない」常带“少、不够”的感觉。",
+        "example_jp": "今日はメールだけ確認します。",
+        "example_zh": "今天只确认邮件。"
+      },
+      {
+        "id": "gr-n5-195",
+        "pattern": "～がいます",
+        "structure": "がいます",
+        "meaning_zh": "有；存在（有生命物）",
+        "nuance_zh": "地点常用「に」，存在的人或动物用「が」。",
+        "caution_zh": "桌子、书、车等无生命物不用「います」，用「あります」。",
+        "example_jp": "公園に子どもがいます。",
+        "example_zh": "公园里有孩子。"
+      },
+      {
+        "id": "gr-n5-193",
+        "pattern": "～があります",
+        "structure": "があります",
+        "meaning_zh": "有；存在（无生命物）",
+        "nuance_zh": "存在的东西用「が」，地点常用「に」。",
+        "caution_zh": "有生命的人或动物通常用「います」。",
+        "example_jp": "机の上に新しい辞書があります。",
+        "example_zh": "桌子上有一本新词典。"
+      }
+    ]
+  },
   "counts": {
     "vocab": 28,
-    "grammar": 3,
-    "kanji": 4
+    "grammar": 7,
+    "kanji": 3
   },
   "grammar": [
     {
-      "id": "gr-n5-219",
-      "title": "～のが上手",
+      "id": "gr-n5-74",
+      "title": "から（起点）",
       "theme": "助词与格标记",
-      "structure": "のが上手",
-      "meaning_zh": "擅长……",
-      "explanation_zh": "「のが上手」把动作名词化后，说明擅长做这件事。",
-      "usage_note_zh": "前面接动词辞书形；对象可用「が」。",
-      "example_jp": "姉は料理を作るのが上手です。",
-      "example_zh": "姐姐很擅长做饭。",
-      "common_mistake_zh": "夸别人擅长时自然，直接说自己「上手」有时会显得自夸。",
-      "memory_tip_zh": "做这件事很拿手：のが上手。"
+      "structure": "时间 / 地点 + から",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "时间 / 地点 + から"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "常和「まで」一起表示从……到……。"
+        }
+      ],
+      "meaning_zh": "从……；自……起",
+      "explanation_zh": "标记时间、地点或范围的起点，表示“从这里开始”。",
+      "usage_note_zh": "常和「まで」一起表示从……到……。",
+      "example_jp": "授業は九時から始まります。",
+      "example_zh": "课从九点开始。",
+      "common_mistake_zh": "不要和原因「から」混淆；起点用法前面通常是名词。",
+      "memory_tip_zh": "把「から」看成起跑线。"
     },
     {
-      "id": "gr-n5-220",
-      "title": "～のが好き",
+      "id": "gr-n5-75",
+      "title": "まで",
       "theme": "助词与格标记",
-      "structure": "のが好き",
-      "meaning_zh": "喜欢做某事",
-      "explanation_zh": "「のが好き」把动作名词化后，说明喜欢做这件事。",
-      "usage_note_zh": "前面接动词辞书形；也可用「ことが好き」，语气稍抽象。",
-      "example_jp": "私は海で泳ぐのが好きです。",
-      "example_zh": "我喜欢在海里游泳。",
-      "common_mistake_zh": "不要说「泳ぎのが好き」；要用「泳ぐのが好き」。",
-      "memory_tip_zh": "动词辞书形 + のが好き：喜欢做。"
+      "structure": "终点 + まで",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "终点 + まで"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "「までに」表示截止期限；「まで」表示持续到某点。"
+        }
+      ],
+      "meaning_zh": "直到……为止",
+      "explanation_zh": "「まで」标记时间、地点或范围的终点，意思是“到……为止”。",
+      "usage_note_zh": "「までに」表示截止期限；「まで」表示持续到某点。",
+      "example_jp": "五時まで図書館にいます。",
+      "example_zh": "我会在图书馆待到五点。",
+      "common_mistake_zh": "「五時まで」和「五時までに」不同，前者持续到五点，后者五点前完成。",
+      "memory_tip_zh": "「まで」是终点线。"
     },
     {
-      "id": "gr-n5-231",
-      "title": "～はどうですか",
+      "id": "gr-n5-78",
+      "title": "など",
       "theme": "助词与格标记",
-      "structure": "名词 + はどうですか",
-      "meaning_zh": "……怎么样？",
-      "explanation_zh": "「はどうですか」询问对方对某事物、提案或状态的看法。",
-      "usage_note_zh": "也可用于提出建议，如推荐地点或时间。",
-      "example_jp": "明日の午後はどうですか。",
-      "example_zh": "明天下午怎么样？",
-      "common_mistake_zh": "不要和询问方法的「どうやって」混同。",
-      "memory_tip_zh": "把「はどうですか」当作固定块记住，再用例句「このレストランはどうですか？」替换关键词练习。先记接续，再记语感。"
+      "structure": "举例 + など",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "举例 + など"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "可和「や」一起用，也可单独接在一个例子后。"
+        }
+      ],
+      "meaning_zh": "等等；之类",
+      "explanation_zh": "「など」表示“等等、之类”，常接在列举项后。",
+      "usage_note_zh": "可和「や」一起用，也可单独接在一个例子后。",
+      "example_jp": "スーパーで野菜や果物などを買いました。",
+      "example_zh": "在超市买了蔬菜、水果等。",
+      "common_mistake_zh": "正式写作中过度使用「など」会显得范围不清。",
+      "memory_tip_zh": "「など」就是列举后的“等等”。"
+    },
+    {
+      "id": "gr-n5-80",
+      "title": "しか",
+      "theme": "助词与格标记",
+      "structure": "只 + しか",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "只 + しか"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "后面必须是否定形式，如「千円しかありません」。"
+        }
+      ],
+      "meaning_zh": "只……；除此之外不……",
+      "explanation_zh": "「しか」和否定一起使用，表示“只有……没有更多”。",
+      "usage_note_zh": "后面必须是否定形式，如「千円しかありません」。",
+      "example_jp": "財布には千円しか入っていません。",
+      "example_zh": "钱包里只有一千日元。",
+      "common_mistake_zh": "不要说「しかあります」；「しか」后面要接否定。",
+      "memory_tip_zh": "「しか〜ない」整块记成“只有”。"
+    },
+    {
+      "id": "gr-n5-81",
+      "title": "だけ",
+      "theme": "助词与格标记",
+      "structure": "只 + だけ",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "只 + だけ"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "与「しか」不同，「だけ」后面不需要否定。"
+        }
+      ],
+      "meaning_zh": "只；仅仅",
+      "explanation_zh": "「だけ」表示范围限定，意思是“只、仅仅”。",
+      "usage_note_zh": "与「しか」不同，「だけ」后面不需要否定。",
+      "example_jp": "今日はメールだけ確認します。",
+      "example_zh": "今天只确认邮件。",
+      "common_mistake_zh": "「だけ」语气中性；「しか〜ない」常带“少、不够”的感觉。",
+      "memory_tip_zh": "「だけ」就是给范围画一个圈。"
+    },
+    {
+      "id": "gr-n5-195",
+      "title": "～がいます",
+      "theme": "助词与格标记",
+      "structure": "がいます",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "がいます"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "地点常用「に」，存在的人或动物用「が」。"
+        }
+      ],
+      "meaning_zh": "有；存在（有生命物）",
+      "explanation_zh": "「がいます」用于说明人或动物等有生命物的存在。",
+      "usage_note_zh": "地点常用「に」，存在的人或动物用「が」。",
+      "example_jp": "公園に子どもがいます。",
+      "example_zh": "公园里有孩子。",
+      "common_mistake_zh": "桌子、书、车等无生命物不用「います」，用「あります」。",
+      "memory_tip_zh": "会动会活的存在，用「います」。"
+    },
+    {
+      "id": "gr-n5-193",
+      "title": "～があります",
+      "theme": "助词与格标记",
+      "structure": "があります",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "があります"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "存在的东西用「が」，地点常用「に」。"
+        }
+      ],
+      "meaning_zh": "有；存在（无生命物）",
+      "explanation_zh": "「があります」用于说明无生命物、事情或抽象事物的存在。",
+      "usage_note_zh": "存在的东西用「が」，地点常用「に」。",
+      "example_jp": "机の上に新しい辞書があります。",
+      "example_zh": "桌子上有一本新词典。",
+      "common_mistake_zh": "有生命的人或动物通常用「います」。",
+      "memory_tip_zh": "无生命的“有”，先用「あります」。"
     }
   ],
   "vocab": [
-    {
-      "id": "9661cbac61",
-      "word": "上げる",
-      "reading": "あげる",
-      "pitch": "",
-      "pos": [
-        "v1",
-        "vt"
-      ],
-      "meaning_zh": "动2 提高，抬高",
-      "meanings_en": [
-        "to give"
-      ],
-      "example": {
-        "ja": "左手を上げなさい。",
-        "furigana": "{左手|ひだりて}を{上|あ}げなさい。",
-        "en": "Raise your left hand."
-      }
-    },
     {
       "id": "1d22f1d023",
       "word": "帰る",
@@ -79,10 +275,27 @@
         "v5r",
         "vi"
       ],
+      "pos_badge_zh": "一类动词（五段·自动·五段特例）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [
+        "外形像一段，实为五段变形"
+      ],
       "meaning_zh": "【自动1】回来,回去",
       "meanings_en": [
         "to go back"
       ],
+      "clean_collocation": {
+        "ja": "それが 帰る",
+        "kana": "それが かえる",
+        "zh": "某物回来,回去（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "帰ります",
+        "te": "帰って",
+        "ta": "帰った",
+        "nai": "帰らない"
+      },
       "example": {
         "ja": "「帰ろ」「マックよってかない？」",
         "furigana": "「{帰|かえ}ろ」「マックよってかない？」",
@@ -90,114 +303,106 @@
       }
     },
     {
-      "id": "c4cdc162d7",
-      "word": "する",
-      "reading": "する",
-      "pitch": "",
+      "id": "55f3080ce4",
+      "word": "歩く",
+      "reading": "あるく",
+      "pitch": "②",
       "pos": [
-        "vs-i"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "to do"
-      ],
-      "example": {
-        "ja": "ログアウトするんじゃなかったよ。",
-        "furigana": "",
-        "en": "I shouldn't have logged off."
-      }
-    },
-    {
-      "id": "1227b20370",
-      "word": "並ぶ",
-      "reading": "ならぶ",
-      "pitch": "⓪",
-      "pos": [
-        "v5b",
+        "v5k",
         "vi"
       ],
-      "meaning_zh": "【自动1】排列，排队",
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动1】走路，步行",
       "meanings_en": [
-        "to line up",
-        "to stand in a line"
+        "to walk"
       ],
+      "clean_collocation": {
+        "ja": "それが 歩く",
+        "kana": "それが あるく",
+        "zh": "某物走路，步行（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "歩きます",
+        "te": "歩いて",
+        "ta": "歩いた",
+        "nai": "歩かない"
+      },
       "example": {
-        "ja": "あんた、なぜに並んでいるのだい。",
-        "furigana": "あんた、なぜに{並|なら}んでいるのだい。",
-        "en": "What are you lining up for?"
+        "ja": "歩いて行きますか？それともバスで行きますか？",
+        "furigana": "",
+        "en": "Will you go on foot or by bus?"
       }
     },
     {
-      "id": "db35a99e28",
-      "word": "見せる",
-      "reading": "みせる",
-      "pitch": "②",
+      "id": "5ef4f7dde9",
+      "word": "出る",
+      "reading": "でる",
+      "pitch": "①",
       "pos": [
         "v1",
-        "vt"
+        "vi"
       ],
-      "meaning_zh": "【他动2】让（别人）看，展示",
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动2】出去，出来；显现",
       "meanings_en": [
-        "to show"
+        "to appear",
+        "to leave"
       ],
+      "clean_collocation": {
+        "ja": "それが 出る",
+        "kana": "それが でる",
+        "zh": "某物出去，出来（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "出ます",
+        "te": "出て",
+        "ta": "出た",
+        "nai": "出ない"
+      },
       "example": {
-        "ja": "パスポートを見せてくれませんか。",
-        "furigana": "パスポートを{見|み}せてくれませんか。",
-        "en": "Will you show me your passport, please?"
+        "ja": "電話には出なかったからメールしておきました。",
+        "furigana": "{電話|でんわ}には{出|で}なかったからメールしておきました。",
+        "en": "He didn't answer the phone, so I left him an email."
       }
     },
     {
-      "id": "4dae367794",
-      "word": "痛い",
-      "reading": "いたい",
-      "pitch": "②",
+      "id": "8fea1e3f3c",
+      "word": "始まる",
+      "reading": "はじまる",
+      "pitch": "⓪",
       "pos": [
-        "adj-i"
+        "v5r",
+        "vi"
       ],
-      "meaning_zh": "【イ形】疼的,痛的",
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动1】开始",
       "meanings_en": [
-        "painful"
+        "to begin"
       ],
+      "clean_collocation": {
+        "ja": "それが 始まる",
+        "kana": "それが はじまる",
+        "zh": "某物开始（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "始まります",
+        "te": "始まって",
+        "ta": "始まった",
+        "nai": "始まらない"
+      },
       "example": {
-        "ja": "ほかに痛いところはありますか。",
-        "furigana": "ほかに{痛|いた}いところはありますか。",
-        "en": "Do you feel pain in any other part of your body?"
-      }
-    },
-    {
-      "id": "bd3a2ad2ad",
-      "word": "この",
-      "reading": "この",
-      "pitch": "",
-      "pos": [
-        "adj-pn"
-      ],
-      "meaning_zh": "这，这个",
-      "meanings_en": [
-        "this"
-      ],
-      "example": {
-        "ja": "このコップをミルクで満たした。",
-        "furigana": "このコップをミルクで{満|み}たした。",
-        "en": "I filled this glass with milk."
-      }
-    },
-    {
-      "id": "d99745fbb6",
-      "word": "強い",
-      "reading": "つよい",
-      "pitch": "②",
-      "pos": [
-        "adj-i"
-      ],
-      "meaning_zh": "【イ形】强的；强壮的",
-      "meanings_en": [
-        "powerful"
-      ],
-      "example": {
-        "ja": "トラとライオンとどちらが強いか。",
-        "furigana": "トラとライオンとどちらが{強|つよ}いか。",
-        "en": "Which is stronger, a tiger or a lion?"
+        "ja": "今コンサートが始まろうとしている。",
+        "furigana": "{今|いま}コンサートが{始|はじ}まろうとしている。",
+        "en": "The concert is beginning now."
       }
     },
     {
@@ -208,10 +413,27 @@
       "pos": [
         "adj-na"
       ],
+      "pos_badge_zh": "な形容词·注意接名词加な",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [
+        "词尾是い，实为な形容词"
+      ],
       "meaning_zh": "【名·ナ形】有名",
       "meanings_en": [
         "famous"
       ],
+      "clean_collocation": {
+        "ja": "有名な こと",
+        "kana": "ゆうめいな こと",
+        "zh": "有名的事（加な修饰）",
+        "particle": "な"
+      },
+      "forms": {
+        "polite": "有名です",
+        "te": "有名で",
+        "ta": "有名でした",
+        "nai": "有名じゃない"
+      },
       "example": {
         "ja": "そのホテルは食事で有名である。",
         "furigana": "そのホテルは{食事|しょくじ}で{有名|ゆうめい}である。",
@@ -219,163 +441,342 @@
       }
     },
     {
-      "id": "05123676c2",
-      "word": "ここ",
-      "reading": "ここ",
-      "pitch": "",
+      "id": "7d1cf1538b",
+      "word": "汚い",
+      "reading": "きたない",
+      "pitch": "③",
       "pos": [
-        "pn"
+        "adj-i"
       ],
-      "meaning_zh": "(ここ～)  ～近～，最近～",
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【イ形】脏的；卑鄙的",
       "meanings_en": [
-        "here"
-      ]
-    },
-    {
-      "id": "e04372c490",
-      "word": "たいへん",
-      "reading": "たいへん",
-      "pitch": "⓪",
-      "pos": [
-        "adv"
+        "dirty"
       ],
-      "meaning_zh": "【ナ形·副】重大的，不容易的；非常",
-      "meanings_en": [
-        "very"
-      ],
+      "clean_collocation": {
+        "ja": "とても 汚い",
+        "kana": "とても きたない",
+        "zh": "很脏的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "汚いです",
+        "te": "汚くて",
+        "ta": "汚かった",
+        "nai": "汚くない"
+      },
       "example": {
-        "ja": "それはたいへんなショックでした。",
-        "furigana": "",
-        "en": "It was such a shock."
+        "ja": "ジャックは私に汚いいたずらをした。",
+        "furigana": "ジャックは{私|わたし}に{汚|きたな}いいたずらをした。",
+        "en": "Jack played a dirty trick on me."
       }
     },
     {
-      "id": "162e00c6ef",
-      "word": "また",
-      "reading": "また",
+      "id": "8ae27e3b51",
+      "word": "新しい",
+      "reading": "あたらしい",
+      "pitch": "④",
+      "pos": [
+        "adj-i"
+      ],
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【イ形】新的；新鲜的",
+      "meanings_en": [
+        "new"
+      ],
+      "clean_collocation": {
+        "ja": "とても 新しい",
+        "kana": "とても あたらしい",
+        "zh": "很新的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "新しいです",
+        "te": "新しくて",
+        "ta": "新しかった",
+        "nai": "新しくない"
+      },
+      "example": {
+        "ja": "先生は新しい車が気に入っている。",
+        "furigana": "{先生|せんせい}は{新|あたら}しい{車|くるま}が{気|き}に{入|い}っている。",
+        "en": "Our teacher likes his new car."
+      }
+    },
+    {
+      "id": "f840779b9e",
+      "word": "遠い",
+      "reading": "とおい",
       "pitch": "0",
       "pos": [
-        "adv"
+        "adj-i"
       ],
-      "meaning_zh": "连接词 另外．又．再．也",
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "远",
       "meanings_en": [
-        "again",
-        "and"
+        "far"
       ],
+      "clean_collocation": {
+        "ja": "とても 遠い",
+        "kana": "とても とおい",
+        "zh": "很远（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "遠いです",
+        "te": "遠くて",
+        "ta": "遠かった",
+        "nai": "遠くない"
+      },
       "example": {
-        "ja": "ジムもまたパーティーに来ます。",
-        "furigana": "ジムもまたパーティーに{来|き}ます。",
-        "en": "Jim is coming to the party, too."
+        "ja": "それはホテルから遠くありません。",
+        "furigana": "それはホテルから{遠|とお}くありません。",
+        "en": "It is not far away from the hotel."
       }
     },
     {
-      "id": "43c874a6c8",
-      "word": "池",
-      "reading": "いけ",
+      "id": "0400a204bd",
+      "word": "今日",
+      "reading": "きょう",
+      "pitch": "①",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【名】今天",
+      "meanings_en": [
+        "today"
+      ],
+      "clean_collocation": {
+        "ja": "この 今日",
+        "kana": "この きょう",
+        "zh": "这个今天（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "今日は何をしたいですか。",
+        "furigana": "{今日|きょう}は{何|なに}をしたいですか。",
+        "en": "What would you like to do today?"
+      }
+    },
+    {
+      "id": "04e80a2ba1",
+      "word": "月曜日",
+      "reading": "げつようび",
+      "pitch": "③",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】星期一",
+      "meanings_en": [
+        "Monday"
+      ],
+      "clean_collocation": {
+        "ja": "この 月曜日",
+        "kana": "この げつようび",
+        "zh": "这个星期一（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "月曜日までにここに来ています。",
+        "furigana": "{月曜日|げつようび}までにここに{来|き}ています。",
+        "en": "I'll be here by Monday."
+      }
+    },
+    {
+      "id": "05cf590971",
+      "word": "公園",
+      "reading": "こうえん",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】公园",
+      "meanings_en": [
+        "park"
+      ],
+      "clean_collocation": {
+        "ja": "この 公園",
+        "kana": "この こうえん",
+        "zh": "这个公园（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "この公園はすべての人に公開されている。",
+        "furigana": "この{公園|こうえん}はすべての{人|ひと}に{公開|こうかい}されている。",
+        "en": "The park is open to everybody."
+      }
+    },
+    {
+      "id": "3793173687",
+      "word": "今月",
+      "reading": "こんげつ",
+      "pitch": "⓪",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】本月，这个月",
+      "meanings_en": [
+        "this month"
+      ],
+      "clean_collocation": {
+        "ja": "この 今月",
+        "kana": "この こんげつ",
+        "zh": "这个本月，这个月（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "今月の売り上げはよくない。",
+        "furigana": "{今月|こんげつ}の{売|う}り{上|あ}げはよくない。",
+        "en": "Sales have been off this month."
+      }
+    },
+    {
+      "id": "45c705d5b2",
+      "word": "再来年",
+      "reading": "さらいねん",
+      "pitch": "⓪",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】后年",
+      "meanings_en": [
+        "year after next"
+      ],
+      "clean_collocation": {
+        "ja": "この 再来年",
+        "kana": "この さらいねん",
+        "zh": "这个后年（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "祖父は、再来年引退する予定です。",
+        "furigana": "{祖父|そふ}は、{再来年|さらいねん}{引退|いんたい}する{予定|よてい}です。",
+        "en": "My grandfather is planning to retire the year after next."
+      }
+    },
+    {
+      "id": "5bae559507",
+      "word": "授業",
+      "reading": "じゅぎょう",
+      "pitch": "①",
+      "pos": [
+        "n",
+        "vs",
+        "vi"
+      ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【名·自动3】授课，上课",
+      "meanings_en": [
+        "lesson",
+        "class work"
+      ],
+      "clean_collocation": {
+        "ja": "授業を する",
+        "kana": "じゅぎょうを する",
+        "zh": "进行授课，上课（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "授業します",
+        "te": "授業して",
+        "ta": "授業した",
+        "nai": "授業しない"
+      },
+      "example": {
+        "ja": "それは授業の終わりだった。",
+        "furigana": "それは{授業|じゅぎょう}の{終|お}わりだった。",
+        "en": "That was the end of the class."
+      }
+    },
+    {
+      "id": "61fd50f12e",
+      "word": "来月",
+      "reading": "らいげつ",
+      "pitch": "①",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】下个月",
+      "meanings_en": [
+        "next month"
+      ],
+      "clean_collocation": {
+        "ja": "この 来月",
+        "kana": "この らいげつ",
+        "zh": "这个下个月（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "来月タクシー料金があがります。",
+        "furigana": "{来月|らいげつ}タクシー{料金|りょうきん}があがります。",
+        "en": "Taxi fares will go up next month."
+      }
+    },
+    {
+      "id": "6b454b895e",
+      "word": "果物",
+      "reading": "くだもの",
       "pitch": "②",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】池塘，水池",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】水果",
       "meanings_en": [
-        "pond"
+        "fruit"
       ],
+      "clean_collocation": {
+        "ja": "この 果物",
+        "kana": "この くだもの",
+        "zh": "这个水果（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "その池にはほとんど水がない。",
-        "furigana": "その{池|いけ}にはほとんど{水|みず}がない。",
-        "en": "There is little water in the pond."
-      }
-    },
-    {
-      "id": "16adc7bd03",
-      "word": "英語",
-      "reading": "えいご",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】英语",
-      "meanings_en": [
-        "English language"
-      ],
-      "example": {
-        "ja": "アメリカでは英語を話します。",
-        "furigana": "アメリカでは{英語|えいご}を{話|はな}します。",
-        "en": "They speak English in America."
-      }
-    },
-    {
-      "id": "03d7b15720",
-      "word": "伯母さん",
-      "reading": "おばさん",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "aunt"
-      ],
-      "example": {
-        "ja": "叔母さんを訪ねた時はすごいごちそうだったね。",
-        "furigana": "{叔母|おば}さんを{訪|たず}ねた{時|とき}はすごいごちそうだったね。",
-        "en": "What a feast we had when we visited my aunt!"
-      }
-    },
-    {
-      "id": "31a803c7f5",
-      "word": "外国",
-      "reading": "がいこく",
-      "pitch": "⓪",
-      "pos": [
-        "n",
-        "adj-no"
-      ],
-      "meaning_zh": "【名】外国",
-      "meanings_en": [
-        "foreign country"
-      ],
-      "example": {
-        "ja": "あなたは外国の本を持っていますか。",
-        "furigana": "あなたは{外国|がいこく}の{本|ほん}を{持|も}っていますか。",
-        "en": "Do you have any foreign books?"
-      }
-    },
-    {
-      "id": "d6b85573f3",
-      "word": "車",
-      "reading": "くるま",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】车，汽车",
-      "meanings_en": [
-        "car",
-        "vehicle"
-      ],
-      "example": {
-        "ja": "車のわきの男の子をごらんなさい。",
-        "furigana": "{車|くるま}のわきの{男|おとこ}の{子|こ}をごらんなさい。",
-        "en": "Look at the boy beside the car."
-      }
-    },
-    {
-      "id": "a96e3a2b33",
-      "word": "財布",
-      "reading": "さいふ",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】钱包",
-      "meanings_en": [
-        "wallet"
-      ],
-      "example": {
-        "ja": "サイフがないのにふと気がついた。",
-        "furigana": "サイフがないのにふと{気|き}がついた。",
-        "en": "He suddenly noticed his wallet was missing."
+        "ja": "父はそんなに果物を食べないんです。",
+        "furigana": "{父|ちち}はそんなに{果物|くだもの}を{食|た}べないんです。",
+        "en": "My father doesn't eat all that much fruit."
       }
     },
     {
@@ -386,10 +787,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】汽车",
       "meanings_en": [
         "automobile"
       ],
+      "clean_collocation": {
+        "ja": "この 自動車",
+        "kana": "この じどうしゃ",
+        "zh": "这个汽车（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "自動車にひかれたのではないですか。",
         "furigana": "{自動車|じどうしゃ}にひかれたのではないですか。",
@@ -397,276 +807,384 @@
       }
     },
     {
-      "id": "4d66739694",
-      "word": "卵",
-      "reading": "たまご",
-      "pitch": "②",
+      "id": "8ec35978bd",
+      "word": "辞書",
+      "reading": "じしょ",
+      "pitch": "①",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】鸡蛋",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】辞典，字典",
       "meanings_en": [
-        "egg"
+        "dictionary"
       ],
+      "clean_collocation": {
+        "ja": "この 辞書",
+        "kana": "この じしょ",
+        "zh": "这个辞典，字典（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "卵を一ダースづつつめなさい。",
-        "furigana": "",
-        "en": "Pack eggs in dozens."
+        "ja": "それはどの辞書にもでています。",
+        "furigana": "それはどの{辞書|じしょ}にもでています。",
+        "en": "You find it in any dictionary."
       }
     },
     {
-      "id": "c597c353cb",
-      "word": "隣",
-      "reading": "となり",
-      "pitch": "0",
+      "id": "936289666e",
+      "word": "野菜",
+      "reading": "やさい",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】蔬菜",
+      "meanings_en": [
+        "vegetable"
+      ],
+      "clean_collocation": {
+        "ja": "この 野菜",
+        "kana": "この やさい",
+        "zh": "这个蔬菜（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "その店は野菜を売っている。",
+        "furigana": "その{店|みせ}は{野菜|やさい}を{売|う}っている。",
+        "en": "The store deals in vegetables."
+      }
+    },
+    {
+      "id": "93bdc81dd9",
+      "word": "後ろ",
+      "reading": "うしろ",
+      "pitch": "⓪",
       "pos": [
         "n",
         "adj-no"
       ],
-      "meaning_zh": "隔壁，旁边",
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】（空间）后面",
       "meanings_en": [
-        "next door to"
+        "behind"
       ],
+      "clean_collocation": {
+        "ja": "この 後ろ",
+        "kana": "この うしろ",
+        "zh": "这个（空间）后面（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "あのビルのとなりです。",
-        "furigana": "",
-        "en": "It's next to that building."
+        "ja": "校長が先生の後ろから入ってきた。",
+        "furigana": "{校長|こうちょう}が{先生|せんせい}の{後|うし}ろから{入|はい}ってきた。",
+        "en": "The principal came in after the teacher."
       }
     },
     {
-      "id": "8f663254b0",
-      "word": "橋",
-      "reading": "はし",
-      "pitch": "②",
+      "id": "98bc6f72ae",
+      "word": "朝ごはん",
+      "reading": "あさごはん",
+      "pitch": "3",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】桥",
-      "meanings_en": [
-        "bridge"
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "早餐",
+      "meanings_en": [
+        "breakfast"
+      ],
+      "clean_collocation": {
+        "ja": "この 朝ごはん",
+        "kana": "この あさごはん",
+        "zh": "这个早餐（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "その橋はどれくらいの長さですか。",
-        "furigana": "その{橋|はし}はどれくらいの{長|なが}さですか。",
-        "en": "How long is the bridge?"
+        "ja": "朝ごはんにはなにがよろしいですか。",
+        "furigana": "",
+        "en": "What would you like for breakfast?"
       }
     },
     {
-      "id": "c551bc3f7c",
-      "word": "病気",
-      "reading": "びょうき",
+      "id": "9f074820b1",
+      "word": "家",
+      "reading": "いえ",
+      "pitch": "2",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名 家",
+      "meanings_en": [
+        "house"
+      ],
+      "clean_collocation": {
+        "ja": "この 家",
+        "kana": "この いえ",
+        "zh": "这个家（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "木立の間に家が見える。",
+        "furigana": "{木立|こだち}の{間|あいだ}に{家|いえ}が{見|み}える。",
+        "en": "I see a house among the trees."
+      }
+    },
+    {
+      "id": "a96e3a2b33",
+      "word": "財布",
+      "reading": "さいふ",
       "pitch": "⓪",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】疾病；毛病，缺点",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】钱包",
       "meanings_en": [
-        "illness"
+        "wallet"
       ],
+      "clean_collocation": {
+        "ja": "この 財布",
+        "kana": "この さいふ",
+        "zh": "这个钱包（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "ボブはいったい病気なのだろうか。",
-        "furigana": "ボブはいったい{病気|びょうき}なのだろうか。",
-        "en": "Can Bob be sick?"
+        "ja": "サイフがないのにふと気がついた。",
+        "furigana": "サイフがないのにふと{気|き}がついた。",
+        "en": "He suddenly noticed his wallet was missing."
       }
     },
     {
-      "id": "4d76d06d84",
-      "word": "町",
-      "reading": "まち",
-      "pitch": "②",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】城镇；地区",
-      "meanings_en": [
-        "town",
-        "city"
-      ],
-      "example": {
-        "ja": "その町はロンドンのすぐ北にある。",
-        "furigana": "その{町|まち}はロンドンのすぐ{北|きた}にある。",
-        "en": "The town lies just above London."
-      }
-    },
-    {
-      "id": "5b92758003",
-      "word": "門",
-      "reading": "もん",
-      "pitch": "1",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名 城门，门，大门",
-      "meanings_en": [
-        "gate"
-      ],
-      "example": {
-        "ja": "ジョンは門のところまで出てきた。",
-        "furigana": "ジョンは{門|もん}のところまで{出|で}てきた。",
-        "en": "John moved forward to the gate."
-      }
-    },
-    {
-      "id": "2ba96bef9a",
-      "word": "旅行",
-      "reading": "りょこう",
+      "id": "b75778f0ce",
+      "word": "一昨年",
+      "reading": "おととし",
       "pitch": "⓪",
       "pos": [
         "n",
-        "vs",
-        "vi"
+        "adv"
       ],
-      "meaning_zh": "【名·自动3】旅行",
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】前年",
       "meanings_en": [
-        "travel"
+        "year before last"
       ],
+      "clean_collocation": {
+        "ja": "この 一昨年",
+        "kana": "この おととし",
+        "zh": "这个前年（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "いつ旅行においでになりますか。",
-        "furigana": "いつ{旅行|りょこう}においでになりますか。",
-        "en": "When will you go on a journey?"
+        "ja": "彼女は、一昨年よりもはるかに暮らし向きがよい。",
+        "furigana": "",
+        "en": "She's far better off than she was the year before last."
       }
     },
     {
-      "id": "8149d77689",
-      "word": "ストーブ",
-      "reading": "ストーブ",
-      "pitch": "",
+      "id": "ebf194a316",
+      "word": "自転車",
+      "reading": "じてんしゃ",
+      "pitch": "②",
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】自行车",
+      "meanings_en": [
+        "bicycle"
+      ],
+      "clean_collocation": {
+        "ja": "この 自転車",
+        "kana": "この じてんしゃ",
+        "zh": "这个自行车（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "ぼくの自転車はパンクしている。",
+        "furigana": "ぼくの{自転車|じてんしゃ}はパンクしている。",
+        "en": "My bicycle has a flat tire."
+      }
+    },
+    {
+      "id": "55dbb815ba",
+      "word": "だんだん",
+      "reading": "だんだん",
+      "pitch": "⓪",
+      "pos": [
+        "adv",
+        "adv-to"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【副】逐渐，慢慢地",
+      "meanings_en": [
+        "gradually"
+      ],
+      "clean_collocation": {
+        "ja": "だんだん",
+        "kana": "だんだん",
+        "zh": "逐渐，慢慢地",
+        "particle": ""
+      },
+      "example": {
+        "ja": "日がだんだん長くなってきています。",
+        "furigana": "{日|ひ}がだんだん{長|なが}くなってきています。",
+        "en": "The days are getting longer and longer."
+      }
+    },
+    {
+      "id": "83700909d4",
+      "word": "毎年",
+      "reading": "まいねん",
+      "pitch": "",
+      "pos": [
+        "adv",
+        "n"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 每年",
+      "meanings_en": [
+        "every year"
+      ],
+      "clean_collocation": {
+        "ja": "毎年",
+        "kana": "まいねん",
+        "zh": "每年",
+        "particle": ""
+      },
+      "example": {
+        "ja": "毎年ここに来なきゃ。",
+        "furigana": "",
+        "en": "I'll have to come here every year."
+      }
+    },
+    {
+      "id": "cf58476318",
+      "word": "など",
+      "reading": "など",
+      "pitch": "",
+      "pos": [
+        "prt"
+      ],
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "",
       "meanings_en": [
-        "heater"
+        "et cetera"
       ],
+      "clean_collocation": {
+        "ja": "など",
+        "kana": "など",
+        "zh": "et cetera",
+        "particle": ""
+      },
       "example": {
-        "ja": "私は古いストーブに１０ドルの値をつけた。",
-        "furigana": "{私|わたし}は{古|ふる}いストーブに１０ドルの{値|あたい}をつけた。",
-        "en": "I bid ten dollars for the old stove."
-      }
-    },
-    {
-      "id": "28111455cd",
-      "word": "パーティー",
-      "reading": "パーティー",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "舞会，餐会（～をします：办舞会）",
-      "meanings_en": [
-        "party"
-      ],
-      "example": {
-        "ja": "パーティーはたのしかったですか。",
-        "furigana": "",
-        "en": "Did you enjoy yourself at the party?"
+        "ja": "ぬくもりなどどこにも見つからない。",
+        "furigana": "ぬくもりなどどこにも{見|み}つからない。",
+        "en": "I can't find anything like warmth anywhere."
       }
     }
   ],
   "kanji": [
     {
-      "id": "kj-n5-行",
-      "character": "行",
+      "id": "kj-n5-年",
+      "character": "年",
       "strokes": 6,
       "onyomi": [
-        "コウ",
-        "ギョウ",
-        "アン"
+        "ネン"
       ],
       "kunyomi": [
-        "い.く",
-        "ゆ.く",
-        "-ゆ.き",
-        "-ゆき",
-        "-い.き",
-        "-いき",
-        "おこな.う",
-        "おこ.なう"
+        "とし"
       ],
       "meanings": [
-        "going",
-        "journey",
-        "carry out",
-        "conduct"
+        "year",
+        "counter for years"
       ],
       "words": [
-        "行く",
-        "銀行",
-        "旅行",
-        "飛行機",
-        "行う"
+        "年",
+        "去年",
+        "今年",
+        "毎年",
+        "来年"
       ]
     },
     {
-      "id": "kj-n5-外",
-      "character": "外",
-      "strokes": 5,
+      "id": "kj-n5-今",
+      "character": "今",
+      "strokes": 4,
       "onyomi": [
-        "ガイ",
-        "ゲ"
+        "コン",
+        "キン"
       ],
       "kunyomi": [
-        "そと",
-        "ほか",
-        "はず.す",
-        "はず.れる",
-        "と-"
+        "いま"
       ],
       "meanings": [
-        "outside"
+        "now"
       ],
       "words": [
-        "外",
-        "外国",
-        "外国人",
-        "以外",
-        "郊外"
+        "今",
+        "今日",
+        "今朝",
+        "今年",
+        "今月"
       ]
     },
     {
-      "id": "kj-n5-語",
-      "character": "語",
-      "strokes": 14,
+      "id": "kj-n5-名",
+      "character": "名",
+      "strokes": 6,
       "onyomi": [
-        "ゴ"
+        "メイ",
+        "ミョウ"
       ],
       "kunyomi": [
-        "かた.る",
-        "かた.らう"
+        "な",
+        "-な"
       ],
       "meanings": [
-        "word",
-        "speech",
-        "language"
+        "name",
+        "noted",
+        "distinguished",
+        "reputation"
       ],
       "words": [
-        "英語",
-        "語",
-        "語る",
-        "言語",
-        "語学"
-      ]
-    },
-    {
-      "id": "kj-n5-母",
-      "character": "母",
-      "strokes": 5,
-      "onyomi": [
-        "ボ"
-      ],
-      "kunyomi": [
-        "はは",
-        "も"
-      ],
-      "meanings": [
-        "mother"
-      ],
-      "words": [
-        "お母さん",
-        "伯母さん",
-        "祖母",
-        "母親",
-        "父母"
+        "名前",
+        "有名",
+        "名",
+        "署名",
+        "名人"
       ]
     }
   ]

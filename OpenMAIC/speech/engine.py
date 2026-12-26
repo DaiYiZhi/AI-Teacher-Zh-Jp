@@ -23,6 +23,7 @@ _JTALK_LOCK = threading.Lock()
 _MANDARIN_LOCK = threading.Lock()
 _KOKORO_LOCK = threading.Lock()
 _ASR_LOCK = threading.Lock()
+_FUNASR_NANO_LOCK = threading.Lock()
 _PHONE_LOCK = threading.Lock()
 KOKORO_JA_VOICES = ("jf_alpha", "jf_gongitsune", "jf_nezumi", "jf_tebukuro", "jm_kumo")
 KOKORO_ZH_VOICES = (
@@ -141,6 +142,64 @@ def _find_kokoro_files():
             if model.is_file():
                 return model, voices
     return None, None
+
+
+def _find_parakeet_files(models_dir=None):
+    """Locate Parakeet-TDT-CTC-0.6B-JA ONNX model & tokens.txt in speech models dir or workspace data/parakeet-ja."""
+    candidates = []
+    if models_dir is not None:
+        candidates.append(Path(models_dir) / "parakeet-ja")
+    for fallback in (DATA / "models" / "parakeet-ja", ROOT.parent / "data" / "parakeet-ja"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+    model_names = ("model.int8.onnx", "model.onnx")
+    for folder in candidates:
+        tokens = folder / "tokens.txt"
+        if not tokens.is_file():
+            continue
+        for mname in model_names:
+            model = folder / mname
+            if model.is_file():
+                return model, tokens
+    return None, None
+
+
+def ja_asr_backend(models_dir=None):
+    """Return active Japanese ASR engine identifier without loading cold models."""
+    model_path, tokens_path = _find_parakeet_files(models_dir)
+    if model_path and tokens_path:
+        return "parakeet-tdt_ctc-0.6b-ja"
+    return "sensevoice"
+
+
+def _find_funasr_nano_files(models_dir=None):
+    """Locate Fun-ASR-Nano INT8/FP16/FP32 ONNX weights & Qwen3-0.6B tokenizer in speech models or workspace data/funasr-nano."""
+    candidates = []
+    if models_dir is not None:
+        candidates.append(Path(models_dir) / "funasr-nano")
+    for fallback in (DATA / "models" / "funasr-nano", ROOT.parent / "data" / "funasr-nano"):
+        if fallback not in candidates:
+            candidates.append(fallback)
+    enc_names = ("encoder_adaptor.int8.onnx", "encoder_adaptor.onnx")
+    llm_names = ("llm.int8.onnx", "llm.fp16.onnx", "llm.onnx")
+    emb_names = ("embedding.int8.onnx", "embedding.onnx")
+    for folder in candidates:
+        tok_dir = folder / "Qwen3-0.6B"
+        if not (tok_dir / "tokenizer.json").is_file():
+            continue
+        enc = next((folder / n for n in enc_names if (folder / n).is_file()), None)
+        llm = next((folder / n for n in llm_names if (folder / n).is_file()), None)
+        emb = next((folder / n for n in emb_names if (folder / n).is_file()), None)
+        if enc and llm and emb:
+            return enc, llm, emb, tok_dir
+    return None
+
+
+def zhja_asr_backend(models_dir=None):
+    """Return active Mandarin-Japanese code-switching ASR engine identifier without loading cold models."""
+    if _find_funasr_nano_files(models_dir):
+        return "funasr-nano-2512-int8-cpu"
+    return "sensevoice"
 
 
 def _ensure_kokoro_site_packages():
@@ -264,6 +323,8 @@ def _fetch_clone_voices():
                     "sbv2JaVoices": list(data.get("sbv2JaVoices") or []),
                     "s2proReady": bool(data.get("s2proReady")),
                     "s2proWarmed": bool(data.get("s2proWarmed")),
+                    "activeS2ProQuant": str(data.get("activeS2ProQuant") or ""),
+                    "s2proQuants": list(data.get("s2proQuants") or []),
                     "s2proZhVoices": list(data.get("s2proZhVoices") or []),
                     "s2proJaVoices": list(data.get("s2proJaVoices") or []),
                     "fishReady": bool(data.get("fishReady")),
@@ -287,6 +348,8 @@ def _fetch_clone_voices():
         "sbv2JaVoices": [],
         "s2proReady": False,
         "s2proWarmed": False,
+        "activeS2ProQuant": "",
+        "s2proQuants": [],
         "s2proZhVoices": [],
         "s2proJaVoices": [],
         "fishReady": False,
@@ -299,7 +362,7 @@ def _fetch_clone_voices():
     }
 
 
-def warm_local_voice(voice="", zh_voice="", ja_voice="", engine_name=""):
+def warm_local_voice(voice="", zh_voice="", ja_voice="", engine_name="", release_heavy=False):
     """Ask the local GPU speech sidecar to asynchronously warm the selected voice engine(s)."""
     payload = json.dumps(
         {
@@ -307,6 +370,7 @@ def warm_local_voice(voice="", zh_voice="", ja_voice="", engine_name=""):
             "zhVoice": str(zh_voice or "").strip(),
             "jaVoice": str(ja_voice or "").strip(),
             "engine": str(engine_name or "").strip(),
+            "releaseHeavy": bool(release_heavy),
         },
         ensure_ascii=False,
     ).encode("utf-8")
@@ -487,6 +551,8 @@ def list_local_voices():
         "sbv2Warmed": bool(clone_info.get("sbv2Warmed")),
         "s2proReady": bool(clone_info.get("s2proReady")),
         "s2proWarmed": bool(clone_info.get("s2proWarmed")),
+        "activeS2ProQuant": str(clone_info.get("activeS2ProQuant") or ""),
+        "s2proQuants": list(clone_info.get("s2proQuants") or []),
         "fishReady": bool(clone_info.get("fishReady")),
         "fishWarmed": bool(clone_info.get("fishWarmed")),
         "f5Ready": bool(clone_info.get("f5Ready")),
@@ -1157,6 +1223,27 @@ _LATIN_ASR_RE = re.compile(r"[A-Za-z]")
 _CJK_OR_KANA_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 _HANGUL_ASR_RE = re.compile(r"[\uac00-\ud7a3]")
 _IU_VERB_TEXT_RE = re.compile(r"(?:言う|いう)")
+_CJK_INTERSPACE_RE = re.compile(
+    r"(?<=[\u3001-\u30ff\u3400-\u9fff\uff01-\uffef])\s+(?=[\u3001-\u30ff\u3400-\u9fff\uff01-\uffef])"
+)
+_ZH_ONLY_HINT_RE = re.compile(
+    r"[这那什怎吗呢吧哪们没很还给让把被从向跟对说听读写觉得喜欢意思老师请问为什么怎么什么哪里]"
+)
+
+
+def _clean_parakeet_ja_text(raw_text):
+    cleaned = re.sub(r"<\|[^|]*\|>", "", raw_text or "").strip()
+    if not cleaned:
+        return ""
+    return _CJK_INTERSPACE_RE.sub("", cleaned).strip()
+
+
+def _clean_funasr_nano_text(raw_text):
+    cleaned = re.sub(r"<\|[^|]*\|>", "", raw_text or "").strip()
+    cleaned = re.sub(r"^(?:语音转写|转写结果)\s*[:：]\s*", "", cleaned).strip()
+    if not cleaned:
+        return ""
+    return _CJK_INTERSPACE_RE.sub("", cleaned).strip()
 
 _PHONE_VOWELS = {"a": "あ", "i": "い", "u": "う", "e": "え", "o": "お"}
 _PHONE_CV_TO_HIRA = {
@@ -1270,6 +1357,10 @@ class ClassroomSpeech:
     def __init__(self, models):
         import onnxruntime as ort
         self.models = models
+        self.parakeet_files = _find_parakeet_files(models)
+        self.funasr_nano_files = _find_funasr_nano_files(models)
+        self._funasr_nano_rec = None
+        self._funasr_nano_loaded = False
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         self.phone_model = ort.InferenceSession(str(models / "model_q4.onnx"), options,
@@ -1277,6 +1368,10 @@ class ClassroomSpeech:
         vocab = json.loads((models / "vocab.json").read_text(encoding="utf-8"))
         self.symbols = {value: key for key, value in vocab.items()}
         self.recognizer("ja")
+        if self.parakeet_files:
+            self.parakeet_ja_recognizer()
+        if self.funasr_nano_files:
+            threading.Thread(target=self.funasr_nano_recognizer, daemon=True).start()
 
     @lru_cache(maxsize=4)
     def recognizer(self, language):
@@ -1284,6 +1379,98 @@ class ClassroomSpeech:
         return sherpa_onnx.OfflineRecognizer.from_sense_voice(
             model=native_path(self.models / "model.int8.onnx"), tokens=native_path(self.models / "tokens.txt"),
             language=language, use_itn=True, num_threads=2, provider="cpu")
+
+    @lru_cache(maxsize=1)
+    def parakeet_ja_recognizer(self):
+        files = getattr(self, "parakeet_files", None)
+        if not files:
+            return None
+        model_path, tokens_path = files
+        if not (model_path and tokens_path):
+            return None
+        import sherpa_onnx
+        try:
+            return sherpa_onnx.OfflineRecognizer.from_nemo_ctc(
+                model=native_path(model_path),
+                tokens=native_path(tokens_path),
+                num_threads=2,
+                sample_rate=RATE,
+                feature_dim=80,
+                decoding_method="greedy_search",
+                provider="cpu",
+            )
+        except Exception as exc:
+            print(f"Parakeet-JA ASR unavailable, falling back to SenseVoice: {exc}", file=sys.stderr, flush=True)
+            return None
+
+    def funasr_nano_recognizer(self):
+        files = getattr(self, "funasr_nano_files", None)
+        if not files:
+            return None
+        if getattr(self, "_funasr_nano_loaded", False):
+            return getattr(self, "_funasr_nano_rec", None)
+        with _FUNASR_NANO_LOCK:
+            if getattr(self, "_funasr_nano_loaded", False):
+                return getattr(self, "_funasr_nano_rec", None)
+            enc_path, llm_path, emb_path, tok_dir = files
+            import sherpa_onnx
+            threads = min(6, max(2, (os.cpu_count() or 4) // 2))
+            try:
+                self._funasr_nano_rec = sherpa_onnx.OfflineRecognizer.from_funasr_nano(
+                    encoder_adaptor=native_path(enc_path),
+                    llm=native_path(llm_path),
+                    embedding=native_path(emb_path),
+                    tokenizer=native_path(tok_dir),
+                    num_threads=threads,
+                    sample_rate=RATE,
+                    feature_dim=80,
+                    decoding_method="greedy_search",
+                    provider="cpu",
+                    user_prompt="语音转写:",
+                    max_new_tokens=192,
+                    itn=True,
+                )
+            except Exception as exc:
+                print(f"Fun-ASR-Nano unavailable, falling back to SenseVoice: {exc}", file=sys.stderr, flush=True)
+                self._funasr_nano_rec = None
+            self._funasr_nano_loaded = True
+            return self._funasr_nano_rec
+
+    def _decode_funasr_nano(self, padded_audio):
+        recognizer = self.funasr_nano_recognizer()
+        if recognizer is None or padded_audio is None or len(padded_audio) == 0:
+            return ""
+        rms = float(np.sqrt(np.mean(np.square(padded_audio))))
+        peak = float(np.max(np.abs(padded_audio)))
+        if rms < 0.0015 or peak < 0.008:
+            return ""
+        stream = recognizer.create_stream()
+        stream.accept_waveform(RATE, padded_audio)
+        recognizer.decode_stream(stream)
+        return _clean_funasr_nano_text(stream.result.text or "")
+
+    def _decode_parakeet_ja(self, padded_audio):
+        recognizer = self.parakeet_ja_recognizer()
+        if recognizer is None or padded_audio is None or len(padded_audio) == 0:
+            return ""
+        rms = float(np.sqrt(np.mean(np.square(padded_audio))))
+        peak = float(np.max(np.abs(padded_audio)))
+        # Broadcast-trained CTC models can hallucinate subtitle phrases on near-silent audio.
+        if rms < 0.0015 or peak < 0.008:
+            return ""
+        stream = recognizer.create_stream()
+        stream.accept_waveform(RATE, padded_audio)
+        recognizer.decode_stream(stream)
+        clean_text = _clean_parakeet_ja_text(stream.result.text or "")
+        if not clean_text:
+            return ""
+        if rms < 0.004 and len(clean_text) >= 10 and getattr(self, "phone_model", None) is not None:
+            try:
+                if len(self._extract_ja_phones(padded_audio)) < 3:
+                    return ""
+            except Exception:
+                pass
+        return clean_text
 
     def _decode_sensevoice(self, padded_audio, language):
         recognizer = self.recognizer(language)
@@ -1322,10 +1509,16 @@ class ClassroomSpeech:
 
     def transcribe(self, audio, language):
         # Short single words (e.g. あらう / きる / いう) benefit from 150ms silence padding
-        # on both sides so SenseVoice does not clip word onset/offset or misclassify as English.
+        # on both sides so ASR models do not clip word onset/offset or misclassify as English.
         padded = np.pad(audio, (2400, 2400)).astype(np.float32)
         with _ASR_LOCK:
             if language == "ja":
+                parakeet_text = self._decode_parakeet_ja(padded)
+                if parakeet_text and not _is_non_japanese_hallucination(parakeet_text, allow_ascii=False):
+                    return parakeet_text
+                nano_ja = self._decode_funasr_nano(padded)
+                if nano_ja and not _is_non_japanese_hallucination(nano_ja, allow_ascii=False):
+                    return nano_ja
                 text, _ = self._decode_sensevoice(padded, "ja")
                 # SenseVoice's multilingual BPE still emits English words like "you" for いう/ゆう
                 # even when language="ja". Fall back to the dedicated Japanese phoneme model.
@@ -1335,10 +1528,21 @@ class ClassroomSpeech:
                         return kana
                 return text
             if language in ("zhja", "ja_zh"):
+                nano_text = self._decode_funasr_nano(padded)
+                if (
+                    nano_text
+                    and _CJK_OR_KANA_RE.search(nano_text)
+                    and not _HANGUL_ASR_RE.search(nano_text)
+                ):
+                    return nano_text
                 text, detected = self._decode_sensevoice(padded, "auto")
                 if "yue" in detected:
                     zh_text, _ = self._decode_sensevoice(padded, "zh")
                     return zh_text or text
+                if "ja" in detected and not _ZH_ONLY_HINT_RE.search(text or ""):
+                    parakeet_text = self._decode_parakeet_ja(padded)
+                    if parakeet_text and not _is_non_japanese_hallucination(parakeet_text, allow_ascii=False):
+                        return parakeet_text
                 non_zh_ja = (
                     "en" in detected
                     or "ko" in detected
@@ -1349,6 +1553,9 @@ class ClassroomSpeech:
                     or bool(_HANGUL_ASR_RE.search(text))
                 )
                 if non_zh_ja:
+                    parakeet_text = self._decode_parakeet_ja(padded)
+                    if parakeet_text and not _is_non_japanese_hallucination(parakeet_text, allow_ascii=False):
+                        return parakeet_text
                     ja_text, _ = self._decode_sensevoice(padded, "ja")
                     if ja_text and not _is_non_japanese_hallucination(ja_text, allow_ascii=False):
                         return ja_text
@@ -1371,9 +1578,11 @@ class ClassroomSpeech:
         scores, comparison = _compare_best_variant(variants, heard)
 
         padded = np.pad(audio, (2400, 2400)).astype(np.float32)
-        with _ASR_LOCK:
-            recognized, _ = self._decode_sensevoice(padded, "ja")
         allow_ascii = bool(_LATIN_ASR_RE.search(text or ""))
+        with _ASR_LOCK:
+            recognized = self._decode_parakeet_ja(padded)
+            if _is_non_japanese_hallucination(recognized, allow_ascii=allow_ascii):
+                recognized, _ = self._decode_sensevoice(padded, "ja")
         if _is_non_japanese_hallucination(recognized, allow_ascii=allow_ascii):
             recognized = phones_to_hiragana(heard) or recognized
         return dict(referenceText=text, recognizedText=recognized, language="ja-JP",

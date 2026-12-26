@@ -15,15 +15,36 @@ import { japaneseLocalSpeech } from '@/lib/teacher-services';
 import { localSpeechForm } from './local-speech';
 import type { Pair, Section } from './lesson';
 import {
+  buildInflectionSpeechLines,
+  buildVocabCollocationSpeechLines,
   cleanForSpeech,
   isolatedSound,
   maxSpeechSeconds,
   resolveReadings,
   spokenPiece,
+  type SpokenLine,
 } from './speech-text';
-export { cleanForSpeech } from './speech-text';
+import type { LectureCourse } from './lecture-course';
+import {
+  collectLecturePrebakeTasks,
+  getActivePrebakeCount,
+  getActivePrebakedBlob,
+  hasActivePrebakedAudio,
+  isPrebakePlaybackEnabled,
+  normalizePrebakeSpokenText,
+  persistPrebakeBlob,
+  readPersistedPrebakeBlob,
+  resolvePrebakePartnerVoice,
+  type ClassroomPrebakePrefs,
+  type PrebakeProgressState,
+} from './tts-prebake';
+export {
+  buildInflectionSpeechLines,
+  buildVocabCollocationSpeechLines,
+  cleanForSpeech,
+} from './speech-text';
 
-export type SpeechLine = { lang: 'ja' | 'zh'; text: string; segmentIndex?: number };
+export type SpeechLine = SpokenLine;
 export type ClassroomVoiceEngine = 'local' | 'openmaic-tts';
 export type TeachingMode = 'ja_only' | 'bilingual';
 
@@ -72,6 +93,7 @@ export interface LocalVoiceOption {
   id: string;
   name: string;
   engine: 'sbv2' | 'fish-s2' | 'fish-s1' | 'f5-tts' | 'kokoro' | 'melo' | 'openjtalk';
+  quant?: string;
   gender: 'female' | 'male';
   blendable: boolean;
   custom?: boolean;
@@ -85,6 +107,8 @@ export interface LocalVoicesCatalog {
   sbv2Warmed?: boolean;
   s2proReady: boolean;
   s2proWarmed?: boolean;
+  activeS2ProQuant?: string;
+  s2proQuants?: string[];
   fishReady: boolean;
   fishWarmed?: boolean;
   f5Ready: boolean;
@@ -165,11 +189,27 @@ export const VOICE_PRESETS: VoicePreset[] = [
     crossBlend: 0,
   },
   {
-    id: 's2pro-female',
-    name: 'Fish S2-Pro Q6_K 旗舰女师（44kHz 量化）',
-    tag: 'S2-Pro 4B Dual-AR Q6_K · 高表现力中日同人',
-    zhVoice: 's2pro:zh_female',
-    jaVoice: 's2pro:zh_female',
+    id: 's2pro-q5km-female',
+    name: 'Fish S2-Pro Q5_K_M 女师（8G 显存甜点推荐）',
+    tag: 'S2-Pro 4B Q5_K_M · ~5.5G 显存均衡高音质中日同人',
+    zhVoice: 's2pro:q5_k_m:zh_female',
+    jaVoice: 's2pro:q5_k_m:zh_female',
+    crossBlend: 0,
+  },
+  {
+    id: 's2pro-q4km-female',
+    name: 'Fish S2-Pro Q4_K_M 女师（8G 省显存防爆）',
+    tag: 'S2-Pro 4B Q4_K_M · ~5.1G 显存宽裕不爆显存',
+    zhVoice: 's2pro:q4_k_m:zh_female',
+    jaVoice: 's2pro:q4_k_m:zh_female',
+    crossBlend: 0,
+  },
+  {
+    id: 's2pro-q6k-female',
+    name: 'Fish S2-Pro Q6_K 女师（高显存满血档）',
+    tag: 'S2-Pro 4B Q6_K · ~6.1G 显存旗舰量化中日同人',
+    zhVoice: 's2pro:q6_k:zh_female',
+    jaVoice: 's2pro:q6_k:zh_female',
     crossBlend: 0,
   },
   {
@@ -209,8 +249,12 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
   defaultZhVoice: 'f5:zh_female',
   defaultJaVoice: 'sbv2:jvnv_f1',
   zhVoices: [
-    { id: 's2pro:zh_female', name: '清亮女师 (Fish S2-Pro Q6_K · 44kHz 旗舰)', engine: 'fish-s2', gender: 'female', blendable: false },
-    { id: 's2pro:zh_male', name: '沉稳男师 (Fish S2-Pro Q6_K · 44kHz 旗舰)', engine: 'fish-s2', gender: 'male', blendable: false },
+    { id: 's2pro:q5_k_m:zh_female', name: '清亮女师 (Fish S2-Pro Q5_K_M · 8G均衡甜点)', engine: 'fish-s2', quant: 'q5_k_m', gender: 'female', blendable: false },
+    { id: 's2pro:q5_k_m:zh_male', name: '沉稳男师 (Fish S2-Pro Q5_K_M · 8G均衡甜点)', engine: 'fish-s2', quant: 'q5_k_m', gender: 'male', blendable: false },
+    { id: 's2pro:q4_k_m:zh_female', name: '清亮女师 (Fish S2-Pro Q4_K_M · 8G省显存防爆)', engine: 'fish-s2', quant: 'q4_k_m', gender: 'female', blendable: false },
+    { id: 's2pro:q4_k_m:zh_male', name: '沉稳男师 (Fish S2-Pro Q4_K_M · 8G省显存防爆)', engine: 'fish-s2', quant: 'q4_k_m', gender: 'male', blendable: false },
+    { id: 's2pro:q6_k:zh_female', name: '清亮女师 (Fish S2-Pro Q6_K · 高显存满血)', engine: 'fish-s2', quant: 'q6_k', gender: 'female', blendable: false },
+    { id: 's2pro:q6_k:zh_male', name: '沉稳男师 (Fish S2-Pro Q6_K · 高显存满血)', engine: 'fish-s2', quant: 'q6_k', gender: 'male', blendable: false },
     { id: 'fish:zh_female', name: '清亮女师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'female', blendable: false },
     { id: 'fish:zh_male', name: '沉稳男师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'male', blendable: false },
     { id: 'f5:zh_female', name: '清亮女师 (F5-TTS · 标准普通话)', engine: 'f5-tts', gender: 'female', blendable: false },
@@ -236,8 +280,12 @@ export const FALLBACK_LOCAL_CATALOG: LocalVoicesCatalog = {
     { id: 'sbv2:jvnv_m1', name: 'JVNV 沉稳男师 M1 (SBV2 · 磁性东京男声)', engine: 'sbv2', gender: 'male', blendable: false },
     { id: 'sbv2:jvnv_m2', name: 'JVNV 明朗男师 M2 (SBV2 · 清爽自然男声)', engine: 'sbv2', gender: 'male', blendable: false },
     { id: 'sbv2:real_male', name: 'LightFire 真人男师 (SBV2 · 去二次元日常男声)', engine: 'sbv2', gender: 'male', blendable: false },
-    { id: 's2pro:zh_female', name: '清亮女师 (Fish S2-Pro Q6_K · 44kHz 旗舰)', engine: 'fish-s2', gender: 'female', blendable: false },
-    { id: 's2pro:zh_male', name: '沉稳男师 (Fish S2-Pro Q6_K · 44kHz 旗舰)', engine: 'fish-s2', gender: 'male', blendable: false },
+    { id: 's2pro:q5_k_m:zh_female', name: '清亮女师 (Fish S2-Pro Q5_K_M · 8G均衡甜点)', engine: 'fish-s2', quant: 'q5_k_m', gender: 'female', blendable: false },
+    { id: 's2pro:q5_k_m:zh_male', name: '沉稳男师 (Fish S2-Pro Q5_K_M · 8G均衡甜点)', engine: 'fish-s2', quant: 'q5_k_m', gender: 'male', blendable: false },
+    { id: 's2pro:q4_k_m:zh_female', name: '清亮女师 (Fish S2-Pro Q4_K_M · 8G省显存防爆)', engine: 'fish-s2', quant: 'q4_k_m', gender: 'female', blendable: false },
+    { id: 's2pro:q4_k_m:zh_male', name: '沉稳男师 (Fish S2-Pro Q4_K_M · 8G省显存防爆)', engine: 'fish-s2', quant: 'q4_k_m', gender: 'male', blendable: false },
+    { id: 's2pro:q6_k:zh_female', name: '清亮女师 (Fish S2-Pro Q6_K · 高显存满血)', engine: 'fish-s2', quant: 'q6_k', gender: 'female', blendable: false },
+    { id: 's2pro:q6_k:zh_male', name: '沉稳男师 (Fish S2-Pro Q6_K · 高显存满血)', engine: 'fish-s2', quant: 'q6_k', gender: 'male', blendable: false },
     { id: 'fish:zh_female', name: '清亮女师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'female', blendable: false },
     { id: 'fish:zh_male', name: '沉稳男师 (Fish S1-mini · 44kHz 拟人)', engine: 'fish-s1', gender: 'male', blendable: false },
     { id: 'jf_alpha', name: 'Alpha (Kokoro 女 · 清亮标准)', engine: 'kokoro', gender: 'female', blendable: true },
@@ -313,17 +361,26 @@ export interface LocalHeavyConflict {
 export function getLocalHeavySlot(voiceId: string): LocalHeavySlot | null {
   const v = voiceId.trim().toLowerCase();
   if (v.startsWith('sbv2:')) return 'sbv2';
-  if (v.startsWith('s2pro:')) return 's2pro';
+  if (v.startsWith('s2pro:')) {
+    const parts = v.split(':');
+    if (parts.length >= 3 && parts[1]) return `s2pro:${parts[1]}`;
+    return 's2pro';
+  }
   if (v.startsWith('fish:')) return 'fish';
   return null;
 }
 
 export function describeLocalHeavySlot(slot: string): string {
-  switch (slot.trim().toLowerCase()) {
+  const clean = slot.trim().toLowerCase();
+  if (clean.startsWith('s2pro:')) {
+    const q = clean.split(':')[1]?.toUpperCase() || '';
+    return q ? `Fish S2-Pro ${q}` : 'Fish S2-Pro';
+  }
+  switch (clean) {
     case 'sbv2':
       return 'Style-Bert-VITS2';
     case 's2pro':
-      return 'Fish S2-Pro Q6_K';
+      return 'Fish S2-Pro';
     case 'fish':
       return 'Fish S1-mini';
     case 'f5':
@@ -370,7 +427,15 @@ export function matchingPartnerVoice(voiceId: string, partnerLang: 'zh' | 'ja'):
 export function isLocalVoiceWarmed(voiceId: string, catalog: LocalVoicesCatalog): boolean {
   const v = voiceId.trim().toLowerCase();
   if (v.startsWith('sbv2:')) return Boolean(catalog.sbv2Warmed);
-  if (v.startsWith('s2pro:')) return Boolean(catalog.s2proWarmed);
+  if (v.startsWith('s2pro:')) {
+    if (!catalog.s2proWarmed) return false;
+    const parts = v.split(':');
+    const reqQuant = parts.length >= 3 ? parts[1] : '';
+    if (reqQuant && catalog.activeS2ProQuant && reqQuant !== catalog.activeS2ProQuant.toLowerCase()) {
+      return false;
+    }
+    return true;
+  }
   if (v.startsWith('fish:')) return Boolean(catalog.fishWarmed);
   if (v.startsWith('f5:')) return Boolean(catalog.f5Warmed);
   if (v === 'melo_zh' || v === 'openjtalk') return true;
@@ -388,13 +453,15 @@ export interface WarmLocalResponse {
 export async function warmLocalVoices(
   prefs: Pick<ClassroomVoicePrefs, 'engine' | 'zhVoice' | 'jaVoice'> & { teachingMode?: TeachingMode },
   signal?: AbortSignal,
+  opts?: { releaseHeavy?: boolean },
 ): Promise<WarmLocalResponse | null> {
   if (prefs.engine !== 'local') return null;
   try {
-    const body =
+    const baseBody =
       prefs.teachingMode === 'ja_only'
         ? { voice: prefs.jaVoice, jaVoice: prefs.jaVoice }
         : { zhVoice: prefs.zhVoice, jaVoice: prefs.jaVoice };
+    const body = opts?.releaseHeavy ? { ...baseBody, releaseHeavy: true } : baseBody;
     const res = await fetch(classroomPath('/api/japanese-classroom/voices'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -636,6 +703,8 @@ export async function fetchLocalVoices(signal?: AbortSignal): Promise<LocalVoice
       sbv2Warmed: Boolean(data.sbv2Warmed),
       s2proReady: Boolean(data.s2proReady),
       s2proWarmed: Boolean(data.s2proWarmed),
+      activeS2ProQuant: typeof data.activeS2ProQuant === 'string' ? data.activeS2ProQuant : '',
+      s2proQuants: Array.isArray(data.s2proQuants) ? data.s2proQuants : [],
       fishReady: Boolean(data.fishReady),
       fishWarmed: Boolean(data.fishWarmed),
       f5Ready: Boolean(data.f5Ready),
@@ -958,6 +1027,8 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
         ? splitZhSegmentIntoLangPieces(cleaned)
         : [{ lang: line.lang, text: cleaned }];
 
+    const lineChunks: SpeechLine[] = [];
+    const lineOpts = line.noMerge ? { ...opts, minMerge: 0 } : opts;
     for (const piece of rawPieces) {
       const lang = piece.lang;
       const text = spokenPiece(piece.text, lang);
@@ -965,19 +1036,61 @@ export function speechChunks(lines: SpeechLine[], options?: ChunkingOptions): Sp
       const subChunks = splitPieceIntoNaturalChunks(
         text,
         lang,
-        () => chunks.length === 0,
-        opts,
+        () => chunks.length === 0 && lineChunks.length === 0,
+        lineOpts,
       );
       for (const sc of subChunks) {
-        chunks.push(
-          typeof line.segmentIndex === 'number'
-            ? { ...sc, segmentIndex: line.segmentIndex }
-            : sc,
-        );
+        const enriched: SpeechLine = { ...sc };
+        if (typeof line.segmentIndex === 'number') enriched.segmentIndex = line.segmentIndex;
+        if (line.noMerge) enriched.noMerge = true;
+        if (typeof line.rateScale === 'number' && line.rateScale !== 1) {
+          enriched.rateScale = line.rateScale;
+        }
+        if (line.voiceRole) {
+          enriched.voiceRole = line.voiceRole;
+        }
+        lineChunks.push(enriched);
       }
     }
+    if (lineChunks.length > 0 && typeof line.pauseAfterMs === 'number' && line.pauseAfterMs > 0) {
+      lineChunks[lineChunks.length - 1].pauseAfterMs = line.pauseAfterMs;
+    }
+    chunks.push(...lineChunks);
   }
   return chunks;
+}
+
+/**
+ * Chunk lines for playback while preserving any pre-baked fixed utterances as intact
+ * single chunks so they hit the pre-baked WAV cache in 0ms regardless of live chunk limits.
+ */
+function speechChunksWithPrebake(lines: SpeechLine[], options?: ChunkingOptions): SpeechLine[] {
+  if (!isPrebakePlaybackEnabled() || getActivePrebakeCount() === 0) {
+    return speechChunks(lines, options);
+  }
+  if (!lines.some((l) => hasActivePrebakedAudio(l.lang, l.text, l.voiceRole))) {
+    return speechChunks(lines, options);
+  }
+  const out: SpeechLine[] = [];
+  for (const line of lines) {
+    if (hasActivePrebakedAudio(line.lang, line.text, line.voiceRole)) {
+      const spoken = normalizePrebakeSpokenText(line.lang, line.text);
+      if (spoken) {
+        out.push({
+          ...line,
+          text: spoken,
+          noMerge: true,
+        });
+      }
+    } else {
+      const lineOpts =
+        out.length > 0
+          ? { ...options, firstChunkMax: options?.maxChunk ?? 52 }
+          : options;
+      out.push(...speechChunks([line], lineOpts));
+    }
+  }
+  return out;
 }
 
 const JA_KANJI_RE = /[\u4e00-\u9fff々〆ヵヶ]/u;
@@ -1016,14 +1129,45 @@ function speedForLang(prefs: ClassroomVoicePrefs, lang: 'ja' | 'zh'): number {
   return clampSpeed(raw, clampSpeed(prefs.speed, 1.0));
 }
 
+function speedForChunk(
+  prefs: ClassroomVoicePrefs,
+  chunk: Pick<SpeechLine, 'lang' | 'rateScale'>,
+): number {
+  const base = speedForLang(prefs, chunk.lang);
+  if (typeof chunk.rateScale === 'number' && chunk.rateScale > 0 && chunk.rateScale !== 1) {
+    return clampSpeed(Number((base * chunk.rateScale).toFixed(2)), base);
+  }
+  return base;
+}
+
+function waitPauseMs(ms: number, signal: AbortSignal): Promise<void> {
+  if (!(ms > 0)) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Stopped', 'AbortError'));
+      return;
+    }
+    const onStop = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Stopped', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onStop);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onStop, { once: true });
+  });
+}
+
 async function synthesizeLocalChunk(
   text: string,
   lang: 'ja' | 'zh',
   prefs: ClassroomVoicePrefs,
   signal: AbortSignal,
+  rateScale?: number,
 ): Promise<Blob> {
   const voice = lang === 'zh' ? prefs.zhVoice : prefs.jaVoice;
-  const form = localSpeechForm(text, lang, voice, speedForLang(prefs, lang), prefs);
+  const form = localSpeechForm(text, lang, voice, speedForChunk(prefs, { lang, rateScale }), prefs);
   if (prefs.crossBlend > 0 && isKokoroVoiceId(prefs.zhVoice) && isKokoroVoiceId(prefs.jaVoice)) {
     const partner = lang === 'zh' ? prefs.jaVoice : prefs.zhVoice;
     if (partner && partner !== voice) {
@@ -1048,6 +1192,7 @@ async function synthesizeOpenMAICChunk(
   lang: 'ja' | 'zh',
   prefs: ClassroomVoicePrefs,
   signal: AbortSignal,
+  rateScale?: number,
 ): Promise<Blob> {
   const state = useSettingsStore.getState();
   const providerId = state.ttsProviderId;
@@ -1109,7 +1254,7 @@ async function synthesizeOpenMAICChunk(
       providerId,
       modelId,
       voice,
-      speed: speedForLang(prefs, lang) || state.ttsSpeed || 1.0,
+      speed: speedForChunk(prefs, { lang, rateScale }) || state.ttsSpeed || 1.0,
       apiKey: providerConfig?.apiKey,
       baseUrl: providerConfig?.baseUrl || providerConfig?.customDefaultBaseUrl,
       providerOptions: hasProviderOptions ? providerOptions : undefined,
@@ -1173,13 +1318,16 @@ async function playBrowserChunks(
       text: spoken,
       voice: lang === 'ja' && browserVoice && browserVoice !== 'default' ? browserVoice : language,
       language,
-      rate: speedForLang(prefs, lang),
+      rate: speedForChunk(prefs, chunk),
     });
     signal.addEventListener('abort', playback.cancel, { once: true });
     try {
       await playback.promise;
     } finally {
       signal.removeEventListener('abort', playback.cancel);
+    }
+    if (i < chunks.length - 1 && chunk.pauseAfterMs) {
+      await waitPauseMs(chunk.pauseAfterMs, signal);
     }
   }
 }
@@ -1392,6 +1540,9 @@ export async function runParallelSpeechQueue(
       if (options.playChunk) {
         options.onChunkStart?.(i, chunks[i]);
         await options.playChunk(chunks[i], currentItem.blob, signal);
+        if (i < chunks.length - 1 && chunks[i].pauseAfterMs) {
+          await waitPauseMs(chunks[i].pauseAfterMs!, signal);
+        }
         continue;
       }
 
@@ -1417,8 +1568,11 @@ export async function runParallelSpeechQueue(
           signal.throwIfAborted();
         }
 
-        const interGap =
+        const prevPauseSec =
+          i > 0 && chunks[i - 1].pauseAfterMs ? Math.max(0, chunks[i - 1].pauseAfterMs! / 1000) : 0;
+        const defaultGap =
           i === 0 ? 0.01 : chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025;
+        const interGap = Math.max(defaultGap, prevPauseSec);
         const startAt = Math.max(ctx.currentTime + 0.008, scheduledEnd + interGap);
         scheduledEnd = startAt + currentItem.buffer.duration;
 
@@ -1446,6 +1600,9 @@ export async function runParallelSpeechQueue(
         scheduledEnd = 0;
         options.onChunkStart?.(i, chunks[i]);
         await playBlob(currentItem.blob, signal, options.durationLimit?.(chunks[i]) ?? maxSpeechSeconds(chunks[i]));
+        if (i < chunks.length - 1 && chunks[i].pauseAfterMs) {
+          await waitPauseMs(chunks[i].pauseAfterMs!, signal);
+        }
       }
     }
 
@@ -1519,7 +1676,21 @@ async function speakQwenRealtimeHybrid(
   const inflight = new Map<number, Promise<DecodedItem>>();
   const ensureQueued = (index: number) => {
     if (index < 1 || index >= chunks.length || inflight.has(index) || signal.aborted) return;
-    const p = synthesizeOpenMAICChunk(chunks[index].text, chunks[index].lang, prefs, signal).then(
+    const prebaked = getActivePrebakedBlob(
+      chunks[index].lang,
+      chunks[index].text,
+      chunks[index].voiceRole,
+    );
+    const blobPromise = prebaked
+      ? Promise.resolve(prebaked)
+      : synthesizeOpenMAICChunk(
+          chunks[index].text,
+          chunks[index].lang,
+          prefs,
+          signal,
+          chunks[index].rateScale,
+        );
+    const p = blobPromise.then(
       async (blob): Promise<DecodedItem> => {
         if (signal.aborted) return { blob, buffer: null };
         try {
@@ -1543,7 +1714,7 @@ async function speakQwenRealtimeHybrid(
       text: firstText,
       voice: firstVoice,
       modelId,
-      speed: speedForLang(prefs, firstChunk.lang) || state.ttsSpeed || 1.0,
+      speed: speedForChunk(prefs, firstChunk) || state.ttsSpeed || 1.0,
       languageType: firstChunk.lang === 'ja' ? 'Japanese' : 'Chinese',
       ...(providerConfig?.apiKey && !providerConfig?.isServerConfigured
         ? { apiKey: providerConfig.apiKey }
@@ -1710,7 +1881,10 @@ async function speakQwenRealtimeHybrid(
       const limit = maxSpeechSeconds(chunks[i],speedForLang(prefs,chunks[i].lang));
       if (item.buffer) {
         if (item.buffer.duration > limit) throw new AbnormalSpeech();
-        const gap = chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025;
+        const prevPauseSec = chunks[i - 1].pauseAfterMs
+          ? Math.max(0, chunks[i - 1].pauseAfterMs! / 1000)
+          : 0;
+        const gap = Math.max(chunks[i].lang !== chunks[i - 1].lang ? 0.045 : 0.025, prevPauseSec);
         const startAt = scheduleBuffer(item.buffer, gap);
         scheduleChunkCallback(i, chunks[i], Math.max(0, (startAt - ctx.currentTime) * 1000));
       } else {
@@ -1718,6 +1892,9 @@ async function speakQwenRealtimeHybrid(
         scheduledEnd = 0;
         callbacks?.onChunkStart?.(i, chunks[i]);
         await playBlob(item.blob, signal, limit);
+        if (i < chunks.length - 1 && chunks[i].pauseAfterMs) {
+          await waitPauseMs(chunks[i].pauseAfterMs!, signal);
+        }
       }
     }
 
@@ -1760,12 +1937,16 @@ export async function speak(
   const useExternal = prefs.engine === 'openmaic-tts';
   const parallelOn = prefs.parallelSynthesis !== false;
   const { services, personal } = useTeacherDefaults.getState();
-  const offline = ({ text, lang }: SpeechLine) =>
+  const offline = ({ text, lang, rateScale }: SpeechLine) =>
     synthesizeLocalChunk(
-      text, lang, { ...prefs, jaVoice: 'jf_alpha', zhVoice: 'zf_xiaoxiao', crossBlend: 0 }, signal,
+      text,
+      lang,
+      { ...prefs, jaVoice: 'jf_alpha', zhVoice: 'zf_xiaoxiao', crossBlend: 0 },
+      signal,
+      rateScale,
     );
   const guard = {
-    durationLimit: (chunk: SpeechLine) => maxSpeechSeconds(chunk, speedForLang(prefs, chunk.lang)),
+    durationLimit: (chunk: SpeechLine) => maxSpeechSeconds(chunk, speedForChunk(prefs, chunk)),
     recover: local ? offline : undefined,
   };
   const externalOptions = {
@@ -1776,21 +1957,24 @@ export async function speak(
   };
   if (services.tts && !personal.tts) {
     const sharedLocal = services.tts.provider === japaneseLocalSpeech;
-    const chunks = speechChunks(lines, {
+    const chunks = speechChunksWithPrebake(lines, {
       firstChunkMax: 30, maxChunk: 58, minMerge: 10,
       preserveMixedLang: false, calmTone: prefs.calmTone !== false,
     });
     if (!chunks.length) return;
     await runParallelSpeechQueue(
       chunks,
-      async ({ text, lang }) => {
+      async (chunk) => {
+        const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+        if (prebaked) return prebaked;
+        const { text, lang } = chunk;
         if (local && services.tts?.provider === 'qwen-tts' && isolatedSound({ text, lang }))
-          return offline({ text, lang });
+          return offline(chunk);
         // The local engine handles readings per voice. SBV2 needs the original kanji.
         const spoken = !sharedLocal && lang === 'ja' && prefs.jaKanjiToKana !== false
           ? await convertJaKanjiToKana(text, signal) : text;
         return fetchTTSRecording(
-          { text: spoken, teacherVoice: lang, speed: speedForLang(prefs, lang) },
+          { text: spoken, teacherVoice: lang, speed: speedForChunk(prefs, chunk) },
           'jp-' + lang, signal,
         );
       },
@@ -1807,7 +1991,7 @@ export async function speak(
     const splitDiffSpeed = Math.abs(speedForLang(prefs, 'zh') - speedForLang(prefs, 'ja')) > 0.01;
     const needsLangSplit = providerId === 'qwen-tts' || providerId === 'browser-native-tts' ||
       !prefs.sharedExternalVoice || splitDiffSpeed || prefs.jaKanjiToKana !== false;
-    const externalChunks = speechChunks(lines, {
+    const externalChunks = speechChunksWithPrebake(lines, {
       firstChunkMax: 30,
       maxChunk: 58,
       minMerge: 10,
@@ -1815,14 +1999,27 @@ export async function speak(
       calmTone: prefs.calmTone !== false,
     });
     if (externalChunks.length === 0) return;
-    if (providerId === 'browser-native-tts') {
+    const allPrebaked = externalChunks.every((c) =>
+      hasActivePrebakedAudio(c.lang, c.text, c.voiceRole),
+    );
+    if (providerId === 'browser-native-tts' && !allPrebaked) {
       await playBrowserChunks(externalChunks, prefs, signal, callbacks);
       return;
     }
     // Fast-start live PCM streaming for Qwen3-TTS-Flash-Realtime (~380ms first audio!)
+    // Skip realtime streaming when chunk 0 is already pre-baked in RAM (0ms TTFA!).
     const activeQwenModel = useSettingsStore.getState().ttsProvidersConfig['qwen-tts']?.modelId || '';
-    if (providerId === 'qwen-tts' && /realtime/i.test(activeQwenModel) &&
-        !externalChunks.some(isolatedSound)) {
+    const firstIsPrebaked = hasActivePrebakedAudio(
+      externalChunks[0].lang,
+      externalChunks[0].text,
+      externalChunks[0].voiceRole,
+    );
+    if (
+      !firstIsPrebaked &&
+      providerId === 'qwen-tts' &&
+      /realtime/i.test(activeQwenModel) &&
+      !externalChunks.some(isolatedSound)
+    ) {
       try {
         const streamed = await speakQwenRealtimeHybrid(
           externalChunks,
@@ -1839,9 +2036,13 @@ export async function speak(
     }
     await runParallelSpeechQueue(
       externalChunks,
-      (chunk) => local && providerId === 'qwen-tts' && isolatedSound(chunk)
-        ? offline(chunk)
-        : synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal),
+      (chunk) => {
+        const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+        if (prebaked) return Promise.resolve(prebaked);
+        return local && providerId === 'qwen-tts' && isolatedSound(chunk)
+          ? offline(chunk)
+          : synthesizeOpenMAICChunk(chunk.text, chunk.lang, prefs, signal, chunk.rateScale);
+      },
       externalOptions,
       signal,
     );
@@ -1858,7 +2059,7 @@ export async function speak(
     hasJaLine &&
     localVoiceBackendGroup(prefs.zhVoice) !== localVoiceBackendGroup(prefs.jaVoice);
 
-  const chunks = speechChunks(
+  const chunks = speechChunksWithPrebake(
     lines,
     usesLocalGpuHeavy
       ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8, calmTone: prefs.calmTone !== false }
@@ -1866,14 +2067,17 @@ export async function speak(
   );
   if (chunks.length === 0) return;
 
-  if (!local) {
+  const allLocalPrebaked = chunks.every((c) =>
+    hasActivePrebakedAudio(c.lang, c.text, c.voiceRole),
+  );
+  if (!local && !allLocalPrebaked) {
     await playBrowserChunks(chunks, prefs, signal, callbacks);
     return;
   }
 
   const queueOpts: ParallelQueueOptions = !parallelOn
     ? { initialParallel: 1, maxInflight: 1, onChunkStart: callbacks?.onChunkStart }
-    : dualIndependentLocal
+    : dualIndependentLocal || allLocalPrebaked
       ? { initialParallel: 3, maxInflight: 3, onChunkStart: callbacks?.onChunkStart }
       : usesLocalGpuHeavy
         ? { initialParallel: 1, maxInflight: 3, staggerMs: 60, onChunkStart: callbacks?.onChunkStart }
@@ -1881,8 +2085,183 @@ export async function speak(
 
   await runParallelSpeechQueue(
     chunks,
-    (chunk) => synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal),
+    (chunk) => {
+      const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+      if (prebaked) return Promise.resolve(prebaked);
+      return synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal, chunk.rateScale);
+    },
     { ...queueOpts, ...guard },
     signal,
   );
+}
+
+/**
+ * Compute a deterministic voice signature string for Browser Cache Storage keying
+ * so switching pre-bake voices (e.g. SBV2 -> Fish S2-Pro Q5_K_M) never collides.
+ */
+export function resolvePrebakeVoiceSignature(
+  prebakePrefs: ClassroomPrebakePrefs,
+  liveVoicePrefs: ClassroomVoicePrefs,
+): string {
+  if (prebakePrefs.engine === 'openmaic-tts') {
+    const st = useSettingsStore.getState();
+    const ext =
+      (!liveVoicePrefs.sharedExternalVoice && liveVoicePrefs.externalJaVoice.trim()) ||
+      st.ttsVoice ||
+      'default';
+    return `ext:${st.ttsProviderId}:${ext}:s${liveVoicePrefs.jaSpeed.toFixed(2)}`;
+  }
+  return `local:${prebakePrefs.jaVoice.trim()}:s${liveVoicePrefs.jaSpeed.toFixed(2)}`;
+}
+
+/**
+ * Pre-generate high-quality TTS audio clips for fixed classroom stages (e.g., vocabulary
+ * inflections, core vocab + collocations, grammar examples, situational dialogue),
+ * cache them in RAM + Browser Cache Storage, and automatically hand GPU VRAM back to
+ * the user's fast live lecture TTS when done.
+ */
+export async function prebakeLectureAudio(params: {
+  course: LectureCourse;
+  prebakePrefs: ClassroomPrebakePrefs;
+  liveVoicePrefs: ClassroomVoicePrefs;
+  localAvailable: boolean;
+  signal: AbortSignal;
+  forceRegenerate?: boolean;
+  onProgress?: (state: PrebakeProgressState) => void;
+}): Promise<PrebakeProgressState> {
+  const {
+    course,
+    prebakePrefs,
+    liveVoicePrefs,
+    localAvailable,
+    signal,
+    forceRegenerate = false,
+    onProgress,
+  } = params;
+
+  if (prebakePrefs.engine === 'local' && !localAvailable) {
+    throw new Error('本机语音服务未启动，请先运行「启动日语课堂.cmd」或改选外部云端 TTS 预制。');
+  }
+
+  const tasks = collectLecturePrebakeTasks(course, prebakePrefs.stages);
+  const voiceSignature = resolvePrebakeVoiceSignature(prebakePrefs, liveVoicePrefs);
+  const partnerVoice = resolvePrebakePartnerVoice(prebakePrefs.jaVoice);
+
+  if (tasks.length === 0) {
+    const emptyState: PrebakeProgressState = {
+      completed: 0,
+      total: 0,
+      cachedHits: 0,
+      synthesizedCount: 0,
+      currentLabel: '请至少勾选一项要预生成的固定教学环节',
+      phase: 'done',
+    };
+    onProgress?.(emptyState);
+    return emptyState;
+  }
+
+  let cachedHits = 0;
+  let synthesizedCount = 0;
+
+  for (let idx = 0; idx < tasks.length; idx++) {
+    signal.throwIfAborted();
+    const task = tasks[idx];
+    onProgress?.({
+      completed: idx,
+      total: tasks.length,
+      cachedHits,
+      synthesizedCount,
+      currentLabel: task.label,
+      phase: 'baking',
+    });
+
+    if (!forceRegenerate) {
+      const existing = await readPersistedPrebakeBlob(voiceSignature, task.lookupKey);
+      if (existing) {
+        await persistPrebakeBlob(voiceSignature, task.lookupKey, existing);
+        cachedHits += 1;
+        continue;
+      }
+    }
+
+    const activeJaVoice =
+      task.voiceRole === 'B' ? partnerVoice : prebakePrefs.jaVoice;
+    const synthPrefs: ClassroomVoicePrefs = {
+      ...liveVoicePrefs,
+      engine: prebakePrefs.engine,
+      jaVoice: activeJaVoice,
+      crossBlend: 0,
+    };
+
+    const blob =
+      prebakePrefs.engine === 'openmaic-tts'
+        ? await synthesizeOpenMAICChunk(
+            task.text,
+            task.lang,
+            synthPrefs,
+            signal,
+            task.rateScale,
+          )
+        : await synthesizeLocalChunk(
+            task.text,
+            task.lang,
+            synthPrefs,
+            signal,
+            task.rateScale,
+          );
+
+    await persistPrebakeBlob(voiceSignature, task.lookupKey, blob);
+    synthesizedCount += 1;
+  }
+
+  // Hand GPU VRAM cleanly back to the fast live lecture TTS if it differs from the heavy pre-bake model
+  if (
+    !signal.aborted &&
+    prebakePrefs.autoHandoffToFastLive &&
+    prebakePrefs.engine === 'local' &&
+    liveVoicePrefs.engine === 'local'
+  ) {
+    const bakeSlot = getLocalHeavySlot(prebakePrefs.jaVoice);
+    const liveJaSlot = getLocalHeavySlot(liveVoicePrefs.jaVoice);
+    const liveZhSlot =
+      liveVoicePrefs.teachingMode === 'ja_only'
+        ? null
+        : getLocalHeavySlot(liveVoicePrefs.zhVoice);
+    const liveNeedsHeavy = Boolean(liveJaSlot || liveZhSlot);
+    const slotChanged =
+      Boolean(bakeSlot) &&
+      (!liveNeedsHeavy || (bakeSlot !== liveJaSlot && bakeSlot !== liveZhSlot));
+
+    if (slotChanged) {
+      onProgress?.({
+        completed: tasks.length,
+        total: tasks.length,
+        cachedHits,
+        synthesizedCount,
+        currentLabel: '正在释放精制大模型显存并切换回快速讲课音色…',
+        phase: 'handoff',
+      });
+      await warmLocalVoices(
+        {
+          engine: 'local',
+          teachingMode: liveVoicePrefs.teachingMode,
+          jaVoice: liveVoicePrefs.jaVoice,
+          zhVoice: liveVoicePrefs.zhVoice,
+        },
+        signal,
+        { releaseHeavy: !liveNeedsHeavy },
+      );
+    }
+  }
+
+  const doneState: PrebakeProgressState = {
+    completed: tasks.length,
+    total: tasks.length,
+    cachedHits,
+    synthesizedCount,
+    currentLabel: `已就绪 ${tasks.length} 段固定示范语音（新合成 ${synthesizedCount} 段 · 复用缓存 ${cachedHits} 段）`,
+    phase: 'done',
+  };
+  onProgress?.(doneState);
+  return doneState;
 }

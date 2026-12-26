@@ -14,11 +14,23 @@ import {
   teachingProtocol,
 } from '@/lib/japanese-classroom/workspace-bridge';
 import { lectureConfig, type LecturePaper } from '@/lib/japanese-classroom/lecture-exercises';
+import {
+  aiDialogueResponse,
+  enrichLectureCourseWithAi,
+  lectureAskInput,
+  lectureAskPrompt,
+  lectureAskResponse,
+  lectureScriptInput,
+  lectureScriptPrompt,
+  type LectureCourse,
+} from '@/lib/japanese-classroom/lecture-course';
 import { lecturePrompt, lectureResponse, planLectureAI } from '@/lib/japanese-classroom/lecture-ai';
 import {
   lectureCache,
   lectureCatalog,
+  lectureCourseCache,
   loadLecture,
+  loadLectureCourse,
 } from '@/lib/japanese-classroom/lecture-workspace';
 import {
   anchorsMatch,
@@ -253,11 +265,137 @@ async function makeLecture(req: NextRequest, body: unknown) {
   }
 }
 
+async function makeLectureScript(req: NextRequest, body: unknown) {
+  const { unitId, part, engine, force, preferCachedAi } = lectureScriptInput.parse(body);
+  const catalog = await lectureCatalog();
+  if (!catalog) return apiError('NOT_FOUND', 404, '找不到 JLPT 课库。');
+  const { course } = await loadLectureCourse(catalog.root, catalog.units, unitId, part);
+  const send = (value: LectureCourse, notice = '', aiFailed = false) =>
+    apiSuccess({ result: { course: value, notice, ...(aiFailed ? { aiFailed: true } : {}) } });
+
+  const cache = lectureCourseCache(course);
+  if (engine === 'local') {
+    if (force) {
+      await cache.clear();
+      return send(course, '已恢复本讲本地标准讲义。');
+    }
+    if (preferCachedAi) {
+      const saved = await cache.read();
+      if (saved) return send(saved);
+    }
+    return send(course);
+  }
+
+  if (!force) {
+    const saved = await cache.read();
+    if (saved) return send(saved, '已载入本讲缓存的 AI 深度备课讲义与课文（可点「重新 AI 备课」刷新）。');
+  }
+
+  const promptPayload = {
+    unitId: course.unitId,
+    level: course.level,
+    part: course.part,
+    moduleTitle: course.moduleTitle,
+    unitTitle: course.unitTitle,
+    theme: course.theme,
+    vocab: course.vocab.clusters.flatMap((c) =>
+      c.items.slice(0, 8).map((v) => ({
+        id: v.id,
+        word: v.word,
+        reading: v.reading,
+        pos: v.posBadgeZh,
+        meaningZh: v.meaningZh,
+        collocation: v.collocation.ja,
+      })),
+    ),
+    grammar: course.grammar.points.map((g) => ({
+      id: g.id,
+      title: g.title,
+      structure: g.structure,
+      meaningZh: g.meaningZh,
+      pitfallZh: g.pitfallZh,
+    })),
+  };
+
+  try {
+    const response = await teach(
+      req,
+      body,
+      'scene-content',
+      [frame, lectureScriptPrompt].join('\n'),
+      promptPayload,
+      aiDialogueResponse,
+    );
+    if (response.ok) {
+      const generated = (await response.json()).result as z.infer<typeof aiDialogueResponse>;
+      const enriched = enrichLectureCourseWithAi(course, generated);
+      const stored = await cache.save(enriched, true);
+      return send(
+        stored ?? enriched,
+        force
+          ? '已重新使用 AI 完成本讲情景课文、盲听核验题与主讲点拨备课。'
+          : 'AI 已完成本讲情景课文、盲听核验题与语法深度备课。',
+      );
+    }
+    const errPayload = (await response.json().catch(() => null)) as { error?: string } | null;
+    const detail = errPayload?.error || 'AI 备课内容未通过格式校验';
+    const fallback = (await cache.read()) ?? course;
+    return send(fallback, `AI 备课未成功：${detail}`, true);
+  } catch (error) {
+    if (req.signal.aborted) throw error;
+    const rawMsg = error instanceof Error ? error.message : '';
+    const hint = /No model|API key|apiKey|401|403/i.test(rawMsg)
+      ? '尚未配置有效的教学大模型或 API Key，请先点击顶部「模型/TTS」完成模型配置。'
+      : `教学模型连接失败${rawMsg ? `（${rawMsg.slice(0, 120)}）` : ''}，请检查顶部「模型/TTS」设置后重试。`;
+    const fallback = (await cache.read()) ?? course;
+    return send(fallback, hint, true);
+  }
+}
+
+async function answerLectureQuestion(req: NextRequest, body: unknown) {
+  const data = lectureAskInput.parse(body);
+  const catalog = await lectureCatalog();
+  if (!catalog) return apiError('NOT_FOUND', 404, '找不到 JLPT 课库。');
+  const { course } = await loadLectureCourse(catalog.root, catalog.units, data.unitId, data.part);
+  const contextPayload = {
+    level: course.level,
+    unitId: course.unitId,
+    part: course.part,
+    moduleTitle: course.moduleTitle,
+    unitTitle: course.unitTitle,
+    step: data.step,
+    teachingMode: data.teachingMode ?? 'bilingual',
+    focusContext: data.focusContext,
+    grammarSummary: course.grammar.points.map((g) => ({
+      title: g.title,
+      structure: g.structure,
+      meaningZh: g.meaningZh,
+      pitfallZh: g.pitfallZh,
+    })),
+    keyVocab: course.vocab.clusters
+      .flatMap((c) => c.items)
+      .slice(0, 12)
+      .map((v) => `${v.word}(${v.reading}):${v.posBadgeZh}`),
+    history: data.history,
+    studentQuestion: data.question,
+  };
+  return await teach(
+    req,
+    body,
+    'chat-adapter',
+    [frame, lectureAskPrompt, speechFormat].join('\n'),
+    contextPayload,
+    lectureAskResponse,
+  );
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
   const body = await req.json().catch(() => null);
   try {
     if (action === 'lecture') return await makeLecture(req, body);
+    if (action === 'lecture-script') return await makeLectureScript(req, body);
+    if (action === 'lecture-ask') return await answerLectureQuestion(req, body);
     if (action === 'plan') {
       const data = planInput.parse(body);
       const guide = parseCurriculumGuide(data.outline);
@@ -319,11 +457,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
     }
     return apiError('NOT_FOUND', 404, '未知的课堂操作。');
   } catch (error) {
-    if (action === 'lecture') {
+    if (action === 'lecture' || action === 'lecture-script') {
       if (error instanceof z.ZodError || error instanceof RangeError) {
         return apiError('INVALID_REQUEST', 400, '请检查出卷方式、单元、课次、题量和卷号。');
       }
-      return apiError('GENERATION_FAILED', 500, '未能生成试卷，请检查所选单元的课程文件。');
+      return apiError('GENERATION_FAILED', 500, '未能生成讲义或试卷，请检查所选单元的课程文件。');
+    }
+    if (action === 'lecture-ask') {
+      if (error instanceof z.ZodError || error instanceof RangeError) {
+        return apiError('INVALID_REQUEST', 400, '请检查提问内容与当前单元课次。');
+      }
     }
     if (error instanceof CurriculumGuideError)
       return apiError('INVALID_REQUEST', 400, error.message);

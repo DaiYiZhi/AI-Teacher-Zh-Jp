@@ -2,271 +2,1021 @@
   "unit_id": "N5-12",
   "level": "N5",
   "order": 12,
-  "theme": "原因与理由",
-  "title": "原因与理由",
+  "module_id": "N5-M06",
+  "module_order": 6,
+  "module_title": "第 6 章 · 授受关系与敬语交际",
+  "theme": "授受与敬语",
+  "title": "物品与动作授受方向（あげる・もらう・に来る）",
+  "featured_grammar": [
+    "あげる",
+    "もらう",
+    "に来る",
+    "お～する"
+  ],
+  "module": {
+    "id": "N5-M06",
+    "order": 6,
+    "title": "第 6 章 · 授受关系与敬语交际",
+    "overview_zh": "用“谁给谁恩惠、视线朝向哪一方”的箭头模型统合三大授受动词体系，并自然进阶到职场/服务场景的尊他语与自谦语。",
+    "prerequisites_zh": "日语内外圈（ウチ・ソト）人际视角、动词て形与使役て形（～させて）变形",
+    "warmup_focus_zh": "先画清动作执行者与受益者箭头，再核对动词「て形」与「使役て形（五段あ段+せて / 一段させて）」别混用。",
+    "key_distinctions_zh": "严防混淆「てあげる」（我为别人做，慎对上级直用）、「てくれる/てくださる」（别人为我方做）与「てもらう/ていただく」（我方请别人做），分清尊他（抬高对方）与自谦（压低自己）。"
+  },
+  "contrasts": {
+    "focus_zh": "严防混淆「てあげる」（我为别人做，慎对上级直用）、「てくれる/てくださる」（别人为我方做）与「てもらう/ていただく」（我方请别人做），分清尊他（抬高对方）与自谦（压低自己）。",
+    "rows": [
+      {
+        "id": "gr-n5-18",
+        "pattern": "あげる",
+        "structure": "人に + 名词を + あげる",
+        "meaning_zh": "给；说话人一方给别人",
+        "nuance_zh": "接受者用「に」标记，给出的东西用「を」标记。",
+        "caution_zh": "别人给我东西时不用「あげる」，要用「くれる」。",
+        "example_jp": "妹に誕生日プレゼントをあげました。",
+        "example_zh": "我给了妹妹生日礼物。"
+      },
+      {
+        "id": "gr-n5-20",
+        "pattern": "もらう",
+        "structure": "动词て形 + もらう",
+        "meaning_zh": "从别人那里得到某动作或帮助",
+        "nuance_zh": "提供者可用「に」或「から」标记；动作帮助常用「て形 + もらう」。",
+        "caution_zh": "「もらう」主语通常是接受好处的人，不是给出帮助的人。",
+        "example_jp": "先生に漢字の読み方を教えてもらいました。",
+        "example_zh": "我请老师教了我汉字的读法。"
+      },
+      {
+        "id": "gr-n5-22",
+        "pattern": "に来る",
+        "structure": "动词ます形词干 + に来る",
+        "meaning_zh": "来做……",
+        "nuance_zh": "常和「遊びに来る」「見に来る」「会いに来る」一起出现。",
+        "caution_zh": "不要说「遊ぶに来る」；目的动作用ます形词干。",
+        "example_jp": "友だちが遊びに来ました。",
+        "example_zh": "朋友来玩了。"
+      },
+      {
+        "id": "gr-n5-54",
+        "pattern": "お～する",
+        "structure": "お + 动词ます形词干 + する",
+        "meaning_zh": "谦让语形式",
+        "nuance_zh": "用于自己为对方做的动作，如「お持ちします」「お送りします」。",
+        "caution_zh": "对方的动作不用「お〜する」；对方动作要用尊敬语。",
+        "example_jp": "荷物をお持ちします。",
+        "example_zh": "我来帮您拿行李。"
+      },
+      {
+        "id": "gr-n5-52",
+        "pattern": "お～になる",
+        "structure": "お + 动词ます形词干 + になる",
+        "meaning_zh": "尊敬语形式",
+        "nuance_zh": "常用于客户、老师、上级等对象；不是用来抬高自己的动作。",
+        "caution_zh": "自己的动作不用尊敬语「お〜になる」，要用谦让语或普通礼貌语。",
+        "example_jp": "先生はもうお帰りになりました。",
+        "example_zh": "老师已经回去了。"
+      },
+      {
+        "id": "gr-n5-57",
+        "pattern": "～様",
+        "structure": "人名 + 様",
+        "meaning_zh": "对人的尊称",
+        "nuance_zh": "常用于客户、收件人、正式名单；日常朋友之间不用。",
+        "caution_zh": "不要给自己名字加「様」，除非是在引用表格字段等特殊情况。",
+        "example_jp": "田中様、お電話です。",
+        "example_zh": "田中先生/女士，有您的电话。"
+      },
+      {
+        "id": "gr-n5-56",
+        "pattern": "です・ます",
+        "structure": "礼貌体",
+        "meaning_zh": "礼貌体",
+        "nuance_zh": "一段话中应尽量统一文体，不要频繁在普通体和礼貌体之间跳来跳去。",
+        "caution_zh": "动词句用「ます」，名词和形容词句常用「です」，不要机械都加「です」。",
+        "example_jp": "私は毎日、日本語を勉強します。",
+        "example_zh": "我每天学习日语。"
+      }
+    ]
+  },
   "counts": {
     "vocab": 28,
-    "grammar": 8,
-    "kanji": 3
+    "grammar": 7,
+    "kanji": 5
   },
   "grammar": [
     {
-      "id": "gr-n5-25",
-      "title": "から（原因）",
-      "theme": "原因与理由",
-      "structure": "句子普通形 + から",
-      "meaning_zh": "因为……所以……",
-      "explanation_zh": "接在句子后，说明说话人认为后句成立的理由。",
-      "usage_note_zh": "语气较直接，常用于说明个人判断、请求或行动理由。",
-      "example_jp": "今日は寒いから、コートを着ます。",
-      "example_zh": "因为今天冷，所以穿外套。",
-      "common_mistake_zh": "不要和表示起点的名词后「から」混淆；这里前面通常是一个完整句子。",
-      "memory_tip_zh": "前句给理由，后句说结果。"
+      "id": "gr-n5-18",
+      "title": "あげる",
+      "theme": "授受与敬语",
+      "structure": "人に + 名词を + あげる",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "人に + 名词を + あげる"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "接受者用「に」标记，给出的东西用「を」标记。"
+        }
+      ],
+      "meaning_zh": "给；说话人一方给别人",
+      "explanation_zh": "「あげる」表示说话人或自己一方把东西给别人。",
+      "usage_note_zh": "接受者用「に」标记，给出的东西用「を」标记。",
+      "example_jp": "妹に誕生日プレゼントをあげました。",
+      "example_zh": "我给了妹妹生日礼物。",
+      "common_mistake_zh": "别人给我东西时不用「あげる」，要用「くれる」。",
+      "memory_tip_zh": "「あげる」的方向是从我方往外给。"
     },
     {
-      "id": "gr-n5-26",
-      "title": "ので",
-      "theme": "原因与理由",
-      "structure": "普通形 + ので",
-      "meaning_zh": "因为……所以……，语气较客观",
-      "explanation_zh": "「ので」接在句子后，给出较客观、柔和的理由。",
-      "usage_note_zh": "な形容词和名词接「なので」；动词和い形容词普通形后接「ので」。",
-      "example_jp": "雨が降っているので、家にいます。",
-      "example_zh": "因为正在下雨，所以待在家里。",
-      "common_mistake_zh": "不要把「静かので」当作な形容词接续；应说「静かなので」。",
-      "memory_tip_zh": "「ので」比「から」更像温和地说明原因。"
+      "id": "gr-n5-20",
+      "title": "もらう",
+      "theme": "授受与敬语",
+      "structure": "动词て形 + もらう",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词て形（～て / ～で） + もらう"
+        },
+        {
+          "pos": "否定接法",
+          "rule": "动词ないで / なくて（视句型） + もらう"
+        }
+      ],
+      "meaning_zh": "从别人那里得到某动作或帮助",
+      "explanation_zh": "「もらう」表示从别人那里得到东西、帮助或某个动作。",
+      "usage_note_zh": "提供者可用「に」或「から」标记；动作帮助常用「て形 + もらう」。",
+      "example_jp": "先生に漢字の読み方を教えてもらいました。",
+      "example_zh": "我请老师教了我汉字的读法。",
+      "common_mistake_zh": "「もらう」主语通常是接受好处的人，不是给出帮助的人。",
+      "memory_tip_zh": "「もらう」从“我得到帮助”这个角度说。"
     },
     {
-      "id": "gr-n5-27",
-      "title": "だから",
-      "theme": "原因与理由",
-      "structure": "句首 + だから",
-      "meaning_zh": "因此；所以",
-      "explanation_zh": "「だから」放在句首，承接前一句内容，说明接下来得到的结论。",
-      "usage_note_zh": "适合口语和说明；正式文章中可换成「そのため」等表达。",
-      "example_jp": "今日は日曜日です。だから、学校は休みです。",
-      "example_zh": "今天是星期天。所以学校放假。",
-      "common_mistake_zh": "不要在没有前文依据时突然使用「だから」。",
-      "memory_tip_zh": "「だから」就是把上一句推到下一句的“所以”。"
+      "id": "gr-n5-22",
+      "title": "に来る",
+      "theme": "授受与敬语",
+      "structure": "动词ます形词干 + に来る",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词ます形去掉「ます」 + に来る"
+        },
+        {
+          "pos": "易错提醒",
+          "rule": "一段直接去る；五段词尾变い段（行く→行き、飲む→飲み）"
+        }
+      ],
+      "meaning_zh": "来做……",
+      "explanation_zh": "「に来る」接在动词ます形词干后，说明来这里的目的。",
+      "usage_note_zh": "常和「遊びに来る」「見に来る」「会いに来る」一起出现。",
+      "example_jp": "友だちが遊びに来ました。",
+      "example_zh": "朋友来玩了。",
+      "common_mistake_zh": "不要说「遊ぶに来る」；目的动作用ます形词干。",
+      "memory_tip_zh": "来这里做什么？动词词干 + に来る。"
     },
     {
-      "id": "gr-n5-72",
-      "title": "で",
-      "theme": "原因与理由",
-      "structure": "场所/手段 + で",
-      "meaning_zh": "提示场所、手段或原因",
-      "explanation_zh": "助词「で」标记动作发生的场所、使用的工具手段或材料。",
-      "usage_note_zh": "「学校で勉強する」是动作场所；「バスで行く」是交通手段。",
-      "example_jp": "図書館で勉強します。",
-      "example_zh": "在图书馆学习。",
-      "common_mistake_zh": "不要把存在句说成「部屋でいます」；应说「部屋にいます」。",
-      "memory_tip_zh": "动作在哪里发生，用「で」。"
+      "id": "gr-n5-54",
+      "title": "お～する",
+      "theme": "授受与敬语",
+      "structure": "お + 动词ます形词干 + する",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词ます形去掉「ます」 + お～する"
+        },
+        {
+          "pos": "易错提醒",
+          "rule": "一段直接去る；五段词尾变い段（行く→行き、飲む→飲み）"
+        }
+      ],
+      "meaning_zh": "谦让语形式",
+      "explanation_zh": "「お〜する」是谦让语，用来降低自己一方的动作以表示对对方的尊重。",
+      "usage_note_zh": "用于自己为对方做的动作，如「お持ちします」「お送りします」。",
+      "example_jp": "荷物をお持ちします。",
+      "example_zh": "我来帮您拿行李。",
+      "common_mistake_zh": "对方的动作不用「お〜する」；对方动作要用尊敬语。",
+      "memory_tip_zh": "谦让语的方向是把自己放低。"
     },
     {
-      "id": "gr-n5-74",
-      "title": "から（起点）",
-      "theme": "原因与理由",
-      "structure": "时间 / 地点 + から",
-      "meaning_zh": "从……；自……起",
-      "explanation_zh": "标记时间、地点或范围的起点，表示“从这里开始”。",
-      "usage_note_zh": "常和「まで」一起表示从……到……。",
-      "example_jp": "授業は九時から始まります。",
-      "example_zh": "课从九点开始。",
-      "common_mistake_zh": "不要和原因「から」混淆；起点用法前面通常是名词。",
-      "memory_tip_zh": "把「から」看成起跑线。"
+      "id": "gr-n5-52",
+      "title": "お～になる",
+      "theme": "授受与敬语",
+      "structure": "お + 动词ます形词干 + になる",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词ます形去掉「ます」 + お～になる"
+        },
+        {
+          "pos": "易错提醒",
+          "rule": "一段直接去る；五段词尾变い段（行く→行き、飲む→飲み）"
+        }
+      ],
+      "meaning_zh": "尊敬语形式",
+      "explanation_zh": "「お〜になる」是尊敬语，用来抬高对方或第三者的动作。",
+      "usage_note_zh": "常用于客户、老师、上级等对象；不是用来抬高自己的动作。",
+      "example_jp": "先生はもうお帰りになりました。",
+      "example_zh": "老师已经回去了。",
+      "common_mistake_zh": "自己的动作不用尊敬语「お〜になる」，要用谦让语或普通礼貌语。",
+      "memory_tip_zh": "尊敬语的方向是把对方抬高。"
     },
     {
-      "id": "gr-n5-191",
-      "title": "～どうして",
-      "theme": "原因与理由",
-      "structure": "どうして",
-      "meaning_zh": "为什么；出于什么原因；怎样",
-      "explanation_zh": "「どうして」询问原因，意思是“为什么”。",
-      "usage_note_zh": "语气可能较直接，正式或委婉时可用「なぜ」「どうしてですか」等。",
-      "example_jp": "どうして昨日来ませんでしたか。",
-      "example_zh": "你昨天为什么没来？",
-      "common_mistake_zh": "「どうして」也可问方法，但初级最常见是原因。",
-      "memory_tip_zh": "看到「どうして」，先想“为什么”。"
+      "id": "gr-n5-57",
+      "title": "～様",
+      "theme": "授受与敬语",
+      "structure": "人名 + 様",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "人名 + 様"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "常用于客户、收件人、正式名单；日常朋友之间不用。"
+        }
+      ],
+      "meaning_zh": "对人的尊称",
+      "explanation_zh": "「様」接在人名、称呼或机构名后，是比「さん」更正式的敬称。",
+      "usage_note_zh": "常用于客户、收件人、正式名单；日常朋友之间不用。",
+      "example_jp": "田中様、お電話です。",
+      "example_zh": "田中先生/女士，有您的电话。",
+      "common_mistake_zh": "不要给自己名字加「様」，除非是在引用表格字段等特殊情况。",
+      "memory_tip_zh": "「様」比「さん」更正式、更郑重。"
     },
     {
-      "id": "gr-n5-213",
-      "title": "～んです",
-      "theme": "原因与理由",
-      "structure": "んです",
-      "meaning_zh": "说明某事；表示强调",
-      "explanation_zh": "「んです」用于说明背景、理由或让语气带解释感。",
-      "usage_note_zh": "名词和な形容词接「なんです」。",
-      "example_jp": "電車が遅れたんです。",
-      "example_zh": "是电车晚点了。",
-      "common_mistake_zh": "不要在所有句子后机械加「んです」；它需要解释或背景语境。",
-      "memory_tip_zh": "「んです」像在补充“是因为……”。"
-    },
-    {
-      "id": "gr-n5-217",
-      "title": "～のです",
-      "theme": "原因与理由",
-      "structure": "のです",
-      "meaning_zh": "说明某事；表示强调",
-      "explanation_zh": "「のです」是「んです」的较正式形式，用于说明背景或理由。",
-      "usage_note_zh": "名词和な形容词接「なのです」。",
-      "example_jp": "今日は頭が痛いのです。",
-      "example_zh": "今天是头痛。",
-      "common_mistake_zh": "没有解释语境时，频繁使用「のです」会显得过度说明。",
-      "memory_tip_zh": "「のです」比「んです」更完整、更书面。"
+      "id": "gr-n5-56",
+      "title": "です・ます",
+      "theme": "授受与敬语",
+      "structure": "礼貌体",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "礼貌体"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "一段话中应尽量统一文体，不要频繁在普通体和礼貌体之间跳来跳去。"
+        }
+      ],
+      "meaning_zh": "礼貌体",
+      "explanation_zh": "「です・ます」是礼貌体，用来让句子在日常交流中显得礼貌。",
+      "usage_note_zh": "一段话中应尽量统一文体，不要频繁在普通体和礼貌体之间跳来跳去。",
+      "example_jp": "私は毎日、日本語を勉強します。",
+      "example_zh": "我每天学习日语。",
+      "common_mistake_zh": "动词句用「ます」，名词和形容词句常用「です」，不要机械都加「です」。",
+      "memory_tip_zh": "礼貌体的两根柱子是「です」和「ます」。"
     }
   ],
   "vocab": [
     {
-      "id": "66e4692df7",
-      "word": "行く",
-      "reading": "いく",
-      "pitch": "⓪",
-      "pos": [
-        "v5k-s",
-        "vi"
-      ],
-      "meaning_zh": "【自动1】去，到",
-      "meanings_en": [
-        "to go"
-      ],
-      "example": {
-        "ja": "お母さん、泳ぎに行ってもいい？",
-        "furigana": "",
-        "en": "Can I go swimming, Mother?"
-      }
-    },
-    {
-      "id": "dc19a213cd",
-      "word": "聞く",
-      "reading": "きく",
+      "id": "1635de1a94",
+      "word": "並べる",
+      "reading": "ならべる",
       "pitch": "",
       "pos": [
-        "v5k",
+        "v1",
         "vt"
       ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "",
       "meanings_en": [
-        "to hear",
-        "to listen to",
-        "to ask"
+        "to line up",
+        "to set up"
       ],
+      "clean_collocation": {
+        "ja": "それを 並べる",
+        "kana": "それを ならべる",
+        "zh": "to line up某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "並べます",
+        "te": "並べて",
+        "ta": "並べた",
+        "nai": "並べない"
+      },
       "example": {
-        "ja": "ニューススタンドで聞いて下さい。",
-        "furigana": "ニューススタンドで{聞|き}いて{下|くだ}さい。",
-        "en": "You'll have to ask at the newsstand."
+        "ja": "メイドはテーブルにナイフとフォークを並べた。",
+        "furigana": "メイドはテーブルにナイフとフォークを{並|なら}べた。",
+        "en": "The maid arranged the knives and forks on the table."
       }
     },
     {
-      "id": "c88e0ba104",
-      "word": "使う",
-      "reading": "つかう",
+      "id": "2d55571300",
+      "word": "遊ぶ",
+      "reading": "あそぶ",
       "pitch": "⓪",
       "pos": [
-        "v5u",
+        "v5b",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动1】玩耍",
+      "meanings_en": [
+        "to play",
+        "to make a visit"
+      ],
+      "clean_collocation": {
+        "ja": "それが 遊ぶ",
+        "kana": "それが あそぶ",
+        "zh": "某物玩耍（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "遊びます",
+        "te": "遊んで",
+        "ta": "遊んだ",
+        "nai": "遊ばない"
+      },
+      "example": {
+        "ja": "ビルはよく一人でおもちゃで遊ぶ。",
+        "furigana": "ビルはよく{一人|ひとり}でおもちゃで{遊|あそ}ぶ。",
+        "en": "Bill often plays with toys by himself."
+      }
+    },
+    {
+      "id": "8cd440a181",
+      "word": "借りる",
+      "reading": "かりる",
+      "pitch": "⓪",
+      "pos": [
+        "v1",
         "vt"
       ],
-      "meaning_zh": "【他动1】使用",
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【他动2】借入；借助",
       "meanings_en": [
-        "to use"
+        "to borrow"
       ],
+      "clean_collocation": {
+        "ja": "それを 借りる",
+        "kana": "それを かりる",
+        "zh": "借入某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "借ります",
+        "te": "借りて",
+        "ta": "借りた",
+        "nai": "借りない"
+      },
       "example": {
-        "ja": "フラッシュを使ってもいいですか。",
-        "furigana": "フラッシュを{使|つか}ってもいいですか。",
-        "en": "Is it all right to use a flash here?"
+        "ja": "この本をお借りしてもよろしいですか。",
+        "furigana": "この{本|ほん}をお{借|か}りしてもよろしいですか。",
+        "en": "May I borrow this book?"
       }
     },
     {
-      "id": "822c5e11a6",
-      "word": "乗る",
-      "reading": "のる",
+      "id": "f2fa049fdd",
+      "word": "教える",
+      "reading": "おしえる",
       "pitch": "⓪",
       "pos": [
-        "v5r",
-        "vi"
+        "v1",
+        "vt"
       ],
-      "meaning_zh": "【自动1】乘坐",
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【他动2】教，教导；告诉",
       "meanings_en": [
-        "to get on",
-        "to ride"
+        "to teach",
+        "to tell"
       ],
+      "clean_collocation": {
+        "ja": "それを 教える",
+        "kana": "それを おしえる",
+        "zh": "教，教导某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "教えます",
+        "te": "教えて",
+        "ta": "教えた",
+        "nai": "教えない"
+      },
       "example": {
-        "ja": "ほら、あなたの乗る電車が来たわ。",
-        "furigana": "ほら、あなたの{乗|の}る{電車|でんしゃ}が{来|き}たわ。",
-        "en": "Look, here comes your train."
+        "ja": "生年月日を教えてくださいますか？",
+        "furigana": "{生年月日|せいねんがっぴ}を{教|おし}えてくださいますか？",
+        "en": "May I have your birth date?"
       }
     },
     {
-      "id": "ecee43eb04",
-      "word": "分かる",
-      "reading": "わかる",
-      "pitch": "②",
+      "id": "ac4706068b",
+      "word": "あの",
+      "reading": "あの",
+      "pitch": "",
       "pos": [
-        "v5r",
-        "vi"
+        "adj-pn"
       ],
-      "meaning_zh": "【自动1】明白，懂得",
+      "pos_badge_zh": "常用表达",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "那，那个",
       "meanings_en": [
-        "to be understood"
+        "that over there"
       ],
+      "clean_collocation": {
+        "ja": "とても あの",
+        "kana": "とても あの",
+        "zh": "很那，那个（い形直修）",
+        "particle": "い"
+      },
       "example": {
-        "ja": "ボブがいつ来日したか分からない。",
-        "furigana": "ボブがいつ{来日|らいにち}したか{分|わ}からない。",
-        "en": "I don't know when Bob came to Japan."
+        "ja": "あのおいしいワインをなぜ飲まないんだい。",
+        "furigana": "あのおいしいワインをなぜ{飲|の}まないんだい。",
+        "en": "Why not try that delicious wine?"
       }
     },
     {
-      "id": "8fa5a63fc7",
-      "word": "大きい",
-      "reading": "おおきい",
-      "pitch": "③",
+      "id": "cd4b8c6381",
+      "word": "どの",
+      "reading": "どの",
+      "pitch": "",
+      "pos": [
+        "adj-pn"
+      ],
+      "pos_badge_zh": "常用表达",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "哪个",
+      "meanings_en": [
+        "which"
+      ],
+      "clean_collocation": {
+        "ja": "とても どの",
+        "kana": "とても どの",
+        "zh": "很哪个（い形直修）",
+        "particle": "い"
+      },
+      "example": {
+        "ja": "これはほかのどの木よりも高い。",
+        "furigana": "これはほかのどの{木|き}よりも{高|たか}い。",
+        "en": "This is taller than any other tree."
+      }
+    },
+    {
+      "id": "d12ee2e932",
+      "word": "狭い",
+      "reading": "せまい",
+      "pitch": "②",
       "pos": [
         "adj-i"
       ],
-      "meaning_zh": "【イ形】（规模、年龄等）大的",
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【イ形】狭窄的；狭隘的",
       "meanings_en": [
-        "big"
+        "narrow"
       ],
+      "clean_collocation": {
+        "ja": "とても 狭い",
+        "kana": "とても せまい",
+        "zh": "很狭窄的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "狭いです",
+        "te": "狭くて",
+        "ta": "狭かった",
+        "nai": "狭くない"
+      },
       "example": {
-        "ja": "もっと大きいサイズはありますか。",
-        "furigana": "もっと{大|おお}きいサイズはありますか。",
-        "en": "Do you have a larger size?"
+        "ja": "オランダは狭い国です。",
+        "furigana": "オランダは{狭|せま}い{国|くに}です。",
+        "en": "The Netherlands is a small country."
       }
     },
     {
-      "id": "20cbecd474",
-      "word": "好き",
-      "reading": "すき",
+      "id": "d99745fbb6",
+      "word": "強い",
+      "reading": "つよい",
       "pitch": "②",
       "pos": [
-        "adj-na",
+        "adj-i"
+      ],
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【イ形】强的；强壮的",
+      "meanings_en": [
+        "powerful"
+      ],
+      "clean_collocation": {
+        "ja": "とても 強い",
+        "kana": "とても つよい",
+        "zh": "很强的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "強いです",
+        "te": "強くて",
+        "ta": "強かった",
+        "nai": "強くない"
+      },
+      "example": {
+        "ja": "トラとライオンとどちらが強いか。",
+        "furigana": "トラとライオンとどちらが{強|つよ}いか。",
+        "en": "Which is stronger, a tiger or a lion?"
+      }
+    },
+    {
+      "id": "12047d019b",
+      "word": "妹",
+      "reading": "いもうと",
+      "pitch": "④",
+      "pos": [
         "n"
       ],
-      "meaning_zh": "【ナ形】喜欢的",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】妹妹",
       "meanings_en": [
-        "likeable"
+        "(humble) younger sister"
       ],
+      "clean_collocation": {
+        "ja": "この 妹",
+        "kana": "この いもうと",
+        "zh": "这个妹妹（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "あなたのそんなところが好きです。",
-        "furigana": "あなたのそんなところが{好|す}きです。",
-        "en": "I like that about you."
+        "ja": "男の子は妹を見下ろしがちである。",
+        "furigana": "{男|おとこ}の{子|こ}は{妹|いもうと}を{見下|みお}ろしがちである。",
+        "en": "Boys tend to look down on their younger sisters."
       }
     },
     {
-      "id": "4db42e0181",
-      "word": "早い",
-      "reading": "はやい",
-      "pitch": "②",
+      "id": "1b89f0f993",
+      "word": "お祖父さん",
+      "reading": "おじいさん",
+      "pitch": "",
       "pos": [
-        "adj-i"
+        "n"
       ],
-      "meaning_zh": "【イ形】早的",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "爷爷；老大爷",
       "meanings_en": [
-        "early"
+        "grandfather",
+        "male senior citizen"
       ],
+      "clean_collocation": {
+        "ja": "この お祖父さん",
+        "kana": "この おじいさん",
+        "zh": "这个爷爷（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "時のたつのは早いものだ。",
-        "furigana": "{時|とき}のたつのは{早|はや}いものだ。",
-        "en": "Time flies."
+        "ja": "おじいさんはとてもゆっくりと話す。",
+        "furigana": "おじいさんはとてもゆっくりと{話|はな}す。",
+        "en": "Grandfather speaks very slowly."
+      }
+    },
+    {
+      "id": "2584943533",
+      "word": "毎晩",
+      "reading": "まいばん",
+      "pitch": "①",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】每天晚上",
+      "meanings_en": [
+        "every night"
+      ],
+      "clean_collocation": {
+        "ja": "この 毎晩",
+        "kana": "この まいばん",
+        "zh": "这个每天晚上（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "私は毎晩家にいます。",
+        "furigana": "{私|わたし}は{毎晩|まいばん}{家|いえ}にいます。",
+        "en": "I am at home every evening."
+      }
+    },
+    {
+      "id": "2e610178ae",
+      "word": "誕生日",
+      "reading": "たんじょうび",
+      "pitch": "③",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍",
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【名】生日",
+      "meanings_en": [
+        "birthday"
+      ],
+      "clean_collocation": {
+        "ja": "この 誕生日",
+        "kana": "この たんじょうび",
+        "zh": "这个生日（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "誕生日とは人が生まれた日のことだ。",
+        "furigana": "{誕生日|たんじょうび}とは{人|ひと}が{生|う}まれた{日|ひ}のことだ。",
+        "en": "The birthday is the day on which a person was born."
+      }
+    },
+    {
+      "id": "2e6c7d2d9d",
+      "word": "荷物",
+      "reading": "にもつ",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】行李",
+      "meanings_en": [
+        "luggage"
+      ],
+      "clean_collocation": {
+        "ja": "この 荷物",
+        "kana": "この にもつ",
+        "zh": "这个行李（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "これ荷物を上にあげてもよろしい。",
+        "furigana": "これ{荷物|にもつ}を{上|うえ}にあげてもよろしい。",
+        "en": "Can I put this up for you?"
+      }
+    },
+    {
+      "id": "31893e4378",
+      "word": "レストラン",
+      "reading": "レストラン",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "（restaurant）①【名】饭店",
+      "meanings_en": [
+        "restaurant"
+      ],
+      "clean_collocation": {
+        "ja": "この レストラン",
+        "kana": "この レストラン",
+        "zh": "这个（restaurant）①饭店（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "あのレストランはサービスがよい。",
+        "furigana": "",
+        "en": "They give good service at that restaurant."
+      }
+    },
+    {
+      "id": "3ae88c29c4",
+      "word": "ナイフ",
+      "reading": "ナイフ",
+      "pitch": "1",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 刀子，小刀，餐刀，水果刀",
+      "meanings_en": [
+        "knife"
+      ],
+      "clean_collocation": {
+        "ja": "この ナイフ",
+        "kana": "この ナイフ",
+        "zh": "这个刀子，小刀，餐刀，水果刀（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "それはあなたのナイフではない。",
+        "furigana": "",
+        "en": "That is not your knife."
+      }
+    },
+    {
+      "id": "3c039918ba",
+      "word": "電話",
+      "reading": "でんわ",
+      "pitch": "⓪",
+      "pos": [
+        "n",
+        "vs",
+        "vt",
+        "vi"
+      ],
+      "pos_badge_zh": "名词 / サ变动词（自他）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名·自动3】电话；打电话",
+      "meanings_en": [
+        "telephone"
+      ],
+      "clean_collocation": {
+        "ja": "電話を する",
+        "kana": "でんわを する",
+        "zh": "进行电话（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "電話します",
+        "te": "電話して",
+        "ta": "電話した",
+        "nai": "電話しない"
+      },
+      "example": {
+        "ja": "ブラウンさんから電話のようです。",
+        "furigana": "ブラウンさんから{電話|でんわ}のようです。",
+        "en": "It's a phone call from a Mr Brown."
+      }
+    },
+    {
+      "id": "4aab699864",
+      "word": "兄",
+      "reading": "あに",
+      "pitch": "1",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "（我）哥哥",
+      "meanings_en": [
+        "(humble) older brother"
+      ],
+      "clean_collocation": {
+        "ja": "この 兄",
+        "kana": "この あに",
+        "zh": "这个（我）哥哥（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "これは兄です。かっこいいですね。",
+        "furigana": "これは{兄|あに}です。かっこいいですね。",
+        "en": "This is my brother. Handsome, isn't he?"
+      }
+    },
+    {
+      "id": "4fb1c0d758",
+      "word": "ギター",
+      "reading": "ギター",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "（guitar）①【名】吉他",
+      "meanings_en": [
+        "guitar"
+      ],
+      "clean_collocation": {
+        "ja": "この ギター",
+        "kana": "この ギター",
+        "zh": "这个（guitar）①吉他（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "どちらがあなたのギターですか。",
+        "furigana": "",
+        "en": "Which is your guitar?"
+      }
+    },
+    {
+      "id": "71c372d7b2",
+      "word": "辺",
+      "reading": "へん",
+      "pitch": "0",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 一带，附近",
+      "meanings_en": [
+        "area"
+      ],
+      "clean_collocation": {
+        "ja": "この 辺",
+        "kana": "この へん",
+        "zh": "这个一带，附近（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "この辺にホテルはありますか。",
+        "furigana": "この{辺|へん}にホテルはありますか。",
+        "en": "Is there a hotel around here?"
+      }
+    },
+    {
+      "id": "86e7fb81c6",
+      "word": "土曜日",
+      "reading": "どようび",
+      "pitch": "③",
+      "pos": [
+        "n",
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】星期六",
+      "meanings_en": [
+        "Saturday"
+      ],
+      "clean_collocation": {
+        "ja": "この 土曜日",
+        "kana": "この どようび",
+        "zh": "这个星期六（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "私は土曜日からここにいます。",
+        "furigana": "{私|わたし}は{土曜日|どようび}からここにいます。",
+        "en": "I've been here since Saturday."
+      }
+    },
+    {
+      "id": "976c4f7174",
+      "word": "兄弟",
+      "reading": "きょうだい",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【名】兄弟姐妹",
+      "meanings_en": [
+        "(humble) siblings"
+      ],
+      "clean_collocation": {
+        "ja": "この 兄弟",
+        "kana": "この きょうだい",
+        "zh": "这个兄弟姐妹（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "あなたは何人兄弟がいますか。",
+        "furigana": "",
+        "en": "How many siblings do you have?"
+      }
+    },
+    {
+      "id": "980a922ad3",
+      "word": "女",
+      "reading": "おんな",
+      "pitch": "③",
+      "pos": [
+        "n",
+        "n-pref"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】女性，女子",
+      "meanings_en": [
+        "woman"
+      ],
+      "clean_collocation": {
+        "ja": "この 女",
+        "kana": "この おんな",
+        "zh": "这个女性，女子（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "人は男か女のどちらかである。",
+        "furigana": "{人|ひと}は{男|おとこ}か{女|おんな}のどちらかである。",
+        "en": "A person is either male or female."
+      }
+    },
+    {
+      "id": "af378a4c86",
+      "word": "お姉さん",
+      "reading": "おねえさん",
+      "pitch": "2",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 姐姐",
+      "meanings_en": [
+        "(honorable) older sister"
+      ],
+      "clean_collocation": {
+        "ja": "この お姉さん",
+        "kana": "この おねえさん",
+        "zh": "这个姐姐（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "あなたのお姉さんは今何をしているの？",
+        "furigana": "あなたのお{姉|ねえ}さんは{今|いま}{何|なに}をしているの？",
+        "en": "What's your older sister doing now?"
+      }
+    },
+    {
+      "id": "db32745bbc",
+      "word": "弟",
+      "reading": "おとうと",
+      "pitch": "4",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "（我）弟弟",
+      "meanings_en": [
+        "younger brother"
+      ],
+      "clean_collocation": {
+        "ja": "この 弟",
+        "kana": "この おとうと",
+        "zh": "这个（我）弟弟（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "弟のことなんかほっときなさい。",
+        "furigana": "{弟|おとうと}のことなんかほっときなさい。",
+        "en": "Leave him alone."
+      }
+    },
+    {
+      "id": "e7ca1b2fd5",
+      "word": "たて",
+      "reading": "たて",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】竖，纵向",
+      "meanings_en": [
+        "length",
+        "height"
+      ],
+      "clean_collocation": {
+        "ja": "この たて",
+        "kana": "この たて",
+        "zh": "这个竖，纵向（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "テーブルを縦一列に並べなさい。",
+        "furigana": "テーブルを{縦|たて}{一列|いちれつ}に{並|なら}べなさい。",
+        "en": "Put the tables end to end."
       }
     },
     {
@@ -277,10 +1027,21 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
       "meaning_zh": "代词 那边，那里",
       "meanings_en": [
         "over there"
       ],
+      "clean_collocation": {
+        "ja": "あっち",
+        "kana": "あっち",
+        "zh": "那边，那里",
+        "particle": ""
+      },
       "example": {
         "ja": "こっちの本はあっちの本よりやさしい。",
         "furigana": "こっちの{本|ほん}はあっちの{本|ほん}よりやさしい。",
@@ -288,392 +1049,102 @@
       }
     },
     {
-      "id": "7ba7ba2434",
-      "word": "さあ",
-      "reading": "さあ",
+      "id": "8ac60a4060",
+      "word": "ええ",
+      "reading": "ええ",
       "pitch": "",
       "pos": [
         "int"
       ],
-      "meaning_zh": "好啦（提议做某事时用）",
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
+      "meaning_zh": "是，嗯（表赞同）",
       "meanings_en": [
-        "well…"
+        "yes"
       ],
+      "clean_collocation": {
+        "ja": "ええ",
+        "kana": "ええ",
+        "zh": "是，嗯（表赞同）",
+        "particle": ""
+      },
       "example": {
-        "ja": "さあ、パーティーをおしまいにしよう。",
+        "ja": "「テニスをしましょうか」「ええ」",
         "furigana": "",
-        "en": "Let's break up the party."
+        "en": "\"Let's play tennis.\" \"Yes let's.\""
       }
     },
     {
-      "id": "a3679ee665",
-      "word": "とても",
-      "reading": "とても",
+      "id": "9b08365493",
+      "word": "ちょうど",
+      "reading": "ちょうど",
       "pitch": "⓪",
       "pos": [
         "adv"
       ],
-      "meaning_zh": "【副】非常，很",
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【副】正好，恰好",
       "meanings_en": [
-        "very"
+        "exactly"
       ],
+      "clean_collocation": {
+        "ja": "ちょうど",
+        "kana": "ちょうど",
+        "zh": "正好，恰好",
+        "particle": ""
+      },
       "example": {
-        "ja": "この雨の中を外出することはとてもできないことです。",
-        "furigana": "この{雨|あめ}の{中|なか}を{外出|がいしゅつ}することはとてもできないことです。",
-        "en": "Going out in this rain is out of the question."
-      }
-    },
-    {
-      "id": "ebec658463",
-      "word": "青",
-      "reading": "あお",
-      "pitch": "1",
-      "pos": [
-        "n",
-        "adj-no"
-      ],
-      "meaning_zh": "名 蓝色",
-      "meanings_en": [
-        "blue"
-      ],
-      "example": {
-        "ja": "信号が青に変わったわよ。",
-        "furigana": "{信号|しんごう}が{青|あお}に{変|か}わったわよ。",
-        "en": "The traffic light turned green."
-      }
-    },
-    {
-      "id": "2a7c4baf86",
-      "word": "五日",
-      "reading": "いつか",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "five days",
-        "fifth day"
-      ],
-      "example": {
-        "ja": "１月５日から１月１５日までおねがいします。",
-        "furigana": "",
-        "en": "From the 5th to the 15th of January, please."
-      }
-    },
-    {
-      "id": "6c4661d672",
-      "word": "奥さん",
-      "reading": "おくさん",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】（您的）太太",
-      "meanings_en": [
-        "(honorable) wife"
-      ],
-      "example": {
-        "ja": "奥さんがどこかに出かけているらしいから。",
-        "furigana": "{奥|おく}さんがどこかに{出|で}かけているらしいから。",
-        "en": "I think his wife is going out of town."
-      }
-    },
-    {
-      "id": "a771d4f949",
-      "word": "買い物",
-      "reading": "かいもの",
-      "pitch": "",
-      "pos": [
-        "n",
-        "vs",
-        "vi"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "shopping"
-      ],
-      "example": {
-        "ja": "１日おきに買い物に行く。",
-        "furigana": "",
-        "en": "I go shopping every other day."
-      }
-    },
-    {
-      "id": "a94a4be08f",
-      "word": "昨日",
-      "reading": "きのう",
-      "pitch": "②",
-      "pos": [
-        "n",
-        "adv"
-      ],
-      "meaning_zh": "【名】昨天",
-      "meanings_en": [
-        "yesterday"
-      ],
-      "example": {
-        "ja": "きのう先生は今日テストをすると言った。",
-        "furigana": "",
-        "en": "Yesterday the teacher told us that he would give us a test today."
-      }
-    },
-    {
-      "id": "05cf590971",
-      "word": "公園",
-      "reading": "こうえん",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】公园",
-      "meanings_en": [
-        "park"
-      ],
-      "example": {
-        "ja": "この公園はすべての人に公開されている。",
-        "furigana": "この{公園|こうえん}はすべての{人|ひと}に{公開|こうかい}されている。",
-        "en": "The park is open to everybody."
-      }
-    },
-    {
-      "id": "e2695084c9",
-      "word": "散歩",
-      "reading": "さんぽ",
-      "pitch": "⓪",
-      "pos": [
-        "n",
-        "vs",
-        "vi"
-      ],
-      "meaning_zh": "【名·自动3】散步",
-      "meanings_en": [
-        "to stroll"
-      ],
-      "example": {
-        "ja": "散歩に出かけてもよろしいですか。",
-        "furigana": "{散歩|さんぽ}に{出|で}かけてもよろしいですか。",
-        "en": "May I go out for a walk?"
-      }
-    },
-    {
-      "id": "b48d0c99d4",
-      "word": "せっけん",
-      "reading": "せっけん",
-      "pitch": "",
-      "pos": [
-        "n",
-        "vs",
-        "vt",
-        "vi"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "economy"
-      ],
-      "example": {
-        "ja": "せっけんだらけの手で私にさわらないで。",
-        "furigana": "せっけんだらけの{手|て}で{私|わたし}にさわらないで。",
-        "en": "Don't touch me with your soapy hands."
-      }
-    },
-    {
-      "id": "3d12036023",
-      "word": "ちゃわん",
-      "reading": "ちゃわん",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】茶杯；饭碗",
-      "meanings_en": [
-        "rice bowl"
-      ],
-      "example": {
-        "ja": "この茶わんはなんとすばらしいのでしょう。",
-        "furigana": "",
-        "en": "How nice this cup is!"
-      }
-    },
-    {
-      "id": "e09167a3d4",
-      "word": "夏休み",
-      "reading": "なつやすみ",
-      "pitch": "3",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名 暑假",
-      "meanings_en": [
-        "summer holiday"
-      ],
-      "example": {
-        "ja": "この夏休みはどこかへ行くのですか。",
-        "furigana": "",
-        "en": "Are you going away this summer?"
-      }
-    },
-    {
-      "id": "1ed0362cc3",
-      "word": "話",
-      "reading": "はなし",
-      "pitch": "③",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】话，说话，讲话",
-      "meanings_en": [
-        "talk",
-        "story"
-      ],
-      "example": {
-        "ja": "話を聞かせてくれ。",
-        "furigana": "{話|はなし}を{聞|き}かせてくれ。",
-        "en": "I want a full report though."
-      }
-    },
-    {
-      "id": "34784ed6ca",
-      "word": "ふろ",
-      "reading": "ふろ",
-      "pitch": "②",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】浴室；洗澡",
-      "meanings_en": [
-        "bath"
-      ],
-      "example": {
-        "ja": "私は一日おきにふろに入ります。",
-        "furigana": "{私|わたし}は{一日|いちにち}おきにふろに{入|はい}ります。",
-        "en": "I have a bath every other day."
-      }
-    },
-    {
-      "id": "dc29195f18",
-      "word": "道",
-      "reading": "みち",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】道路",
-      "meanings_en": [
-        "street"
-      ],
-      "example": {
-        "ja": "二本の道はそこでクロスしている。",
-        "furigana": "{二本|にほん}の{道|みち}はそこでクロスしている。",
-        "en": "The two roads cross there."
-      }
-    },
-    {
-      "id": "285b008622",
-      "word": "夕方",
-      "reading": "ゆうがた",
-      "pitch": "⓪",
-      "pos": [
-        "n",
-        "adv"
-      ],
-      "meaning_zh": "【名】黄昏，傍晚",
-      "meanings_en": [
-        "evening"
-      ],
-      "example": {
-        "ja": "ひょっとすると夕方前に雨になるかもしれない。",
-        "furigana": "ひょっとすると{夕方|ゆうがた}{前|#1392580}に{雨|あめ}になるかもしれない。",
-        "en": "It might rain before evening."
-      }
-    },
-    {
-      "id": "eb1695baf6",
-      "word": "エレベーター",
-      "reading": "エレベーター",
-      "pitch": "③",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "（elevator）③【名】升降电梯，直梯",
-      "meanings_en": [
-        "elevator"
-      ],
-      "example": {
-        "ja": "エレベーターはどこですか。",
-        "furigana": "",
-        "en": "Where is the elevator?"
-      }
-    },
-    {
-      "id": "90e9410bff",
-      "word": "テスト",
-      "reading": "テスト",
-      "pitch": "1",
-      "pos": [
-        "n",
-        "vs",
-        "vt"
-      ],
-      "meaning_zh": "名词 考试，测验，测试",
-      "meanings_en": [
-        "test"
-      ],
-      "example": {
-        "ja": "そのテストはむずかしかった。",
-        "furigana": "",
-        "en": "I found the test difficult."
-      }
-    },
-    {
-      "id": "f8fc73bd75",
-      "word": "ページ",
-      "reading": "ページ",
-      "pitch": "",
-      "pos": [
-        "n",
-        "ctr"
-      ],
-      "meaning_zh": "名词 页，页码",
-      "meanings_en": [
-        "page"
-      ],
-      "example": {
-        "ja": "もう３ページ残っている。",
-        "furigana": "もう３ページ{残|のこ}っている。",
-        "en": "I have three more pages to go."
+        "ja": "ちょうど食べたかったものでした。",
+        "furigana": "ちょうど{食|た}べたかったものでした。",
+        "en": "That hit the spot."
       }
     }
   ],
   "kanji": [
     {
-      "id": "kj-n5-分",
-      "character": "分",
-      "strokes": 4,
+      "id": "kj-n5-生",
+      "character": "生",
+      "strokes": 5,
       "onyomi": [
-        "ブン",
-        "フン",
-        "ブ"
+        "セイ",
+        "ショウ"
       ],
       "kunyomi": [
-        "わ.ける",
-        "わ.け",
-        "わ.かれる",
-        "わ.かる",
-        "わ.かつ"
+        "い.きる",
+        "い.かす",
+        "い.ける",
+        "う.まれる",
+        "うま.れる",
+        "う.まれ",
+        "うまれ",
+        "う.む",
+        "お.う",
+        "は.える",
+        "は.やす",
+        "き",
+        "なま",
+        "なま-",
+        "な.る",
+        "な.す",
+        "む.す",
+        "-う"
       ],
       "meanings": [
-        "part",
-        "minute of time",
-        "segment",
-        "share"
+        "life",
+        "genuine",
+        "birth"
       ],
       "words": [
-        "自分",
-        "半分",
-        "分かる",
-        "気分",
-        "十分"
+        "学生",
+        "生徒",
+        "先生",
+        "誕生日",
+        "留学生"
       ]
     },
     {
@@ -700,28 +1171,74 @@
       ]
     },
     {
-      "id": "kj-n5-聞",
-      "character": "聞",
-      "strokes": 14,
+      "id": "kj-n5-女",
+      "character": "女",
+      "strokes": 3,
       "onyomi": [
-        "ブン",
-        "モン"
+        "ジョ",
+        "ニョ",
+        "ニョウ"
       ],
       "kunyomi": [
-        "き.く",
-        "き.こえる"
+        "おんな",
+        "め"
       ],
       "meanings": [
-        "hear",
-        "ask",
-        "listen"
+        "woman",
+        "female"
       ],
       "words": [
-        "聞く",
-        "新聞",
-        "新聞社",
-        "聞こえる",
-        "聞き取り"
+        "女",
+        "女の子",
+        "彼女",
+        "女性",
+        "少女"
+      ]
+    },
+    {
+      "id": "kj-n5-土",
+      "character": "土",
+      "strokes": 3,
+      "onyomi": [
+        "ド",
+        "ト"
+      ],
+      "kunyomi": [
+        "つち"
+      ],
+      "meanings": [
+        "soil",
+        "earth",
+        "ground",
+        "Turkey"
+      ],
+      "words": [
+        "土曜日",
+        "お土産",
+        "土",
+        "土地",
+        "土曜"
+      ]
+    },
+    {
+      "id": "kj-n5-父",
+      "character": "父",
+      "strokes": 4,
+      "onyomi": [
+        "フ"
+      ],
+      "kunyomi": [
+        "ちち"
+      ],
+      "meanings": [
+        "father"
+      ],
+      "words": [
+        "お父さん",
+        "お祖父さん",
+        "祖父",
+        "父親",
+        "父母"
       ]
     }
   ]

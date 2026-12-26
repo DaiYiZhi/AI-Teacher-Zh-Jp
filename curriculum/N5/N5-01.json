@@ -2,9 +2,92 @@
   "unit_id": "N5-01",
   "level": "N5",
   "order": 1,
+  "module_id": "N5-M01",
+  "module_order": 1,
+  "module_title": "第 1 章 · 判断描摹与句法骨架",
   "theme": "判断与基础自我介绍",
   "title": "初次见面与自我介绍（判断句・否定・疑问・助词）",
+  "featured_grammar": [
+    "だ・です",
+    "ではありません",
+    "じゃありません",
+    "か"
+  ],
   "lesson_guide": "curriculum/N5/lesson-01-self-introduction.md",
+  "module": {
+    "id": "N5-M01",
+    "order": 1,
+    "title": "第 1 章 · 判断描摹与句法骨架",
+    "overview_zh": "围绕日语最核心的“A は B です/だ”判断骨架展开，厘清客观陈述、句尾语气确认与说明背景（～んです / わけだ / というものだ）的层次。",
+    "prerequisites_zh": "基础词类（名词・い形容词・な形容词・动词）识别与礼貌体/普通体概念",
+    "warmup_focus_zh": "唤醒名词・な形容词现在肯定（だ / な）与过去・否定普通形的切换，避免直接套进说明句。",
+    "key_distinctions_zh": "重点区分单纯陈述事实与带有解释背景、换言概括或主观强调语气的句末结构，死磕名词与な形容词接「な/だ/である」的接续红线。"
+  },
+  "contrasts": {
+    "focus_zh": "重点区分单纯陈述事实与带有解释背景、换言概括或主观强调语气的句末结构，死磕名词与な形容词接「な/だ/である」的接续红线。",
+    "rows": [
+      {
+        "id": "gr-n5-1",
+        "pattern": "だ・です",
+        "structure": "名词/な形容词 + だ・です",
+        "meaning_zh": "是……；用于断定或礼貌说明",
+        "nuance_zh": "名词和な形容词后可以直接接「だ／です」；い形容词现在肯定句通常不接「だ」。",
+        "caution_zh": "不要说「おいしいだ」。い形容词礼貌形是「おいしいです」。",
+        "example_jp": "これは私のノートです。",
+        "example_zh": "这是我的笔记本。"
+      },
+      {
+        "id": "gr-n5-2",
+        "pattern": "ではありません",
+        "structure": "名词/な形容词 + ではありません",
+        "meaning_zh": "不是……；正式的否定判断",
+        "nuance_zh": "口语中也常说「じゃありません」，但正式场合用「ではありません」更稳妥。",
+        "caution_zh": "不要把「ではありません」接在动词后面；动词否定要用「ません」或「ない」。",
+        "example_jp": "ここは入口ではありません。",
+        "example_zh": "这里不是入口。"
+      },
+      {
+        "id": "gr-n5-3",
+        "pattern": "じゃありません",
+        "structure": "名词/な形容词 + じゃありません",
+        "meaning_zh": "不是……；口语的否定判断",
+        "nuance_zh": "和陌生人或正式文本中优先使用「ではありません」；日常对话中「じゃありません」很自然。",
+        "caution_zh": "不要写成「じゃないですありません」；礼貌否定只需要一个否定形式。",
+        "example_jp": "あの人は私の先生じゃありません。",
+        "example_zh": "那个人不是我的老师。"
+      },
+      {
+        "id": "gr-n5-4",
+        "pattern": "か",
+        "structure": "句子 + か",
+        "meaning_zh": "……吗；疑问或确认",
+        "nuance_zh": "语调上扬时更像普通提问；语调平稳时也可用于确认信息。",
+        "caution_zh": "礼貌疑问句不要说「行きますですか」；动词礼貌形后直接加「か」。",
+        "example_jp": "明日、学校へ行きますか。",
+        "example_zh": "明天去学校吗？"
+      },
+      {
+        "id": "gr-n5-68",
+        "pattern": "は",
+        "structure": "主题 + は",
+        "meaning_zh": "提示主题或对比",
+        "nuance_zh": "也可用于对比，如「今日は行きますが、明日は行きません」。",
+        "caution_zh": "「は」写作は，读作わ。",
+        "example_jp": "私は学生です。",
+        "example_zh": "我是学生。"
+      },
+      {
+        "id": "gr-n5-79",
+        "pattern": "も",
+        "structure": "也 + も",
+        "meaning_zh": "也；连……都",
+        "nuance_zh": "代替「は」「が」「を」的位置使用，如「私も」「水も」。",
+        "caution_zh": "不要在同一位置说「私はも」；通常直接说「私も」。",
+        "example_jp": "私も日本語を勉強しています。",
+        "example_zh": "我也在学习日语。"
+      }
+    ]
+  },
   "counts": {
     "vocab": 28,
     "grammar": 6,
@@ -16,6 +99,16 @@
       "title": "だ・です",
       "theme": "判断与说明",
       "structure": "名词/な形容词 + だ・です",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "名词/な形容词 + だ・です"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "名词和な形容词后可以直接接「だ／です」；い形容词现在肯定句通常不接「だ」。"
+        }
+      ],
       "meaning_zh": "是……；用于断定或礼貌说明",
       "explanation_zh": "「だ」是普通体判断句，「です」是礼貌体判断句。常用来说明身份、性质、状态。",
       "usage_note_zh": "名词和な形容词后可以直接接「だ／です」；い形容词现在肯定句通常不接「だ」。",
@@ -29,6 +122,16 @@
       "title": "ではありません",
       "theme": "判断与说明",
       "structure": "名词/な形容词 + ではありません",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "名词/な形容词 + ではありません"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "口语中也常说「じゃありません」，但正式场合用「ではありません」更稳妥。"
+        }
+      ],
       "meaning_zh": "不是……；正式的否定判断",
       "explanation_zh": "「ではありません」是「です」的礼貌否定形式，语气正式，常用于说明或书面表达。",
       "usage_note_zh": "口语中也常说「じゃありません」，但正式场合用「ではありません」更稳妥。",
@@ -42,6 +145,16 @@
       "title": "じゃありません",
       "theme": "判断与说明",
       "structure": "名词/な形容词 + じゃありません",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "名词/な形容词 + じゃありません"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "和陌生人或正式文本中优先使用「ではありません」；日常对话中「じゃありません」很自然。"
+        }
+      ],
       "meaning_zh": "不是……；口语的否定判断",
       "explanation_zh": "「じゃありません」是「ではありません」的口语形式，用来否定名词或な形容词句。",
       "usage_note_zh": "和陌生人或正式文本中优先使用「ではありません」；日常对话中「じゃありません」很自然。",
@@ -55,6 +168,16 @@
       "title": "か",
       "theme": "判断与说明",
       "structure": "句子 + か",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "句子 + か"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "语调上扬时更像普通提问；语调平稳时也可用于确认信息。"
+        }
+      ],
       "meaning_zh": "……吗；疑问或确认",
       "explanation_zh": "「か」放在句尾，把陈述句变成疑问句。礼貌体中通常不需要再加问号。",
       "usage_note_zh": "语调上扬时更像普通提问；语调平稳时也可用于确认信息。",
@@ -68,6 +191,16 @@
       "title": "は",
       "theme": "助词与格标记",
       "structure": "主题 + は",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "主题 + は"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "也可用于对比，如「今日は行きますが、明日は行きません」。"
+        }
+      ],
       "meaning_zh": "提示主题或对比",
       "explanation_zh": "助词「は」提示话题，说明接下来要谈的是这个人、物或事情。",
       "usage_note_zh": "也可用于对比，如「今日は行きますが、明日は行きません」。",
@@ -81,6 +214,16 @@
       "title": "も",
       "theme": "助词与格标记",
       "structure": "也 + も",
+      "connection_matrix": [
+        {
+          "pos": "标准接续",
+          "rule": "也 + も"
+        },
+        {
+          "pos": "避坑要点",
+          "rule": "代替「は」「が」「を」的位置使用，如「私も」「水も」。"
+        }
+      ],
       "meaning_zh": "也；连……都",
       "explanation_zh": "助词「も」表示“也”，或强调连某个对象都包括在内。",
       "usage_note_zh": "代替「は」「が」「を」的位置使用，如「私も」「水も」。",
@@ -99,11 +242,20 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "【代】我",
       "meanings_en": [
         "(humble) I",
         "myself"
       ],
+      "clean_collocation": {
+        "ja": "私",
+        "kana": "わたくし",
+        "zh": "我",
+        "particle": ""
+      },
       "example": {
         "ja": "私は泳げません。",
         "furigana": "{私|わたくし}は{泳|およ}げません。",
@@ -118,10 +270,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】学生",
       "meanings_en": [
         "student"
       ],
+      "clean_collocation": {
+        "ja": "この 学生",
+        "kana": "この がくせい",
+        "zh": "这个学生（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "学生の半数が休んでいた。",
         "furigana": "{学生|がくせい}の{半数|はんすう}が{休|やす}んでいた。",
@@ -137,11 +298,22 @@
         "n",
         "n-suf"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "【名】老师；医生；律师",
       "meanings_en": [
         "teacher",
         "doctor"
       ],
+      "clean_collocation": {
+        "ja": "この 先生",
+        "kana": "この せんせい",
+        "zh": "这个老师（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "校長が先生の後ろから入ってきた。",
         "furigana": "{校長|こうちょう}が{先生|せんせい}の{後|うし}ろから{入|はい}ってきた。",
@@ -156,10 +328,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】公司",
       "meanings_en": [
         "company"
       ],
+      "clean_collocation": {
+        "ja": "この 会社",
+        "kana": "この かいしゃ",
+        "zh": "这个公司（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "ビルは三年前にこの会社に入った。",
         "furigana": "ビルは{三年|さんねん}{前|#1392580}にこの{会社|かいしゃ}に{入|はい}った。",
@@ -174,10 +355,21 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
       "meaning_zh": "【名】学校",
       "meanings_en": [
         "school"
       ],
+      "clean_collocation": {
+        "ja": "この 学校",
+        "kana": "この がっこう",
+        "zh": "这个学校（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "この学校はたくさんの生徒がいます。",
         "furigana": "この{学校|がっこう}はたくさんの{生徒|せいと}がいます。",
@@ -192,10 +384,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】名字",
       "meanings_en": [
         "name"
       ],
+      "clean_collocation": {
+        "ja": "この 名前",
+        "kana": "この なまえ",
+        "zh": "这个字（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "あなたの名前はリストからはずされた。",
         "furigana": "あなたの{名前|なまえ}はリストからはずされた。",
@@ -210,10 +411,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】人；别人；人手",
       "meanings_en": [
         "person"
       ],
+      "clean_collocation": {
+        "ja": "この 人",
+        "kana": "この ひと",
+        "zh": "这个人（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "どんな人でもいないよりはましだ。",
         "furigana": "どんな{人|ひと}でもいないよりはましだ。",
@@ -228,10 +438,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】朋友",
       "meanings_en": [
         "friend"
       ],
+      "clean_collocation": {
+        "ja": "この 友達",
+        "kana": "この ともだち",
+        "zh": "这个朋友（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "よい友達がたくさんいてうれしい。",
         "furigana": "よい{友達|ともだち}がたくさんいてうれしい。",
@@ -248,10 +467,25 @@
         "vs",
         "vi"
       ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】工作，职业",
       "meanings_en": [
         "job"
       ],
+      "clean_collocation": {
+        "ja": "仕事を する",
+        "kana": "しごとを する",
+        "zh": "进行工作，职业（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "仕事します",
+        "te": "仕事して",
+        "ta": "仕事した",
+        "nai": "仕事しない"
+      },
       "example": {
         "ja": "仕事をサボったからクビになった。",
         "furigana": "{仕事|しごと}をサボったからクビになった。",
@@ -266,10 +500,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "大学",
       "meanings_en": [
         "university"
       ],
+      "clean_collocation": {
+        "ja": "この 大学",
+        "kana": "この だいがく",
+        "zh": "这个大学（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "大学で何をするつもりですか。",
         "furigana": "{大学|だいがく}で{何|なに}をするつもりですか。",
@@ -284,10 +527,21 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "留学生",
       "meanings_en": [
         "overseas student"
       ],
+      "clean_collocation": {
+        "ja": "この 留学生",
+        "kana": "この りゅうがくせい",
+        "zh": "这个留学生（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "留学生も入れるのかしら。",
         "furigana": "{留学生|りゅうがくせい}も{入|い}れるのかしら。",
@@ -302,10 +556,19 @@
       "pos": [
         "int"
       ],
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "是，对",
       "meanings_en": [
         "yes"
       ],
+      "clean_collocation": {
+        "ja": "はい",
+        "kana": "はい",
+        "zh": "是，对",
+        "particle": ""
+      },
       "example": {
         "ja": "「もしもし、ブラウンさんですか」「はい、そうです」",
         "furigana": "",
@@ -320,10 +583,21 @@
       "pos": [
         "int"
       ],
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "不，不是",
       "meanings_en": [
         "no"
-      ]
+      ],
+      "clean_collocation": {
+        "ja": "いいえ",
+        "kana": "いいえ",
+        "zh": "不，不是",
+        "particle": ""
+      }
     },
     {
       "id": "2e2abd26ca",
@@ -334,10 +608,25 @@
         "vk",
         "vi"
       ],
+      "pos_badge_zh": "三类动词（カ变·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动3】来，到来",
       "meanings_en": [
         "to come"
       ],
+      "clean_collocation": {
+        "ja": "それが 来る",
+        "kana": "それが くる",
+        "zh": "某物来，到来（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "来ます（きます）",
+        "te": "来て（きて）",
+        "ta": "来た（きた）",
+        "nai": "来ない（こない）"
+      },
       "example": {
         "ja": "１０時までに来ます。",
         "furigana": "１０{時|じ}までに{来|き}ます。",
@@ -352,10 +641,19 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "谁",
       "meanings_en": [
         "who"
       ],
+      "clean_collocation": {
+        "ja": "誰",
+        "kana": "だれ",
+        "zh": "谁",
+        "particle": ""
+      },
       "example": {
         "ja": "誰がこれをしたのかはわからない。",
         "furigana": "{誰|だれ}がこれをしたのかはわからない。",
@@ -370,10 +668,21 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "什么",
       "meanings_en": [
         "what"
       ],
+      "clean_collocation": {
+        "ja": "何",
+        "kana": "なん",
+        "zh": "什么",
+        "particle": ""
+      },
       "example": {
         "ja": "学校の前に何本か木が見えます。",
         "furigana": "",
@@ -388,10 +697,19 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "【代】哪里，哪个地方",
       "meanings_en": [
         "where"
       ],
+      "clean_collocation": {
+        "ja": "どこ",
+        "kana": "どこ",
+        "zh": "哪里，哪个地方",
+        "particle": ""
+      },
       "example": {
         "ja": "あなたはどこでテレビを見ますか。",
         "furigana": "あなたはどこでテレビを{見|み}ますか。",
@@ -406,10 +724,19 @@
       "pos": [
         "pn"
       ],
+      "pos_badge_zh": "代词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "这边（“ここ”的礼貌形）",
       "meanings_en": [
         "this person or way"
       ],
+      "clean_collocation": {
+        "ja": "こちら",
+        "kana": "こちら",
+        "zh": "这边（“ここ”的礼貌形）",
+        "particle": ""
+      },
       "example": {
         "ja": "今のところこちらだけになります。",
         "furigana": "{今|いま}のところこちらだけになります。",
@@ -424,10 +751,19 @@
       "pos": [
         "adv"
       ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "",
       "meanings_en": [
         "please"
       ],
+      "clean_collocation": {
+        "ja": "どうぞ",
+        "kana": "どうぞ",
+        "zh": "please",
+        "particle": ""
+      },
       "example": {
         "ja": "写真をどうぞ見せて下さい。",
         "furigana": "{写真|しゃしん}をどうぞ{見|み}せて{下|くだ}さい。",
@@ -442,10 +778,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】国家；故乡",
       "meanings_en": [
         "country"
       ],
+      "clean_collocation": {
+        "ja": "この 国",
+        "kana": "この くに",
+        "zh": "这个国家（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "あなたの国では何語を話しますか。",
         "furigana": "あなたの{国|くに}では{何語|なにご}を{話|はな}しますか。",
@@ -460,10 +805,21 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "名 外国人",
       "meanings_en": [
         "foreigner"
       ],
+      "clean_collocation": {
+        "ja": "この 外国人",
+        "kana": "この がいこくじん",
+        "zh": "这个外国人（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "その外国人はかなりうまく日本語を話す。",
         "furigana": "その{外国人|がいこくじん}はかなりうまく{日本語|にほんご}を{話|はな}す。",
@@ -478,10 +834,27 @@
       "pos": [
         "adj-ix"
       ],
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "好（咖啡）［コーヒーが～］",
       "meanings_en": [
         "good"
       ],
+      "clean_collocation": {
+        "ja": "とても いい",
+        "kana": "とても いい",
+        "zh": "很好（咖啡）［コーヒーが～］（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "いいです",
+        "te": "よくて",
+        "ta": "よかった",
+        "nai": "よくない"
+      },
       "example": {
         "ja": "もう２、３ページ読みさえすればいい。",
         "furigana": "もう２、３ページ{読|よ}みさえすればいい。",
@@ -496,10 +869,25 @@
       "pos": [
         "adj-i"
       ],
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
       "meaning_zh": "【イ形】（物品）重的；（心情）沉重的；（程度）严重的",
       "meanings_en": [
         "heavy"
       ],
+      "clean_collocation": {
+        "ja": "とても 重い",
+        "kana": "とても おもい",
+        "zh": "很（物品）重的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "重いです",
+        "te": "重くて",
+        "ta": "重かった",
+        "nai": "重くない"
+      },
       "example": {
         "ja": "トムはジャックよりも１０ポンド重い。",
         "furigana": "トムはジャックよりも１０ポンド{重|おも}い。",
@@ -514,10 +902,19 @@
       "pos": [
         "num"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【数】五",
       "meanings_en": [
         "five"
       ],
+      "clean_collocation": {
+        "ja": "この 五",
+        "kana": "この ご",
+        "zh": "这个五（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "どこかは今五時だろう。",
         "furigana": "",
@@ -532,11 +929,22 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "毛衣",
       "meanings_en": [
         "sweater",
         "jumper"
       ],
+      "clean_collocation": {
+        "ja": "この セーター",
+        "kana": "この セーター",
+        "zh": "这个毛衣（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "このセーターは気に入らない。",
         "furigana": "このセーターは{気|き}に{入|い}らない。",
@@ -552,10 +960,19 @@
         "adv",
         "adj-no"
       ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "时常，有时",
       "meanings_en": [
         "sometimes"
       ],
+      "clean_collocation": {
+        "ja": "時々",
+        "kana": "ときどき",
+        "zh": "时常，有时",
+        "particle": ""
+      },
       "example": {
         "ja": "ジェーンはときどき学校まで走っていく。",
         "furigana": "ジェーンはときどき{学校|がっこう}まで{走|はし}っていく。",
@@ -571,10 +988,19 @@
         "n",
         "adj-no"
       ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】左边，左侧",
       "meanings_en": [
         "left hand side"
       ],
+      "clean_collocation": {
+        "ja": "この 左",
+        "kana": "この ひだり",
+        "zh": "这个左边，左侧（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "アラビア語は右から左へ書きます。",
         "furigana": "アラビア{語|ご}は{右|みぎ}から{左|ひだり}へ{書|か}きます。",
@@ -589,10 +1015,19 @@
       "pos": [
         "adv"
       ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "已经",
       "meanings_en": [
         "already"
       ],
+      "clean_collocation": {
+        "ja": "もう",
+        "kana": "もう",
+        "zh": "已经",
+        "particle": ""
+      },
       "example": {
         "ja": "もう～、なにやってんだよ。",
         "furigana": "",
@@ -623,6 +1058,29 @@
       ]
     },
     {
+      "id": "kj-n5-前",
+      "character": "前",
+      "strokes": 9,
+      "onyomi": [
+        "ゼン"
+      ],
+      "kunyomi": [
+        "まえ",
+        "-まえ"
+      ],
+      "meanings": [
+        "in front",
+        "before"
+      ],
+      "words": [
+        "前",
+        "午前",
+        "名前",
+        "以前",
+        "前者"
+      ]
+    },
+    {
       "id": "kj-n5-学",
       "character": "学",
       "strokes": 8,
@@ -643,32 +1101,6 @@
         "大学",
         "留学生",
         "医学"
-      ]
-    },
-    {
-      "id": "kj-n5-名",
-      "character": "名",
-      "strokes": 6,
-      "onyomi": [
-        "メイ",
-        "ミョウ"
-      ],
-      "kunyomi": [
-        "な",
-        "-な"
-      ],
-      "meanings": [
-        "name",
-        "noted",
-        "distinguished",
-        "reputation"
-      ],
-      "words": [
-        "名前",
-        "有名",
-        "名",
-        "署名",
-        "名人"
       ]
     },
     {

@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
   return apiSuccess({
     available: true,
     units: index.units,
+    modules: index.modules ?? {},
     summary: index.summary,
     totalUnits: index.total_units,
     currentUnit: 'N5-01',

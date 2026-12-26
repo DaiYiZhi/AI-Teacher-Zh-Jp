@@ -1,14 +1,18 @@
 """Exercise real local models on a short synthesized Japanese utterance."""
-from engine import ClassroomSpeech, DATA, pcm_audio, reference_wav
+from engine import ClassroomSpeech, DATA, ja_asr_backend, pcm_audio, reference_wav, zhja_asr_backend
 
 text = "切手を二枚ください。"
 audio = pcm_audio(reference_wav(text))
 engine = ClassroomSpeech(DATA / "models")
 result = engine.assess(text, audio)
-if not result["recognizedText"] or not result["phoneComparison"]["heard"]:
+ja_transcript = engine.transcribe(audio, "ja")
+zhja_transcript = engine.transcribe(pcm_audio(reference_wav("東京は初めてなんです。", "ja", voice="jf_alpha")), "zhja")
+if not result["recognizedText"] or not ja_transcript.strip() or not zhja_transcript.strip() or not result["phoneComparison"]["heard"]:
     raise SystemExit("Japanese speech inference returned no transcript or phonemes.")
 print("Reference:", text)
-print("SenseVoice:", result["recognizedText"])
+print(f"JA ASR ({ja_asr_backend(DATA / 'models')}):", ja_transcript)
+print(f"ZH-JA ASR ({zhja_asr_backend(DATA / 'models')}):", zhja_transcript)
+print("Assess recognizedText:", result["recognizedText"])
 print("Reference phonemes:", " ".join(result["phoneComparison"]["expected"]))
 print("Recorded phonemes:", " ".join(result["phoneComparison"]["heard"]))
 print("Practice match:", result["scores"]["pronScore"])

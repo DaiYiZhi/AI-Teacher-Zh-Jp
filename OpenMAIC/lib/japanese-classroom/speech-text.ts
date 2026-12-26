@@ -1,7 +1,68 @@
 import { plainSpeech } from '@/lib/audio/classroom-speech';
 import { readingSource } from './reading';
 
-type SpokenLine = { text: string; lang: 'ja' | 'zh' };
+export type SpokenLine = {
+  text: string;
+  lang: 'ja' | 'zh';
+  segmentIndex?: number;
+  /** Physical silence pause (ms) inserted AFTER this utterance finishes playing */
+  pauseAfterMs?: number;
+  /** Prevent merging this short utterance into neighboring chunks so TTS breathes between forms */
+  noMerge?: boolean;
+  /** Optional relative speed multiplier for deliberate pedagogical articulation (e.g. 0.9) */
+  rateScale?: number;
+  /** Optional dialogue speaker role ('A' | 'B' | 'teacher') for dual-voice & pre-baked audio lookup */
+  voiceRole?: 'teacher' | 'A' | 'B';
+};
+
+/**
+ * Split a vocabulary inflection row (headword + ます / て / た / ない) into 5 distinct TTS utterances
+ * separated by real 540–620ms physical silence pauses and slightly calmer 0.9x speed so neural TTS
+ * engines never rattle off all forms as a blurred enumeration list.
+ */
+export function buildInflectionSpeechLines(forms: {
+  word: string;
+  polite: string;
+  te: string;
+  ta: string;
+  nai: string;
+}): SpokenLine[] {
+  const sequence = [
+    { text: forms.word, pauseAfterMs: 620 },
+    { text: forms.polite, pauseAfterMs: 540 },
+    { text: forms.te, pauseAfterMs: 540 },
+    { text: forms.ta, pauseAfterMs: 540 },
+    { text: forms.nai, pauseAfterMs: 360 },
+  ].filter((item) => Boolean(item.text?.trim()));
+  return sequence.map((item) => ({
+    lang: 'ja',
+    text: `${item.text.trim().replace(/[。、，,]+$/u, '')}。`,
+    noMerge: true,
+    rateScale: 0.9,
+    pauseAfterMs: item.pauseAfterMs,
+  }));
+}
+
+/**
+ * Build paced TTS lines for a vocabulary headword followed by its particle-bound collocation
+ * so students hear a clean 480ms beat between the isolated word and the collocation chunk.
+ */
+export function buildVocabCollocationSpeechLines(
+  word: string,
+  collocationJa: string,
+  trailingPauseMs = 420,
+): SpokenLine[] {
+  const out: SpokenLine[] = [];
+  const w = word.trim().replace(/[。、，,]+$/u, '');
+  const c = collocationJa.trim().replace(/[。、，,]+$/u, '');
+  if (w) {
+    out.push({ lang: 'ja', text: `${w}。`, noMerge: true, pauseAfterMs: 480 });
+  }
+  if (c && c !== w) {
+    out.push({ lang: 'ja', text: `${c}。`, noMerge: true, pauseAfterMs: trailingPauseMs });
+  }
+  return out;
+}
 
 export function isolatedSound({ text, lang }: SpokenLine) {
   const letters = text.replace(/[\p{P}\p{Z}\s]/gu, '');

@@ -1,7 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpenCheck, FileUp, Loader2, Sparkles, Zap } from 'lucide-react';
+import { BookOpenCheck, FileUp, GraduationCap, Loader2, Sparkles, Zap } from 'lucide-react';
 import { classroomPath } from '@/lib/classroom-path';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { partCount, pacePreparedLesson } from '@/lib/japanese-classroom/hour-lesson';
@@ -122,10 +123,20 @@ export function OutlineDesk({
       return (
         u.unit_id.toLowerCase().includes(q) ||
         u.title.toLowerCase().includes(q) ||
-        u.theme.toLowerCase().includes(q)
+        u.theme.toLowerCase().includes(q) ||
+        (u.module_title || '').toLowerCase().includes(q)
       );
     });
   }, [catalog, selectedLevel, query]);
+
+  const groupedUnits = useMemo(() => {
+    const map = new Map<string, typeof filteredUnits>();
+    for (const u of filteredUnits) {
+      const groupTitle = u.module_title || `${u.level} 课程单元`;
+      map.set(groupTitle, [...(map.get(groupTitle) ?? []), u]);
+    }
+    return [...map.entries()];
+  }, [filteredUnits]);
 
   useEffect(() => {
     if (filteredUnits.length > 0 && !filteredUnits.some((u) => u.unit_id === selectedUnitId)) {
@@ -402,20 +413,24 @@ export function OutlineDesk({
               />
             </div>
 
-            {/* Unit Selector */}
+            {/* Unit Selector grouped by Modular Chapters */}
             <label className="block">
-              选择主题单元（{selectedLevel} 共 {filteredUnits.length} 组）
+              选择章节与主题单元（{selectedLevel} 共 {groupedUnits.length} 章 · {filteredUnits.length} 单元）
               <select
                 className="mt-1 w-full rounded border bg-background p-2"
                 disabled={!!busy}
                 value={selectedUnitId}
                 onChange={(e) => { setSelectedUnitId(e.target.value); setPart(1); }}
               >
-                {filteredUnits.map((u) => (
-                  <option key={u.unit_id} value={u.unit_id}>
-                    {u.unit_id} · {u.title}（{u.counts.grammar} 语法 / {u.counts.vocab} 词）
-                    {u.lesson_guide ? ' ★精编' : ''}
-                  </option>
+                {groupedUnits.map(([chapterTitle, list]) => (
+                  <optgroup key={chapterTitle} label={chapterTitle}>
+                    {list.map((u) => (
+                      <option key={u.unit_id} value={u.unit_id}>
+                        {u.unit_id} · {u.title}（{u.counts.grammar} 语法 / {u.counts.vocab} 词）
+                        {u.lesson_guide ? ' ★精编' : ''}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </label>
@@ -433,6 +448,9 @@ export function OutlineDesk({
             )}
             {activeUnitObj && (
               <div className="rounded border bg-muted/40 p-3 text-xs leading-6">
+                {activeUnitObj.module_title && (
+                  <p className="text-emerald-800 font-semibold">{activeUnitObj.module_title}</p>
+                )}
                 <p className="font-medium text-foreground">
                   {activeUnitObj.unit_id} · {activeUnitObj.title}
                 </p>
@@ -441,7 +459,7 @@ export function OutlineDesk({
                   {activeUnitObj.counts.vocab} 个 · 汉字 {activeUnitObj.counts.kanji} 个
                   {activeUnitObj.lesson_guide ? ' · 含精编教案与 6 句促音/拨音跟读' : ''}
                 </p>
-                <p>按七阶段授课，每轮只做当前任务。支线问答后回到原题，独立测验后再判定。</p>
+                <p>建议先在「大课讲堂」系统学透四词类接续、基本功与双人课文，再来一对一私教开口实战。</p>
               </div>
             )}
 
@@ -453,8 +471,20 @@ export function OutlineDesk({
                 className="inline-flex items-center gap-1.5 rounded bg-emerald-900 px-4 py-2 text-white hover:bg-emerald-950 disabled:opacity-50"
               >
                 <Zap size={15} />
-                直接开课（秒开互动课堂）
+                开启一对一私教（本单元）
               </button>
+              <Link
+                prefetch={false}
+                onClick={() => close()}
+                href={{
+                  pathname: classroomPath('/japanese/lecture'),
+                  query: { unitId: selectedUnitId, part },
+                }}
+                className="inline-flex items-center gap-1.5 rounded border border-emerald-800 bg-emerald-50 px-4 py-2 text-emerald-950 hover:bg-emerald-100"
+              >
+                <GraduationCap size={15} />
+                去大课讲堂学本讲
+              </Link>
               <button
                 type="button"
                 disabled={!!busy || !activeUnitObj}
@@ -462,7 +492,7 @@ export function OutlineDesk({
                 className="inline-flex items-center gap-1.5 rounded border px-4 py-2 hover:bg-muted disabled:opacity-50"
               >
                 <Sparkles size={15} />
-                让 AI 结合到期复习重编讲义
+                AI 重编一对一讲义
               </button>
             </div>
           </div>

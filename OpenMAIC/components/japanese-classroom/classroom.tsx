@@ -139,6 +139,14 @@ function formatTimer(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function mergeDictatedDraft(prev: string, segment: string, maxLen = 1000): string {
+  const clean = segment.trim();
+  if (!clean) return prev;
+  if (!prev) return clean.slice(0, maxLen);
+  const needsSpace = /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(clean);
+  return `${prev}${needsSpace ? ' ' : ''}${clean}`.slice(0, maxLen);
+}
+
 const DAILY_CONTEXT_STORAGE_KEY = 'jp-classroom-daily-context-v1';
 
 interface StoredDailyState {
@@ -692,15 +700,16 @@ function LiveCallRoom({
     <Link
       className="jp-plain"
       prefetch={false}
+      title="进入六步体系化大课讲堂与统考工作台（独立教材进度）"
       href={{
-        pathname: classroomPath('/japanese/exercises'),
+        pathname: classroomPath('/japanese/lecture'),
         query: material.unitId && material.part
           ? { unitId: material.unitId, part: material.part }
           : { unitId: workspace.currentUnit, part: workspace.currentPart },
       }}
     >
       <ClipboardList size={16} />
-      大课习题
+      大课讲堂
     </Link>
   );
   const readingLevel = (material.level || material.unitId || '').toUpperCase().match(/N[1-5]/)?.[0]
@@ -718,6 +727,7 @@ function LiveCallRoom({
   const [manualMode, setManualMode] = useState<Reply['responseMode']>();
   const [asrLang, setAsrLang] = useState<ClassroomAsrLanguage>('zhja');
   const [showTextInput, setShowTextInput] = useState(false);
+  const [appendDictateLang, setAppendDictateLang] = useState<'zh' | 'ja' | 'zhja' | null>(null);
   const [showDrawer, setShowDrawer] = useState(false);
   const [draft, setDraft] = useState('');
   const [liveUtterance, setLiveUtterance] = useState<LiveUtterance | null>(null);
@@ -802,6 +812,7 @@ function LiveCallRoom({
     finishRef.current = null;
     pendingSpaceStopRef.current = false;
     spaceActiveRef.current = false;
+    setAppendDictateLang(null);
     setCanStop(false);
     setBusy('');
   }, []);
@@ -1389,6 +1400,53 @@ function LiveCallRoom({
       }
     }
   }, [cancelTask]);
+
+  // Segmented voice-append into text draft (speak mixed ZH-JA or single-language clauses without typing)
+  const toggleAppendDictation = useCallback(
+    (lang: 'zh' | 'ja' | 'zhja') => {
+      if (busy === 'listening' && appendDictateLang && canStop) {
+        finishRef.current?.();
+        return;
+      }
+      if (taskRef.current || busy) return;
+      setShowTextInput(true);
+      stopVoice();
+      setError('');
+      const ctl = new AbortController();
+      taskRef.current = ctl;
+      setAppendDictateLang(lang);
+      setBusy('listening');
+
+      void (async () => {
+        try {
+          const segment = await takeDictation(
+            ctl.signal,
+            (stop) => {
+              registerStop(ctl.signal, stop);
+              if (!stop && taskRef.current === ctl && !ctl.signal.aborted) {
+                setBusy('transcribing');
+              }
+            },
+            lang,
+          );
+          ctl.signal.throwIfAborted();
+          setDraft((prev) => mergeDictatedDraft(prev, segment, 1000));
+          window.setTimeout(() => textInputRef.current?.focus(), 20);
+        } catch (e) {
+          if (!ctl.signal.aborted) setError(message(e));
+        } finally {
+          if (taskRef.current === ctl) {
+            taskRef.current = null;
+            finishRef.current = null;
+            setAppendDictateLang(null);
+            setCanStop(false);
+            setBusy('');
+          }
+        }
+      })();
+    },
+    [appendDictateLang, busy, canStop, registerStop, stopVoice],
+  );
 
   // One-tap speak & auto-send (Voice Chat mode)
   const startVoiceChatTurn = useCallback(() => {
@@ -2680,6 +2738,78 @@ function LiveCallRoom({
         <footer className="jp-call-dock">
           {showTextInput && (
             <form className="jp-dock-textform" onSubmit={handleTextSubmit}>
+              {local && (
+                <div
+                  className="jp-dictate-append-group"
+                  role="group"
+                  aria-label="分段语音追加输入"
+                  title="无需打字：分段点「+中」「+日」依次口述并自动拼接到输入框，拼好整句后一键发送"
+                >
+                  <button
+                    type="button"
+                    className={`jp-dictate-pill ${appendDictateLang === 'zhja' && busy === 'listening' ? 'is-recording' : ''}`}
+                    disabled={!!busy && !(appendDictateLang === 'zhja' && busy === 'listening' && canStop)}
+                    onClick={() => toggleAppendDictation('zhja')}
+                    title="一口气中日混说（Fun-ASR-Nano CPU 引擎）追加到输入框（再点结束录音）"
+                  >
+                    {appendDictateLang === 'zhja' && busy === 'listening' ? (
+                      <>
+                        <Square size={12} /> 停·混
+                      </>
+                    ) : appendDictateLang === 'zhja' && busy === 'transcribing' ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin" /> 混说…
+                      </>
+                    ) : (
+                      <>
+                        <Mic size={13} /> +混说
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={`jp-dictate-pill ${appendDictateLang === 'zh' && busy === 'listening' ? 'is-recording' : ''}`}
+                    disabled={!!busy && !(appendDictateLang === 'zh' && busy === 'listening' && canStop)}
+                    onClick={() => toggleAppendDictation('zh')}
+                    title="说一段中文追加到输入框（再点结束本段录音）"
+                  >
+                    {appendDictateLang === 'zh' && busy === 'listening' ? (
+                      <>
+                        <Square size={12} /> 停·中
+                      </>
+                    ) : appendDictateLang === 'zh' && busy === 'transcribing' ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin" /> 识中…
+                      </>
+                    ) : (
+                      <>
+                        <Mic size={13} /> +中
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className={`jp-dictate-pill ${appendDictateLang === 'ja' && busy === 'listening' ? 'is-recording' : ''}`}
+                    disabled={!!busy && !(appendDictateLang === 'ja' && busy === 'listening' && canStop)}
+                    onClick={() => toggleAppendDictation('ja')}
+                    title="说一段日语（Parakeet-JA 引擎）追加到输入框（再点结束本段录音）"
+                  >
+                    {appendDictateLang === 'ja' && busy === 'listening' ? (
+                      <>
+                        <Square size={12} /> 停·日
+                      </>
+                    ) : appendDictateLang === 'ja' && busy === 'transcribing' ? (
+                      <>
+                        <Loader2 size={12} className="animate-spin" /> 识日…
+                      </>
+                    ) : (
+                      <>
+                        <Mic size={13} /> +日
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
               <input
                 ref={textInputRef}
                 type="text"
@@ -2687,8 +2817,12 @@ function LiveCallRoom({
                 maxLength={1000}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={handleTextKeyDown}
-                placeholder="输入日语回答或用中文向老师提问，按回车直接发送…"
-                disabled={!!busy}
+                placeholder={
+                  local
+                    ? '点左侧「+中 / +日」分段口述拼接中日混说，或直接打字，回车发送…'
+                    : '输入日语回答或用中文向老师提问，按回车直接发送…'
+                }
+                disabled={!!busy && !appendDictateLang}
               />
               <button type="submit" className="jp-primary" disabled={!draft.trim() || !!busy}>
                 <Send size={14} /> 发送
@@ -2737,14 +2871,14 @@ function LiveCallRoom({
                   className="jp-mode-switch jp-asr-lang-switch"
                   role="group"
                   aria-label="语音识别语言"
-                  title="默认「中日自动」已屏蔽英语/韩语误识别；读单个极短日语词时可切「仅日语」"
+                  title="「中日混说」使用 Fun-ASR-Nano (CPU) 支持一句话中日夹杂；读纯日语短词可切「仅日语」(Parakeet-JA)"
                 >
                   <button
                     type="button"
                     className={asrLang === 'zhja' ? 'is-active' : ''}
                     onClick={() => setAsrLang('zhja')}
                   >
-                    识别：中日
+                    中日混说
                   </button>
                   <button
                     type="button"
@@ -2857,10 +2991,10 @@ function LiveCallRoom({
                   setShowTextInput(next);
                   if (next) window.setTimeout(() => textInputRef.current?.focus(), 30);
                 }}
-                title="切换打字输入"
+                title={local ? '打开混说/文字输入框：支持「+中 / +日」分段口述拼接中日混说' : '切换打字输入'}
               >
                 <Keyboard size={16} />
-                <span>打字</span>
+                <span>{local ? '混说/字' : '打字'}</span>
               </button>
               {busy ? (
                 <button type="button" className="jp-dock-mini" onClick={cancelTask}>

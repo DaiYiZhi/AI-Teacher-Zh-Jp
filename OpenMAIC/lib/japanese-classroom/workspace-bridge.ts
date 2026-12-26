@@ -16,10 +16,29 @@ import type { DueReviewHint, Lesson, Phase, SrsSignal } from './lesson';
 
 const execFileAsync = promisify(execFile);
 
+export interface WorkspaceModuleSummary {
+  module_id: string;
+  level: string;
+  order: number;
+  code: string;
+  name: string;
+  title: string;
+  theme: string;
+  overview_zh: string;
+  prerequisites_zh: string;
+  warmup_focus_zh?: string;
+  key_distinctions_zh: string;
+  unit_ids: string[];
+}
+
 export interface WorkspaceUnitSummary {
   unit_id: string;
   level: string;
   order: number;
+  module_id?: string;
+  module_order?: number;
+  module_title?: string;
+  featured_grammar?: string[];
   theme: string;
   title: string;
   file: string;
@@ -33,6 +52,7 @@ export interface WorkspaceGrammarItem {
   title: string;
   theme: string;
   structure: string;
+  connection_matrix?: { pos: string; rule: string }[];
   meaning_zh: string;
   explanation_zh: string;
   usage_note_zh: string;
@@ -42,30 +62,78 @@ export interface WorkspaceGrammarItem {
   memory_tip_zh: string;
 }
 
+export interface WorkspaceVocabForms {
+  polite: string;
+  te: string;
+  ta: string;
+  nai: string;
+}
+
+export interface WorkspaceVocabCollocation {
+  ja: string;
+  kana: string;
+  zh: string;
+  particle?: string;
+}
+
 export interface WorkspaceVocabItem {
   id: string;
   word: string;
   reading: string;
   pitch: string;
   pos: string[];
+  pos_badge_zh?: string;
+  cluster?: string;
+  phonetic_notes?: string[];
   meaning_zh: string;
   meanings_en: string[];
+  clean_collocation?: WorkspaceVocabCollocation;
+  forms?: WorkspaceVocabForms;
   example?: { ja: string; furigana?: string; en?: string };
+}
+
+export interface WorkspaceUnitContrastRow {
+  id: string;
+  pattern: string;
+  structure: string;
+  meaning_zh: string;
+  nuance_zh: string;
+  caution_zh: string;
+  example_jp: string;
+  example_zh: string;
 }
 
 export interface WorkspaceUnitFile {
   unit_id: string;
   level: string;
   order: number;
+  module_id?: string;
+  module_order?: number;
+  module_title?: string;
+  featured_grammar?: string[];
   theme: string;
   title: string;
   lesson_guide?: string;
+  module?: {
+    id: string;
+    order: number;
+    title: string;
+    overview_zh: string;
+    prerequisites_zh: string;
+    warmup_focus_zh?: string;
+    key_distinctions_zh: string;
+  };
+  contrasts?: {
+    focus_zh: string;
+    rows: WorkspaceUnitContrastRow[];
+  };
   counts: { vocab: number; grammar: number; kanji: number };
   grammar: WorkspaceGrammarItem[];
   vocab: WorkspaceVocabItem[];
   kanji: {
     id: string;
     character: string;
+    strokes?: number;
     onyomi: string[];
     kunyomi: string[];
     meanings: string[];
@@ -128,7 +196,11 @@ export async function runSrsScript<T>(workspaceRoot: string, args: string[]): Pr
 
 export async function readWorkspaceIndex(root: string) {
   return JSON.parse(await readFile(path.join(root, 'curriculum', 'index.json'), 'utf-8')) as {
-    summary: Record<string, { units: number; vocab: number; grammar: number; kanji: number }>;
+    summary: Record<
+      string,
+      { modules?: number; units: number; vocab: number; grammar: number; kanji: number }
+    >;
+    modules?: Record<string, WorkspaceModuleSummary[]>;
     total_units: number;
     units: WorkspaceUnitSummary[];
   };
@@ -200,6 +272,7 @@ export async function loadWorkspaceCatalog() {
     currentUnit,
     currentPart: progress?.current_part ?? 1,
     summary: indexRaw.summary,
+    modules: indexRaw.modules ?? {},
     totalUnits: indexRaw.total_units,
     units: indexRaw.units,
     progress,
@@ -456,5 +529,78 @@ export async function archiveLessonToWorkspace(input: {
     recorded: srsResult.recorded,
     events: srsResult.events,
     logPath: `state/lessons/${today}.md`,
+  };
+}
+
+/**
+ * Sync only missed / weak items from the independent Lecture Mode exam or fundamentals drills
+ * into `tools/srs.py` WITHOUT advancing or altering the 1-on-1 private tutor's `current_unit`.
+ */
+export async function syncLectureMistakesToWorkspace(input: {
+  unitId: string;
+  part: number;
+  lessonTitle: string;
+  signals: SrsSignal[];
+}) {
+  const root = resolveCurriculumWorkspaceRoot();
+  if (!root) {
+    return {
+      ok: false as const,
+      error: '当前运行目录未检测到工作区 curriculum/ 与 tools/srs.py。',
+    };
+  }
+  if (!input.signals.length) {
+    return { ok: true as const, today: new Date().toISOString().slice(0, 10), recorded: 0, events: [] };
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const itemsPayload = input.signals.map((s) => ({
+    ...(s.id ? { id: s.id } : {}),
+    label: s.term,
+    reading: s.reading || '',
+    meaning_zh: s.meaningZh || '',
+    kind: s.kind || 'vocab',
+    unit: input.unitId,
+    rating: s.rating,
+    note: s.note || '大课基本功/统考错题',
+    confused_with: s.confusedWith || '',
+    last_mistake: s.lastMistake || '',
+  }));
+
+  const srsResult = await runSrsScript<{
+    ok: boolean;
+    today: string;
+    recorded: number;
+    events: { id: string; event: string; next_review: string; weak: boolean }[];
+  }>(root, [
+    'record',
+    '--today',
+    today,
+    '--sync-docs',
+    '--items-json',
+    JSON.stringify(itemsPayload),
+  ]);
+
+  if (!srsResult?.ok) {
+    return { ok: false as const, error: '调用 tools/srs.py 同步大课错题失败。' };
+  }
+
+  const lessonsDir = path.join(root, 'state', 'lessons');
+  await mkdir(lessonsDir, { recursive: true });
+  const logFile = path.join(lessonsDir, `${today}.md`);
+  const logEntry = [
+    '',
+    `## ${today} · [大课错题回流] ${input.unitId} 第 ${input.part} 讲 ${input.lessonTitle}`,
+    `- **同步错题**：${srsResult.recorded} 项已写入艾宾浩斯复习池（未改动一对一主线进度）`,
+    `- **重点薄弱**：${input.signals.slice(0, 4).map((s) => s.term).join('、')}`,
+    '',
+  ].join('\n');
+  await appendFile(logFile, logEntry, 'utf-8');
+
+  return {
+    ok: true as const,
+    today,
+    recorded: srsResult.recorded,
+    events: srsResult.events,
   };
 }

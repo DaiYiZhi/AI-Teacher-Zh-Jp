@@ -6,6 +6,7 @@ import {
   archiveLessonToWorkspace,
   loadWorkspaceCatalog,
   loadWorkspaceUnit,
+  syncLectureMistakesToWorkspace,
 } from '@/lib/japanese-classroom/workspace-bridge';
 
 const archiveInput = z.object({
@@ -19,6 +20,16 @@ const archiveInput = z.object({
   advanceUnit: z.string().trim().max(40).optional(),
   summaryLine: z.string().trim().max(300).optional(),
 });
+
+const syncMistakesInput = z.object({
+  action: z.literal('sync-mistakes'),
+  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  part: z.number().int().min(1).max(30),
+  lessonTitle: z.string().trim().min(1).max(200),
+  signals: z.array(srsSignal).max(50).default([]),
+});
+
+const postInput = z.discriminatedUnion('action', [archiveInput, syncMistakesInput]);
 
 export async function GET(req: NextRequest) {
   try {
@@ -44,11 +55,14 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
-  const parsed = archiveInput.safeParse(body);
+  const parsed = postInput.safeParse(body);
   if (!parsed.success) {
     return apiError('INVALID_REQUEST', 400, '归档数据格式无效。');
   }
-  const result = await archiveLessonToWorkspace(parsed.data);
+  const result =
+    parsed.data.action === 'sync-mistakes'
+      ? await syncLectureMistakesToWorkspace(parsed.data)
+      : await archiveLessonToWorkspace(parsed.data);
   if (!result.ok) {
     return apiError('UPSTREAM_ERROR', 503, result.error);
   }

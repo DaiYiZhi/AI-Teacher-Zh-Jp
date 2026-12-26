@@ -673,6 +673,8 @@ class CloneHandler(BaseHTTPRequestHandler):
             "sbv2Warmed": self.server.sbv2._warmed,
             "s2proReady": self.server.s2pro.weights_available(),
             "s2proWarmed": self.server.s2pro._warmed,
+            "activeS2ProQuant": self.server.s2pro.active_quant,
+            "s2proQuants": [q[0] for q in self.server.s2pro.available_quants()],
             "fishReady": self.server.fish.weights_available(),
             "fishWarmed": self.server.fish._warmed,
             "f5Ready": self.server.f5.ready or self.server.f5.weights_available(),
@@ -703,11 +705,11 @@ class CloneHandler(BaseHTTPRequestHandler):
         else:
             self.reply(404, {"error": "Unknown path"})
 
-    def _is_target_warmed(self, target: str) -> bool:
+    def _is_target_warmed(self, target: str, voice_hint: str = "") -> bool:
         if target == "sbv2":
             return bool(self.server.sbv2._warmed and self.server.sbv2._bert_ready)
         if target == "s2pro":
-            return bool(self.server.s2pro._warmed and self.server.s2pro._server_healthy())
+            return bool(self.server.s2pro.is_voice_warmed(voice_hint))
         if target == "fish":
             return bool(self.server.fish._warmed and self.server.fish._llama is not None)
         if target == "f5":
@@ -757,14 +759,22 @@ class CloneHandler(BaseHTTPRequestHandler):
                 zh_voice = str(payload.get("zhVoice") or "").strip()
                 ja_voice = str(payload.get("jaVoice") or "").strip()
                 engine_name = str(payload.get("engine") or "").strip()
+                release_heavy = bool(payload.get("releaseHeavy"))
                 targets = _resolve_warm_targets(
                     voice=voice_id,
                     zh_voice=zh_voice,
                     ja_voice=ja_voice,
                     engine_name=engine_name,
                 )
-                pending = [t for t in targets if not self._is_target_warmed(t)]
-                if not pending:
+                has_heavy_target = any(t in ("sbv2", "s2pro", "fish") for t in targets)
+                need_release = (
+                    release_heavy
+                    and not has_heavy_target
+                    and _HEAVY_GPU.active_name in ("sbv2", "s2pro", "fish")
+                )
+                hint = zh_voice or ja_voice or voice_id
+                pending = [t for t in targets if not self._is_target_warmed(t, hint)]
+                if not pending and not need_release:
                     return self.reply(
                         200,
                         {
@@ -772,12 +782,16 @@ class CloneHandler(BaseHTTPRequestHandler):
                             "status": "already_warm",
                             "targets": targets,
                             "activeHeavyEngine": _HEAVY_GPU.active_name,
+                            "activeS2ProQuant": self.server.s2pro.active_quant,
                             "warmingEngine": _get_warming_engine(),
                         },
                     )
-                hint = zh_voice or ja_voice or voice_id
 
                 def _bg_warm():
+                    if need_release:
+                        with _HEAVY_GPU.lock:
+                            if not has_heavy_target and _HEAVY_GPU.active_name in ("sbv2", "s2pro", "fish"):
+                                _HEAVY_GPU.release_current(reason="prebake handoff to fast live TTS")
                     for tgt in pending:
                         self._run_warm_target(tgt, hint)
 

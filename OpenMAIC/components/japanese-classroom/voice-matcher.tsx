@@ -402,7 +402,7 @@ export function VoiceMatcher({
                             <strong>
                               {active && <Check size={12} />} {cv.name}
                             </strong>
-                            <small>一键应用于授课音色（支持 S2-Pro Q6_K 与 S1-mini）</small>
+                            <small>一键应用于授课音色（支持 S2-Pro Q4_K_M / Q5_K_M / Q6_K 与 S1-mini）</small>
                           </button>
                         );
                       })}
@@ -460,15 +460,19 @@ export function VoiceMatcher({
                   ) : currentLocalWarmed ? (
                     <>
                       <Check size={13} />
-                      <span>
-                        本地 GPU 已就绪
-                        {catalog.activeHeavyEngine
-                          ? `（常驻 ${describeLocalHeavySlot(catalog.activeHeavyEngine)}${catalog.f5Warmed ? ' + F5-TTS' : ''}）`
-                          : catalog.f5Warmed
-                            ? '（常驻 F5-TTS + Kokoro FP16）'
-                            : '（Kokoro FP16）'}
-                        · 中日零重载切换
-                      </span>
+                        <span>
+                          本地 GPU 已就绪
+                          {catalog.activeHeavyEngine
+                            ? `（常驻 ${
+                                catalog.activeHeavyEngine === 's2pro' && catalog.activeS2ProQuant
+                                  ? `Fish S2-Pro ${catalog.activeS2ProQuant.toUpperCase()}`
+                                  : describeLocalHeavySlot(catalog.activeHeavyEngine)
+                              }${catalog.f5Warmed ? ' + F5-TTS' : ''}）`
+                            : catalog.f5Warmed
+                              ? '（常驻 F5-TTS + Kokoro FP16）'
+                              : '（Kokoro FP16）'}
+                          · 中日零重载切换
+                        </span>
                     </>
                   ) : (
                     <>
@@ -550,7 +554,7 @@ export function VoiceMatcher({
                     onChange={(e) => handleZhVoiceChange(e.target.value)}
                   >
                     {catalog.zhVoices.some((v) => v.engine === 'fish-s2') && (
-                      <optgroup label="Fish Audio S2-Pro Q6_K（44.1 kHz 旗舰量化 + 克隆）">
+                      <optgroup label="Fish Audio S2-Pro 多档量化（Q5_K_M 甜点 / Q4_K_M 防爆 / Q6_K 满血 + 克隆）">
                         {catalog.zhVoices
                           .filter((v) => v.engine === 'fish-s2')
                           .map((v) => (
@@ -639,7 +643,7 @@ export function VoiceMatcher({
                       </optgroup>
                     )}
                     {catalog.jaVoices.some((v) => v.engine === 'fish-s2') && (
-                      <optgroup label="Fish Audio S2-Pro Q6_K（44.1 kHz 旗舰量化 + 克隆）">
+                      <optgroup label="Fish Audio S2-Pro 多档量化（Q5_K_M 甜点 / Q4_K_M 防爆 / Q6_K 满血 + 克隆）">
                         {catalog.jaVoices
                           .filter((v) => v.engine === 'fish-s2')
                           .map((v) => (
@@ -725,7 +729,7 @@ export function VoiceMatcher({
                       : prefs.jaVoice.startsWith('sbv2:')
                         ? '当前使用 Style-Bert-VITS2 原生日语引擎（~2 GB 显存极速推理，自动保留日语汉字交由日文 DeBERTa 精确判定同音词高低重音）。'
                         : prefs.zhVoice.startsWith('s2pro:') || prefs.jaVoice.startsWith('s2pro:')
-                          ? '当前使用 Fish Audio S2-Pro Q6_K 旗舰量化引擎（44.1 kHz，llama.cpp CUDA 加速，约占 ~5.4 GB 显存）。'
+                          ? '当前使用 Fish Audio S2-Pro 量化引擎（44.1 kHz，llama.cpp CUDA 加速；8 GB 显卡推荐 Q5_K_M 均衡档或 Q4_K_M 省显存防爆档，切换前会自动清空辅助显存）。'
                           : prefs.zhVoice.startsWith('fish:') || prefs.jaVoice.startsWith('fish:')
                             ? '当前使用 Fish Audio OpenAudio S1-mini（44.1 kHz 高清拟人 + 零样本中日同人）。'
                             : prefs.zhVoice.startsWith('f5:')

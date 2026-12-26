@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { readingWords, readingSource, kanaRomaji } from '@/lib/japanese-classroom/reading';
+import {
+  convertKanjiToKanaOffline,
+  tokenizeJapaneseOffline,
+} from '@/lib/japanese-classroom/server-ja-tokenizer';
 
 describe('Japanese classroom reading aids', () => {
   it('handles contracted syllables, double consonants, long vowels and particles', () => {
@@ -73,5 +77,45 @@ describe('Japanese classroom reading aids', () => {
     expect(parts.filter((p) => p.ruby).map((p) => p.ruby)).toEqual(['とうきょう', 'はじ']);
     expect(readingWords(readingSource('駅'), '名词 + に')[0].romaji).toBe('');
     expect(readingWords(readingSource('故障'), '故障')[0].romaji).toBe('');
+  });
+
+  it('produces romaji for grammar wave-prefixes, okurigana dots, counters, and kana tails even before dictionary load', () => {
+    expect(kanaRomaji('〜んです')).toBe('ndesu');
+    expect(kanaRomaji('い.く')).toBe('iku');
+    expect(kanaRomaji('2まい')).toBe('2mai');
+
+    // Before dictionary resolves, pure-kana segments & okurigana still render romaji immediately
+    const preDict = readingWords(readingSource('今日電車が遅れたんです。'));
+    expect(preDict.some((w) => w.romaji.includes('ndesu') || w.romaji === 'ga')).toBe(true);
+  });
+
+  it('annotates Kanji furigana and Romaji offline via the JLPT curriculum + classroom tokenizer when speech daemon is offline', () => {
+    const sentence = 'すみません、今日電車が遅れたんです。切手を二枚ください。';
+    const tokens = tokenizeJapaneseOffline(sentence);
+    expect(tokens.map((t) => t.text).join('')).toBe(sentence);
+    const words = readingWords(readingSource(sentence), undefined, tokens);
+    const rubies = words.flatMap((w) => w.parts).filter((p) => p.ruby);
+    expect(rubies).toEqual(
+      expect.arrayContaining([
+        { text: '今日', ruby: 'きょう' },
+        { text: '電車', ruby: 'でんしゃ' },
+        { text: '遅', ruby: 'おく' },
+        { text: '切手', ruby: 'きって' },
+        { text: '二枚', ruby: 'にまい' },
+      ]),
+    );
+    expect(words.map((w) => w.romaji).filter(Boolean)).toEqual([
+      'sumimasen',
+      'kyou',
+      'densha',
+      'ga',
+      'okureta',
+      'ndesu',
+      'kitte',
+      'o',
+      'nimai',
+      'kudasai',
+    ]);
+    expect(convertKanjiToKanaOffline('東京は初めて（　）です。')).toBe('とうきょうははじめて（　）です。');
   });
 });

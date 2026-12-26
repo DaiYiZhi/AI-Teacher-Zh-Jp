@@ -2,282 +2,922 @@
   "unit_id": "N3-45",
   "level": "N3",
   "order": 45,
-  "theme": "适合",
-  "title": "适合",
+  "module_id": "N3-M10",
+  "module_order": 10,
+  "module_title": "第 10 章 · 逆接让步与并列复句",
+  "theme": "让步与复句",
+  "title": "让步与复句・专题 6（たとえ～ても・にしたって・ばかりでなく）",
+  "featured_grammar": [
+    "たとえ～ても",
+    "にしたって",
+    "ばかりでなく",
+    "ても始まらない"
+  ],
+  "module": {
+    "id": "N3-M10",
+    "order": 10,
+    "title": "第 10 章 · 逆接让步与并列复句",
+    "overview_zh": "掌握长句拆解与逻辑转折利器：连接既成事实的反预期遗憾、未发生假设的退一步让步，以及多维度理由动作的并列累加。",
+    "prerequisites_zh": "普通形接续、名词/な形容词接「な / でも」与动词て形/た形（たり）",
+    "warmup_focus_zh": "区分「のに」（名词/な形加な）与「ても」（动词て形+も、い形くて+も、名词/な形+でも）的接续基本功。",
+    "key_distinctions_zh": "核心区分既成事实逆接（のに / ものの / にもかかわらず，常带意外或埋怨，后不乱接命令意志）与假定让步（ても / たところで / であれ，退一步说即便如此）。"
+  },
+  "contrasts": {
+    "focus_zh": "核心区分既成事实逆接（のに / ものの / にもかかわらず，常带意外或埋怨，后不乱接命令意志）与假定让步（ても / たところで / であれ，退一步说即便如此）。",
+    "rows": [
+      {
+        "id": "gr-n3-1303",
+        "pattern": "たとえ～ても",
+        "structure": "たとえ + 普通形 + ても / でも",
+        "meaning_zh": "即使……也……",
+        "nuance_zh": "后项常表达决心、判断或不变的结果。",
+        "caution_zh": "不要漏掉后面的「ても／でも」；只有「たとえ」句子不完整。",
+        "example_jp": "たとえ時間がかかっても、この研究を最後まで続けたい。",
+        "example_zh": "即使花时间，我也想把这项研究坚持到最后。"
+      },
+      {
+        "id": "gr-n3-337",
+        "pattern": "にしたって",
+        "structure": "普通形/名词 + にしたって",
+        "meaning_zh": "就算是……也",
+        "nuance_zh": "常用于带情绪的评价。",
+        "caution_zh": "正式文章中可改用「にしても」。",
+        "example_jp": "先生にしたって、急に予定を変えられたら困ります。",
+        "example_zh": "就算是老师，突然被改日程也会为难。"
+      },
+      {
+        "id": "gr-n3-1045",
+        "pattern": "ばかりでなく",
+        "structure": "普通形 + ばかりでなく / 名词 + ばかりでなく",
+        "meaning_zh": "不仅……而且……",
+        "nuance_zh": "比「だけでなく」稍书面，也可以用于正面或负面内容。",
+        "caution_zh": "不要把后项写成无关内容；前后要能构成追加关系。",
+        "example_jp": "このアプリは便利なばかりでなく、デザインも分かりやすい。",
+        "example_zh": "这个应用不仅方便，设计也容易理解。"
+      },
+      {
+        "id": "gr-n3-1309",
+        "pattern": "ても始まらない",
+        "structure": "动词て形 + も始まらない",
+        "meaning_zh": "即使……也没用；……也无济于事",
+        "nuance_zh": "常用于劝人停止抱怨、后悔或空想，转向实际行动。",
+        "caution_zh": "不是“不能开始”的字面意思，而是“这样做没有意义”。",
+        "example_jp": "今さら文句を言っても始まらない。まず解決策を考えよう。",
+        "example_zh": "事到如今抱怨也没用。先想解决办法吧。"
+      }
+    ]
+  },
   "counts": {
     "vocab": 30,
-    "grammar": 1,
+    "grammar": 4,
     "kanji": 7
   },
   "grammar": [
     {
-      "id": "gr-n3-1234",
-      "title": "向き",
-      "theme": "适合",
-      "structure": "名词 + 向き",
-      "meaning_zh": "适合……；适于……",
-      "explanation_zh": "表示某物的性质适合某类人、用途或场合。重点是适不适合，而不是设计初衷。",
-      "usage_note_zh": "常接「初心者」「子ども」「家庭」「夏」等表示对象或场景的名词。",
-      "example_jp": "この靴は軽くて、長い散歩向きです。",
-      "example_zh": "这双鞋很轻，适合长时间散步。",
-      "common_mistake_zh": "「子ども向けの本」是为儿童设计的书；「子ども向きの本」是适合儿童读的书。",
-      "memory_tip_zh": "「向き」看合不合适。"
+      "id": "gr-n3-1303",
+      "title": "たとえ～ても",
+      "theme": "让步与复句",
+      "structure": "たとえ + 普通形 + ても / でも",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + たとえ～ても"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + たとえ～ても"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + たとえ～ても"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + たとえ～ても"
+        }
+      ],
+      "meaning_zh": "即使……也……",
+      "explanation_zh": "表示即使前项情况成立，后项也不会改变。",
+      "usage_note_zh": "后项常表达决心、判断或不变的结果。",
+      "example_jp": "たとえ時間がかかっても、この研究を最後まで続けたい。",
+      "example_zh": "即使花时间，我也想把这项研究坚持到最后。",
+      "common_mistake_zh": "不要漏掉后面的「ても／でも」；只有「たとえ」句子不完整。",
+      "memory_tip_zh": "先假设最困难的情况，再说结果不变。"
+    },
+    {
+      "id": "gr-n3-337",
+      "title": "にしたって",
+      "theme": "让步与复句",
+      "structure": "普通形/名词 + にしたって",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + にしたって"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + にしたって"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + にしたって"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + にしたって"
+        }
+      ],
+      "meaning_zh": "就算是……也",
+      "explanation_zh": "「にしたって」是较口语的让步表达，意思接近「にしても」。",
+      "usage_note_zh": "常用于带情绪的评价。",
+      "example_jp": "先生にしたって、急に予定を変えられたら困ります。",
+      "example_zh": "就算是老师，突然被改日程也会为难。",
+      "common_mistake_zh": "正式文章中可改用「にしても」。",
+      "memory_tip_zh": "把「名词 + にしたって」当作固定块记住，再用例句「新人にしたって、この説明だけでは分かりません。」替换关键词练习。先记接续，再记语感。"
+    },
+    {
+      "id": "gr-n3-1045",
+      "title": "ばかりでなく",
+      "theme": "让步与复句",
+      "structure": "普通形 + ばかりでなく / 名词 + ばかりでなく",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + ばかりでなく"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + ばかりでなく"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "词干 + な + ばかりでなく"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + ばかりでなく"
+        }
+      ],
+      "meaning_zh": "不仅……而且……",
+      "explanation_zh": "「ばかりでなく」表示不只前项，后项也成立。后项常用「も」呼应。",
+      "usage_note_zh": "比「だけでなく」稍书面，也可以用于正面或负面内容。",
+      "example_jp": "このアプリは便利なばかりでなく、デザインも分かりやすい。",
+      "example_zh": "这个应用不仅方便，设计也容易理解。",
+      "common_mistake_zh": "不要把后项写成无关内容；前后要能构成追加关系。",
+      "memory_tip_zh": "A 不止，B 也有。"
+    },
+    {
+      "id": "gr-n3-1309",
+      "title": "ても始まらない",
+      "theme": "让步与复句",
+      "structure": "动词て形 + も始まらない",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词て形（～て / ～で） + ても始まらない"
+        },
+        {
+          "pos": "否定接法",
+          "rule": "动词ないで / なくて（视句型） + ても始まらない"
+        }
+      ],
+      "meaning_zh": "即使……也没用；……也无济于事",
+      "explanation_zh": "表示即使做前项也不能解决问题，因此没有意义。",
+      "usage_note_zh": "常用于劝人停止抱怨、后悔或空想，转向实际行动。",
+      "example_jp": "今さら文句を言っても始まらない。まず解決策を考えよう。",
+      "example_zh": "事到如今抱怨也没用。先想解决办法吧。",
+      "common_mistake_zh": "不是“不能开始”的字面意思，而是“这样做没有意义”。",
+      "memory_tip_zh": "这样做启动不了解决过程。"
     }
   ],
   "vocab": [
     {
-      "id": "fc5f82cc4d",
-      "word": "飼う",
-      "reading": "かう",
-      "pitch": "①",
-      "pos": [
-        "v5u",
-        "vt"
-      ],
-      "meaning_zh": "【他动1】饲养",
-      "meanings_en": [
-        "to keep",
-        "to raise",
-        "to feed"
-      ],
-      "example": {
-        "ja": "ナンシーは犬を飼いたがっていますか。",
-        "furigana": "ナンシーは{犬|いぬ}を{飼|か}いたがっていますか。",
-        "en": "Does Nancy want to have a dog?"
-      }
-    },
-    {
-      "id": "bab0ffb17a",
-      "word": "示す",
-      "reading": "しめす",
-      "pitch": "1",
-      "pos": [
-        "v5s",
-        "vt"
-      ],
-      "meaning_zh": "动1 表现出，表示；出示",
-      "meanings_en": [
-        "to denote",
-        "to show",
-        "to point out"
-      ],
-      "example": {
-        "ja": "その子は何の恐怖も示さなかった。",
-        "furigana": "その{子|こ}は{何|なん}の{恐怖|きょうふ}も{示|しめ}さなかった。",
-        "en": "That boy showed no fear."
-      }
-    },
-    {
-      "id": "d40e2575e0",
-      "word": "抜く",
-      "reading": "ぬく",
+      "id": "2ddd05a675",
+      "word": "捕まる",
+      "reading": "つかまる",
       "pitch": "",
+      "pos": [
+        "v5r",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "动1 抓住，逮捕",
+      "meanings_en": [
+        "to be caught",
+        "to be arrested"
+      ],
+      "clean_collocation": {
+        "ja": "それが 捕まる",
+        "kana": "それが つかまる",
+        "zh": "某物抓住，逮捕（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "捕まります",
+        "te": "捕まって",
+        "ta": "捕まった",
+        "nai": "捕まらない"
+      },
+      "example": {
+        "ja": "ロープにしっかり捕まりなさい。",
+        "furigana": "ロープにしっかり{捕|つか}まりなさい。",
+        "en": "Hold on to the rope."
+      }
+    },
+    {
+      "id": "97600f5aa8",
+      "word": "抱く",
+      "reading": "いだく",
+      "pitch": "⓪",
       "pos": [
         "v5k",
         "vt"
       ],
-      "meaning_zh": "动1 超过，超出",
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【他动1】抱",
       "meanings_en": [
-        "to extract",
-        "to omit",
-        "to surpass"
+        "(slang) to embrace",
+        "to hug",
+        "to harbour"
       ],
-      "example": {
-        "ja": "最後まで戦い抜こう。",
-        "furigana": "{最後|さいご}まで{戦|たたか}い{抜|ぬ}こう。",
-        "en": "Let's fight to the last."
+      "clean_collocation": {
+        "ja": "それを 抱く",
+        "kana": "それを いだく",
+        "zh": "抱某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "抱きます",
+        "te": "抱いて",
+        "ta": "抱いた",
+        "nai": "抱かない"
       }
     },
     {
-      "id": "aa391c76da",
-      "word": "破る",
-      "reading": "やぶる",
-      "pitch": "②",
-      "pos": [
-        "v5r",
-        "vt"
-      ],
-      "meaning_zh": "【他动1】破坏，弄破；打破",
-      "meanings_en": [
-        "to tear",
-        "to violate",
-        "to defeat"
-      ],
-      "example": {
-        "ja": "約束を破らないでよ。",
-        "furigana": "{約束|やくそく}を{破|やぶ}らないでよ。",
-        "en": "Don't go back on your promise."
-      }
-    },
-    {
-      "id": "87d50bbaf1",
-      "word": "最終",
-      "reading": "さいしゅう",
+      "id": "b5422223ea",
+      "word": "溺れる",
+      "reading": "おぼれる",
       "pitch": "⓪",
       "pos": [
-        "adj-no",
-        "n"
+        "v1",
+        "vi"
       ],
-      "meaning_zh": "【名】最终，最后",
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动2】溺水；沉溺于",
       "meanings_en": [
-        "last",
-        "final",
-        "closing"
+        "to be drowned",
+        "to indulge in"
       ],
+      "clean_collocation": {
+        "ja": "それが 溺れる",
+        "kana": "それが おぼれる",
+        "zh": "某物溺水（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "溺れます",
+        "te": "溺れて",
+        "ta": "溺れた",
+        "nai": "溺れない"
+      },
       "example": {
-        "ja": "最終電車はいつ出ますか。",
-        "furigana": "{最終|さいしゅう}{電車|でんしゃ}はいつ{出|で}ますか。",
-        "en": "When does the last train leave?"
+        "ja": "彼女は危うく溺れるところだった。",
+        "furigana": "{彼女|かのじょ}は{危|あや}うく{溺|おぼ}れるところだった。",
+        "en": "She came near to drowning."
       }
     },
     {
-      "id": "ec9831dc0c",
-      "word": "真っ赤",
-      "reading": "まっか",
-      "pitch": "③",
+      "id": "92270be892",
+      "word": "いわゆる",
+      "reading": "いわゆる",
+      "pitch": "",
       "pos": [
-        "adj-na",
-        "n"
+        "adj-pn"
       ],
-      "meaning_zh": "【名·ナ形】通红，鲜红；纯粹，完全",
+      "pos_badge_zh": "常用表达",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "连接词 所谓的",
       "meanings_en": [
-        "deep red",
-        "flushed (of face)"
+        "the so-called",
+        "so to speak"
       ],
+      "clean_collocation": {
+        "ja": "とても いわゆる",
+        "kana": "とても いわゆる",
+        "zh": "很所谓的（い形直修）",
+        "particle": "い"
+      },
       "example": {
-        "ja": "そいつは真っ赤なうそだ。",
+        "ja": "これがいわゆる「天ぷら」というものです。",
         "furigana": "",
-        "en": "That's a blessed lie."
+        "en": "This is what we call \"tempura\"."
       }
     },
     {
-      "id": "7634c5903a",
-      "word": "かなり",
-      "reading": "かなり",
-      "pitch": "",
-      "pos": [
-        "adv",
-        "adj-no",
-        "adj-na"
-      ],
-      "meaning_zh": "颇，相当",
-      "meanings_en": [
-        "considerably",
-        "fairly",
-        "quite"
-      ],
-      "example": {
-        "ja": "彼女はかなりの洋服を持っている。",
-        "furigana": "{彼女|かのじょ}はかなりの{洋服|ようふく}を{持|も}っている。",
-        "en": "She has quite a lot of clothes."
-      }
-    },
-    {
-      "id": "2b5e5351b0",
-      "word": "たまらない",
-      "reading": "たまらない",
+      "id": "b0fe689407",
+      "word": "突然",
+      "reading": "とつぜん",
       "pitch": "⓪",
       "pos": [
-        "exp",
-        "adj-i"
-      ],
-      "meaning_zh": "【イ形·连语】⋯⋯得不得了；难耐的，忍受不了的",
-      "meanings_en": [
-        "intolerable",
-        "unbearable",
-        "unendurable"
-      ],
-      "example": {
-        "ja": "あのカメラが欲しくてたまらない。",
-        "furigana": "あのカメラが{欲|ほ}しくてたまらない。",
-        "en": "I'm dying for that camera."
-      }
-    },
-    {
-      "id": "6aa4147162",
-      "word": "もしも",
-      "reading": "もしも",
-      "pitch": "",
-      "pos": [
+        "adj-no",
+        "adj-na",
         "adv"
       ],
-      "meaning_zh": "副词 或许，如果，假如",
-      "meanings_en": [
-        "if"
+      "pos_badge_zh": "な形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "【ナ形·副】突然",
+      "meanings_en": [
+        "abruptly",
+        "suddenly",
+        "unexpectedly"
+      ],
+      "clean_collocation": {
+        "ja": "突然な こと",
+        "kana": "とつぜんな こと",
+        "zh": "突然的事（加な修饰）",
+        "particle": "な"
+      },
+      "forms": {
+        "polite": "突然です",
+        "te": "突然で",
+        "ta": "突然でした",
+        "nai": "突然じゃない"
+      },
       "example": {
-        "ja": "もしも私が生まれ変わるなら、鳥になりたい。",
-        "furigana": "もしも{私|わたし}が{生|う}まれ{変|か}わるなら、{鳥|とり}になりたい。",
-        "en": "If I were to be reborn, I would like to be a bird."
+        "ja": "すべて突然起こった。",
+        "furigana": "すべて{突然|とつぜん}{起|お}こった。",
+        "en": "Everything happened all at once."
       }
     },
     {
-      "id": "634490494f",
-      "word": "一家",
-      "reading": "いっか",
+      "id": "0dbafbe052",
+      "word": "笛",
+      "reading": "ふえ",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】笛子；哨子",
+      "meanings_en": [
+        "flute",
+        "pipe"
+      ],
+      "clean_collocation": {
+        "ja": "この 笛",
+        "kana": "この ふえ",
+        "zh": "这个笛子（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "ゲームの開始には笛が吹かれる。",
+        "furigana": "ゲームの{開始|かいし}には{笛|ふえ}が{吹|ふ}かれる。",
+        "en": "A whistle is blown at the start of a game."
+      }
+    },
+    {
+      "id": "0e7597cf73",
+      "word": "文句",
+      "reading": "もんく",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 意见，异议，牢骚；词句，话语",
+      "meanings_en": [
+        "phrase",
+        "complaint"
+      ],
+      "clean_collocation": {
+        "ja": "この 文句",
+        "kana": "この もんく",
+        "zh": "这个意见，异议，牢骚（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "そんなことは君が文句を言う理由にはならないよ。",
+        "furigana": "",
+        "en": "That doesn't give you grounds for complaining."
+      }
+    },
+    {
+      "id": "17409802d5",
+      "word": "残り",
+      "reading": "のこり",
+      "pitch": "③",
+      "pos": [
+        "n",
+        "adj-no"
+      ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】剩余",
+      "meanings_en": [
+        "remnant",
+        "residue",
+        "remaining"
+      ],
+      "clean_collocation": {
+        "ja": "この 残り",
+        "kana": "この のこり",
+        "zh": "这个剩余（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "私たちの内残りの者はあとに残ることになっている。",
+        "furigana": "",
+        "en": "The rest of us are to stay behind."
+      }
+    },
+    {
+      "id": "1935a3f544",
+      "word": "対",
+      "reading": "たい",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "",
+      "meanings_en": [
+        "versus",
+        "against",
+        "vs."
+      ],
+      "clean_collocation": {
+        "ja": "この 対",
+        "kana": "この たい",
+        "zh": "这个versus（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "試合は6対6で引き分けに終わった。",
+        "furigana": "{試合|しあい}は6{対|たい}6で{引|ひ}き{分|わ}けに{終|お}わった。",
+        "en": "The match ended in a 6-6 draw."
+      }
+    },
+    {
+      "id": "2f4c977989",
+      "word": "ウイスキー",
+      "reading": "ウイスキー",
+      "pitch": "③",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "（whiskey）③【名】威士忌",
+      "meanings_en": [
+        "whisky"
+      ],
+      "clean_collocation": {
+        "ja": "この ウイスキー",
+        "kana": "この ウイスキー",
+        "zh": "这个（whiskey）③威士忌（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "ウイスキーは紅茶とよく合う。",
+        "furigana": "ウイスキーは{紅茶|こうちゃ}とよく{合|あ}う。",
+        "en": "Whiskey goes very well with tea."
+      }
+    },
+    {
+      "id": "38191588bb",
+      "word": "鼠",
+      "reading": "ねずみ",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】老鼠",
+      "meanings_en": [
+        "mouse",
+        "rat",
+        "dark gray"
+      ],
+      "clean_collocation": {
+        "ja": "この 鼠",
+        "kana": "この ねずみ",
+        "zh": "这个老鼠（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "猫がいなくなるとネズミたちが遊びだす。",
+        "furigana": "{猫|ねこ}がいなくなるとネズミたちが{遊|あそ}びだす。",
+        "en": "When the cat is away, the mice will play."
+      }
+    },
+    {
+      "id": "4b4adfa7dc",
+      "word": "記事",
+      "reading": "きじ",
       "pitch": "①",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】一家，一户；一家人",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】新闻，报道",
       "meanings_en": [
-        "a house",
-        "a home",
-        "a family"
+        "article",
+        "news story",
+        "report"
       ],
+      "clean_collocation": {
+        "ja": "この 記事",
+        "kana": "この きじ",
+        "zh": "这个新闻，报道（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "ジョンソン一家はパーティーをするのが大好きだ。",
-        "furigana": "ジョンソン{一家|いっか}はパーティーをするのが{大好|だいす}きだ。",
-        "en": "The Johnsons love to have parties."
+        "ja": "ニュース記事を書くのが彼の仕事だ。",
+        "furigana": "",
+        "en": "Writing news stories is his job."
       }
     },
     {
-      "id": "1d8d5ad8d9",
-      "word": "おしゃべり",
-      "reading": "おしゃべり",
+      "id": "5df242e3b0",
+      "word": "憲法",
+      "reading": "けんぽう",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】宪法",
+      "meanings_en": [
+        "constitution"
+      ],
+      "clean_collocation": {
+        "ja": "この 憲法",
+        "kana": "この けんぽう",
+        "zh": "这个宪法（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "平等は憲法で守られている。",
+        "furigana": "{平等|びょうどう}は{憲法|けんぽう}で{守|まも}られている。",
+        "en": "Equality is guaranteed by the Constitution."
+      }
+    },
+    {
+      "id": "74d028f694",
+      "word": "始まり",
+      "reading": "はじまり",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】开始；起源",
+      "meanings_en": [
+        "origin",
+        "beginning"
+      ],
+      "clean_collocation": {
+        "ja": "この 始まり",
+        "kana": "この はじまり",
+        "zh": "这个开始（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "始まりがうまければ半ばうまくいったもおなじ。",
+        "furigana": "{始|はじ}まりがうまければ{半|なか}ばうまくいったもおなじ。",
+        "en": "Well begun is half done."
+      }
+    },
+    {
+      "id": "766c710757",
+      "word": "生命",
+      "reading": "せいめい",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 生命",
+      "meanings_en": [
+        "life",
+        "existence"
+      ],
+      "clean_collocation": {
+        "ja": "この 生命",
+        "kana": "この せいめい",
+        "zh": "这个生命（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "生命はいつ誕生したのですか。",
+        "furigana": "{生命|せいめい}はいつ{誕生|たんじょう}したのですか。",
+        "en": "When did life come into being?"
+      }
+    },
+    {
+      "id": "77d12d0c77",
+      "word": "衝突",
+      "reading": "しょうとつ",
       "pitch": "",
       "pos": [
         "n",
         "vs",
-        "vt"
+        "vi"
       ],
-      "meaning_zh": "形容动词 爱说的人；好说话，健谈",
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "名词 撞上，冲突，矛盾",
       "meanings_en": [
-        "chattering",
-        "talk",
-        "idle talk"
+        "collision",
+        "conflict"
       ],
+      "clean_collocation": {
+        "ja": "衝突を する",
+        "kana": "しょうとつを する",
+        "zh": "进行撞上，冲突，矛盾（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "衝突します",
+        "te": "衝突して",
+        "ta": "衝突した",
+        "nai": "衝突しない"
+      },
       "example": {
-        "ja": "彼らは天気についておしゃべりした。",
-        "furigana": "{彼|かれ}らは{天気|てんき}についておしゃべりした。",
-        "en": "They chatted about the weather."
+        "ja": "日米の利害がこの点で衝突した。",
+        "furigana": "{日米|にちべい}の{利害|りがい}がこの{点|てん}で{衝突|しょうとつ}した。",
+        "en": "Japanese and American interests clashed on this point."
       }
     },
     {
-      "id": "562f63004e",
-      "word": "株",
-      "reading": "かぶ",
+      "id": "8d527d10b8",
+      "word": "腰",
+      "reading": "こし",
+      "pitch": "0",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 腰",
+      "meanings_en": [
+        "hip"
+      ],
+      "clean_collocation": {
+        "ja": "この 腰",
+        "kana": "この こし",
+        "zh": "这个腰（名词配格助词）",
+        "particle": "の"
+      }
+    },
+    {
+      "id": "947efd8771",
+      "word": "皿",
+      "reading": "さら",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】盘子，碟子",
+      "meanings_en": [
+        "plate",
+        "dish"
+      ],
+      "clean_collocation": {
+        "ja": "この 皿",
+        "kana": "この さら",
+        "zh": "这个盘子，碟子（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "彼女はテーブルの上に皿を置いた。",
+        "furigana": "{彼女|かのじょ}はテーブルの{上|うえ}に{皿|さら}を{置|お}いた。",
+        "en": "She set the tray down on the table."
+      }
+    },
+    {
+      "id": "b2dc319b19",
+      "word": "被害",
+      "reading": "ひがい",
       "pitch": "",
       "pos": [
-        "n",
-        "ctr"
+        "n"
       ],
-      "meaning_zh": "名词 股票",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 损失，受灾，受害",
       "meanings_en": [
-        "share",
-        "stock",
-        "stump (of tree)"
+        "damage"
       ],
+      "clean_collocation": {
+        "ja": "この 被害",
+        "kana": "この ひがい",
+        "zh": "这个损失，受灾，受害（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "彼は大金を株に投資した。",
-        "furigana": "{彼|かれ}は{大金|たいきん}を{株|かぶ}に{投資|とうし}した。",
-        "en": "He invested a lot of money in stocks."
+        "ja": "台風は多大の被害を与えた。",
+        "furigana": "{台風|たいふう}は{多大|ただい}の{被害|ひがい}を{与|あた}えた。",
+        "en": "The typhoon has done much harm."
       }
     },
     {
-      "id": "a4974412ed",
-      "word": "期待",
-      "reading": "きたい",
+      "id": "cb012edb7f",
+      "word": "バン",
+      "reading": "バン",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "",
+      "meanings_en": [
+        "bun",
+        "van (caravan)",
+        "VAN (value-added network)"
+      ],
+      "clean_collocation": {
+        "ja": "この バン",
+        "kana": "この バン",
+        "zh": "这个bun（名词配格助词）",
+        "particle": "の"
+      }
+    },
+    {
+      "id": "d7dea8a506",
+      "word": "予算",
+      "reading": "よさん",
+      "pitch": "1",
+      "pos": [
+        "n",
+        "vs"
+      ],
+      "pos_badge_zh": "名词 / サ变动词（加する）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 预算",
+      "meanings_en": [
+        "estimate",
+        "budget"
+      ],
+      "clean_collocation": {
+        "ja": "予算を する",
+        "kana": "よさんを する",
+        "zh": "进行预算（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "予算します",
+        "te": "予算して",
+        "ta": "予算した",
+        "nai": "予算しない"
+      },
+      "example": {
+        "ja": "委員会は予算を承認した。",
+        "furigana": "{委員会|いいんかい}は{予算|よさん}を{承認|しょうにん}した。",
+        "en": "The committee approved the budget."
+      }
+    },
+    {
+      "id": "e3be9063f5",
+      "word": "分野",
+      "reading": "ぶんや",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "名词 方面，领域",
+      "meanings_en": [
+        "field",
+        "sphere",
+        "realm"
+      ],
+      "clean_collocation": {
+        "ja": "この 分野",
+        "kana": "この ぶんや",
+        "zh": "这个方面，领域（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "彼はこの分野では草分けだ。",
+        "furigana": "{彼|かれ}はこの{分野|ぶんや}では{草分|くさわ}けだ。",
+        "en": "He is a trailblazer in this field."
+      }
+    },
+    {
+      "id": "ed6d068863",
+      "word": "理想",
+      "reading": "りそう",
+      "pitch": "0",
+      "pos": [
+        "n",
+        "adj-no"
+      ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 理想",
+      "meanings_en": [
+        "ideal"
+      ],
+      "clean_collocation": {
+        "ja": "この 理想",
+        "kana": "この りそう",
+        "zh": "这个理想（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "サミーはジョンにとって理想の歌手だった。",
+        "furigana": "サミーはジョンにとって{理想|りそう}の{歌手|かしゅ}だった。",
+        "en": "To John, Sammy was an ideal singer."
+      }
+    },
+    {
+      "id": "f1ff353185",
+      "word": "たとえ",
+      "reading": "たとえ",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【副】即使，尽管",
+      "meanings_en": [
+        "simile",
+        "metaphor",
+        "allegory"
+      ],
+      "clean_collocation": {
+        "ja": "この たとえ",
+        "kana": "この たとえ",
+        "zh": "这个即使，尽管（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "たとえどんなことがあってもあきらめません。",
+        "furigana": "",
+        "en": "No matter what happens, I won't give up."
+      }
+    },
+    {
+      "id": "f25bc9cd9e",
+      "word": "解決",
+      "reading": "かいけつ",
       "pitch": "⓪",
       "pos": [
         "n",
@@ -285,515 +925,349 @@
         "vt",
         "vi"
       ],
-      "meaning_zh": "【名·他动3】期待，希望",
+      "pos_badge_zh": "名词 / サ变动词（自他）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名·自他动3】解决",
       "meanings_en": [
-        "expectation",
-        "anticipation",
-        "hope"
+        "settlement",
+        "solution",
+        "resolution"
       ],
+      "clean_collocation": {
+        "ja": "解決を する",
+        "kana": "かいけつを する",
+        "zh": "进行解决（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "解決します",
+        "te": "解決して",
+        "ta": "解決した",
+        "nai": "解決しない"
+      },
       "example": {
-        "ja": "とにかく万事うまくいくように期待しよう。",
-        "furigana": "とにかく{万事|ばんじ}うまくいくように{期待|きたい}しよう。",
-        "en": "Let's hope for the best anyway."
+        "ja": "その問題はまだ解決されていない。",
+        "furigana": "その{問題|もんだい}はまだ{解決|かいけつ}されていない。",
+        "en": "The problem is not settled yet."
       }
     },
     {
-      "id": "208282da05",
-      "word": "区別",
-      "reading": "くべつ",
-      "pitch": "",
-      "pos": [
-        "n",
-        "vs",
-        "vt"
-      ],
-      "meaning_zh": "动3 区分，区别",
-      "meanings_en": [
-        "distinction",
-        "differentiation",
-        "classification"
-      ],
-      "example": {
-        "ja": "私は彼女と妹を区別できなかった。",
-        "furigana": "{私|わたし}は{彼女|かのじょ}と{妹|いもうと}を{区別|くべつ}できなかった。",
-        "en": "I couldn't tell her from her sister."
-      }
-    },
-    {
-      "id": "c5881c078f",
-      "word": "現状",
-      "reading": "げんじょう",
-      "pitch": "",
-      "pos": [
-        "n",
-        "adj-no"
-      ],
-      "meaning_zh": "名词 状况，现状",
-      "meanings_en": [
-        "present condition",
-        "existing state",
-        "status quo"
-      ],
-      "example": {
-        "ja": "彼は現状を大いに嘆いた。",
-        "furigana": "{彼|かれ}は{現状|げんじょう}を{大|おお}いに{嘆|なげ}いた。",
-        "en": "He deeply deplored the situation."
-      }
-    },
-    {
-      "id": "a786043e89",
-      "word": "強盗",
-      "reading": "ごうとう",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名词 抢劫．强盗",
-      "meanings_en": [
-        "robbery",
-        "burglary"
-      ],
-      "example": {
-        "ja": "父は強盗と取っ組み合いをした。",
-        "furigana": "{父|ちち}は{強盗|ごうとう}と{取|と}っ{組|く}み{合|あ}いをした。",
-        "en": "My father struggled with the robber."
-      }
-    },
-    {
-      "id": "519deff273",
-      "word": "資本",
-      "reading": "しほん",
+      "id": "fbbdf50bbb",
+      "word": "兎",
+      "reading": "うさぎ",
       "pitch": "⓪",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】资本",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】兔子",
       "meanings_en": [
-        "funds",
-        "capital"
+        "rabbit",
+        "hare",
+        "cony"
       ],
+      "clean_collocation": {
+        "ja": "この 兎",
+        "kana": "この うさぎ",
+        "zh": "这个兔子（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "彼らには次の工場を建設するだけの資本がある。",
+        "ja": "私はウサギの世話をしなければならない。",
         "furigana": "",
-        "en": "They have enough capital to build a second factory."
+        "en": "I must look after the rabbits."
       }
     },
     {
-      "id": "d83bc64e48",
-      "word": "書斎",
-      "reading": "しょさい",
+      "id": "43bc725de0",
+      "word": "とんでもない",
+      "reading": "とんでもない",
       "pitch": "",
       "pos": [
-        "n"
+        "int"
       ],
-      "meaning_zh": "",
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "形容词 没有的事儿，哪里的话",
       "meanings_en": [
-        "study"
+        "unexpected",
+        "offensive",
+        "What a thing to say!"
       ],
+      "clean_collocation": {
+        "ja": "とんでもない",
+        "kana": "とんでもない",
+        "zh": "没有的事儿，哪里的话",
+        "particle": ""
+      },
       "example": {
-        "ja": "このドアは書斎に通じている。",
-        "furigana": "このドアは{書斎|しょさい}に{通|つう}じている。",
-        "en": "This door leads to the study."
+        "ja": "彼女が歌手だなんてとんでもない。",
+        "furigana": "{彼女|かのじょ}が{歌手|かしゅ}だなんてとんでもない。",
+        "en": "She is anything but a singer."
       }
     },
     {
-      "id": "140a214a45",
-      "word": "冗談",
-      "reading": "じょうだん",
-      "pitch": "",
+      "id": "55b369ffb6",
+      "word": "しかも",
+      "reading": "しかも",
+      "pitch": "②",
       "pos": [
-        "n"
+        "conj"
       ],
-      "meaning_zh": "名词 玩笑；戏言；笑话",
+      "pos_badge_zh": "接续词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【接续】而且，并且",
       "meanings_en": [
-        "jest",
-        "joke"
+        "moreover",
+        "furthermore",
+        "nevertheless"
       ],
+      "clean_collocation": {
+        "ja": "しかも",
+        "kana": "しかも",
+        "zh": "而且，并且",
+        "particle": ""
+      },
       "example": {
-        "ja": "冗談はもうたくさんだ。",
-        "furigana": "{冗談|じょうだん}はもうたくさんだ。",
-        "en": "No more of your jokes, please."
+        "ja": "彼は音もなくしかもすばやく動ける。",
+        "furigana": "{彼|かれ}は{音|おと}もなくしかもすばやく{動|うご}ける。",
+        "en": "He can move quietly and quickly."
       }
     },
     {
-      "id": "6f583de9e0",
-      "word": "税",
-      "reading": "ぜい",
-      "pitch": "",
-      "pos": [
-        "n",
-        "suf"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "tax"
-      ],
-      "example": {
-        "ja": "タバコにかけられている税は高い。",
-        "furigana": "タバコにかけられている{税|ぜい}は{高|たか}い。",
-        "en": "There is a heavy tax on tobacco."
-      }
-    },
-    {
-      "id": "a913d4b1f6",
-      "word": "試し",
-      "reading": "ためし",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "trial",
-        "test"
-      ],
-      "example": {
-        "ja": "私は試しにその山に登ってみた。",
-        "furigana": "{私|わたし}は{試|ため}しにその{山|やま}に{登|のぼ}ってみた。",
-        "en": "I tried climbing the mountain."
-      }
-    },
-    {
-      "id": "8d3ff79d95",
-      "word": "土",
-      "reading": "つち",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名词 土壤，土，土地",
-      "meanings_en": [
-        "earth",
-        "soil"
-      ],
-      "example": {
-        "ja": "種の上に少し土をかぶせなさい。",
-        "furigana": "{種|たね}の{上|うえ}に{少|すこ}し{土|つち}をかぶせなさい。",
-        "en": "Cover the seeds with a little earth."
-      }
-    },
-    {
-      "id": "7feb0c183f",
-      "word": "虎",
-      "reading": "とら",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名词 老虎，虎",
-      "meanings_en": [
-        "tiger"
-      ],
-      "example": {
-        "ja": "万一虎がおりから出てきたらどうしますか。",
-        "furigana": "",
-        "en": "If a tiger should come out of the cage, what would you do?"
-      }
-    },
-    {
-      "id": "8d2c6575c2",
-      "word": "望み",
-      "reading": "のぞみ",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "wish",
-        "desire",
-        "(a) hope"
-      ],
-      "example": {
-        "ja": "あなたの望みが実現するといいですね。",
-        "furigana": "あなたの{望|のぞ}みが{実現|じつげん}するといいですね。",
-        "en": "I hope your wish will come true."
-      }
-    },
-    {
-      "id": "6997e916e3",
-      "word": "批評",
-      "reading": "ひひょう",
+      "id": "a6aca833ca",
+      "word": "急に",
+      "reading": "きゅうに",
       "pitch": "⓪",
       "pos": [
-        "n",
-        "vs",
-        "vt"
+        "adv"
       ],
-      "meaning_zh": "【名·他动3】批评；评论；影评",
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【副】突然",
       "meanings_en": [
-        "criticism",
-        "review",
-        "commentary"
+        "swiftly",
+        "rapidly",
+        "quickly"
       ],
+      "clean_collocation": {
+        "ja": "急に",
+        "kana": "きゅうに",
+        "zh": "突然",
+        "particle": ""
+      },
       "example": {
-        "ja": "先生は学生たちの作文を批評した。",
-        "furigana": "{先生|せんせい}は{学生|がくせい}たちの{作文|さくぶん}を{批評|ひひょう}した。",
-        "en": "The teacher criticized his students' compositions."
+        "ja": "気苦労で彼は急にふけた。",
+        "furigana": "{気苦労|きぐろう}で{彼|かれ}は{急|きゅう}にふけた。",
+        "en": "Care aged him quickly."
       }
     },
     {
-      "id": "9dda296d47",
-      "word": "方",
-      "reading": "ほう",
-      "pitch": "1",
+      "id": "f687c4a424",
+      "word": "しばしば",
+      "reading": "しばしば",
+      "pitch": "",
       "pos": [
-        "n"
+        "adv"
       ],
-      "meaning_zh": "名 方，方面",
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
+      "meaning_zh": "副词 经常，每每，常常",
       "meanings_en": [
-        "side"
+        "often",
+        "again and again",
+        "frequently"
       ],
+      "clean_collocation": {
+        "ja": "しばしば",
+        "kana": "しばしば",
+        "zh": "经常，每每，常常",
+        "particle": ""
+      },
       "example": {
-        "ja": "ジョンの方が二人のうちで背が高い。",
-        "furigana": "ジョンの{方|ほう}が{二人|ふたり}のうちで{背|せ}が{高|たか}い。",
-        "en": "John is the taller of the two."
+        "ja": "貧困はしばしば犯罪の原因となる。",
+        "furigana": "{貧困|ひんこん}はしばしば{犯罪|はんざい}の{原因|げんいん}となる。",
+        "en": "Poverty often engenders crime."
       }
-    },
-    {
-      "id": "c6c155ada8",
-      "word": "迷惑",
-      "reading": "めいわく",
-      "pitch": "①",
-      "pos": [
-        "n",
-        "adj-na"
-      ],
-      "meaning_zh": "【名·自动3】麻烦，烦恼；为难，添麻烦",
-      "meanings_en": [
-        "trouble",
-        "bother",
-        "annoyance"
-      ],
-      "example": {
-        "ja": "迷惑にならないようにしなさい。",
-        "furigana": "{迷惑|めいわく}にならないようにしなさい。",
-        "en": "Never make a nuisance of yourself."
-      }
-    },
-    {
-      "id": "5c0444713b",
-      "word": "離婚",
-      "reading": "りこん",
-      "pitch": "0",
-      "pos": [
-        "n",
-        "vs",
-        "vi"
-      ],
-      "meaning_zh": "名词 离婚",
-      "meanings_en": [
-        "divorce"
-      ],
-      "example": {
-        "ja": "私は離婚に同意するつもりだ。",
-        "furigana": "{私|わたし}は{離婚|りこん}に{同意|どうい}するつもりだ。",
-        "en": "I will consent to the divorce."
-      }
-    },
-    {
-      "id": "5d154c188d",
-      "word": "ジュース",
-      "reading": "ジュース",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "（juice）①【名】果汁，蔬菜汁",
-      "meanings_en": [
-        "juice",
-        "soft drink",
-        "deuce"
-      ],
-      "example": {
-        "ja": "私はニワトコジュースが好きだ。",
-        "furigana": "{私|わたし}はニワトコジュースが{好|す}きだ。",
-        "en": "I love elderberry juice."
-      }
-    },
-    {
-      "id": "38dd5eb4a0",
-      "word": "ボール",
-      "reading": "ボール",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "（ball）⓪【名】球",
-      "meanings_en": [
-        "ball",
-        "bowl"
-      ]
     }
   ],
   "kanji": [
     {
-      "id": "kj-n3-資",
-      "character": "資",
-      "strokes": 13,
+      "id": "kj-n3-法",
+      "character": "法",
+      "strokes": 8,
       "onyomi": [
-        "シ"
-      ],
-      "kunyomi": [],
-      "meanings": [
-        "assets",
-        "resources",
-        "capital",
-        "funds"
-      ],
-      "words": [
-        "資源",
-        "資本",
-        "資料",
-        "資格",
-        "資金"
-      ]
-    },
-    {
-      "id": "kj-n3-示",
-      "character": "示",
-      "strokes": 5,
-      "onyomi": [
-        "ジ",
-        "シ"
+        "ホウ",
+        "ハッ",
+        "ホッ",
+        "フラン"
       ],
       "kunyomi": [
-        "しめ.す"
+        "のり"
       ],
       "meanings": [
-        "show",
-        "indicate",
-        "point out",
-        "express"
+        "method",
+        "law",
+        "rule",
+        "principle"
       ],
       "words": [
-        "掲示",
-        "示す",
-        "暗示",
-        "指示",
-        "提示"
+        "文法",
+        "法律",
+        "法",
+        "憲法",
+        "作法"
       ]
     },
     {
-      "id": "kj-n3-談",
-      "character": "談",
-      "strokes": 15,
-      "onyomi": [
-        "ダン"
-      ],
-      "kunyomi": [],
-      "meanings": [
-        "discuss",
-        "talk"
-      ],
-      "words": [
-        "相談",
-        "冗談",
-        "縁談",
-        "会談",
-        "雑談"
-      ]
-    },
-    {
-      "id": "kj-n3-破",
-      "character": "破",
+      "id": "kj-n3-害",
+      "character": "害",
       "strokes": 10,
       "onyomi": [
-        "ハ"
+        "ガイ"
       ],
-      "kunyomi": [
-        "やぶ.る",
-        "やぶ.れる",
-        "わ.れる"
-      ],
+      "kunyomi": [],
       "meanings": [
-        "rend",
-        "rip",
-        "tear",
-        "break"
+        "harm",
+        "injury"
       ],
       "words": [
-        "破産",
-        "破る",
-        "破片",
-        "破く",
-        "破れる"
+        "害",
+        "障害",
+        "損害",
+        "被害",
+        "公害"
       ]
     },
     {
-      "id": "kj-n3-抜",
-      "character": "抜",
-      "strokes": 7,
+      "id": "kj-n3-残",
+      "character": "残",
+      "strokes": 10,
       "onyomi": [
-        "バツ",
-        "ハツ",
-        "ハイ"
+        "ザン",
+        "サン"
       ],
       "kunyomi": [
-        "ぬ.く",
-        "-ぬ.く",
-        "ぬ.き",
-        "ぬ.ける",
-        "ぬ.かす",
-        "ぬ.かる"
+        "のこ.る",
+        "のこ.す",
+        "そこな.う",
+        "のこ.り"
       ],
       "meanings": [
-        "slip out",
-        "extract",
-        "pull out",
-        "pilfer"
+        "remainder",
+        "leftover",
+        "balance"
       ],
       "words": [
-        "抜く",
-        "抜ける",
-        "海抜",
-        "抜かす",
-        "抜け出す"
+        "残念",
+        "残る",
+        "残す",
+        "残り",
+        "残らず"
       ]
     },
     {
-      "id": "kj-n3-迷",
-      "character": "迷",
-      "strokes": 9,
+      "id": "kj-n3-突",
+      "character": "突",
+      "strokes": 8,
       "onyomi": [
-        "メイ"
+        "トツ",
+        "カ"
       ],
       "kunyomi": [
-        "まよ.う"
+        "つ.く"
       ],
       "meanings": [
-        "astray",
-        "be perplexed",
-        "in doubt",
-        "lost"
+        "stab",
+        "protruding",
+        "thrust",
+        "pierce"
       ],
       "words": [
-        "迷子",
-        "迷惑",
-        "迷信"
+        "衝突",
+        "突然",
+        "煙突",
+        "突く",
+        "突っ込む"
       ]
     },
     {
-      "id": "kj-n3-盗",
-      "character": "盗",
-      "strokes": 11,
+      "id": "kj-n3-抱",
+      "character": "抱",
+      "strokes": 8,
       "onyomi": [
-        "トウ"
+        "ホウ"
       ],
       "kunyomi": [
-        "ぬす.む",
-        "ぬす.み"
+        "だ.く",
+        "いだ.く",
+        "かか.える"
       ],
       "meanings": [
-        "steal",
-        "rob",
-        "pilfer"
+        "embrace",
+        "hug",
+        "hold in arms"
       ],
       "words": [
-        "盗む",
-        "強盗",
-        "盗難",
-        "盗み"
+        "抱く",
+        "抱える",
+        "介抱",
+        "辛抱"
+      ]
+    },
+    {
+      "id": "kj-n3-溺",
+      "character": "溺",
+      "strokes": 13,
+      "onyomi": [
+        "デキ",
+        "ジョウ",
+        "ニョウ"
+      ],
+      "kunyomi": [
+        "いばり",
+        "おぼ.れる"
+      ],
+      "meanings": [
+        "drown",
+        "indulge"
+      ],
+      "words": [
+        "溺れる"
+      ]
+    },
+    {
+      "id": "kj-n3-幾",
+      "character": "幾",
+      "strokes": 12,
+      "onyomi": [
+        "キ"
+      ],
+      "kunyomi": [
+        "いく-",
+        "いく.つ",
+        "いく.ら"
+      ],
+      "meanings": [
+        "how many",
+        "how much",
+        "how far",
+        "how long"
+      ],
+      "words": [
+        "幾分",
+        "幾多"
       ]
     }
   ]

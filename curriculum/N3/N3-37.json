@@ -2,70 +2,195 @@
   "unit_id": "N3-37",
   "level": "N3",
   "order": 37,
-  "theme": "话题转换",
-  "title": "话题转换",
+  "module_id": "N3-M09",
+  "module_order": 9,
+  "module_title": "第 9 章 · 条件假设与联动结果",
+  "theme": "条件与假设",
+  "title": "唯一前提与反事实假设（ば～ほど・とすると・とすれば）",
+  "featured_grammar": [
+    "ば～ほど",
+    "とすると",
+    "とすれば",
+    "としたら"
+  ],
+  "module": {
+    "id": "N3-M09",
+    "order": 9,
+    "title": "第 9 章 · 条件假设与联动结果",
+    "overview_zh": "系统攻克中文都翻译成“如果/一……就……”的日语条件句体系，掌握前项假设性质与后项能否接主观意志句的铁律。",
+    "prerequisites_zh": "动词假定形（五段え段+ば / 一段れば）、形容词（ければ）与た形+ら变形",
+    "warmup_focus_zh": "练熟假定形（行く→行けば、高い→高ければ、いい→よければ）与「た形+ら」两套变形基本功。",
+    "key_distinctions_zh": "四大条件核心分工：「と」表自然恒常与紧接发现（后不接意志请求）；「ば」重一般条件满足；「たら」包揽单次假设与动作完成后（后项无限制）；「なら」接住对方话题提建议。"
+  },
+  "contrasts": {
+    "focus_zh": "四大条件核心分工：「と」表自然恒常与紧接发现（后不接意志请求）；「ば」重一般条件满足；「たら」包揽单次假设与动作完成后（后项无限制）；「なら」接住对方话题提建议。",
+    "rows": [
+      {
+        "id": "gr-n3-1043",
+        "pattern": "ば～ほど",
+        "structure": "动词ば形 + 动词辞書形 + ほど / い形容词ければ + い形容词い + ほど",
+        "meaning_zh": "越……越……",
+        "nuance_zh": "前后通常使用同一个词或同类表达。",
+        "caution_zh": "不要漏掉后面的「ほど」；只有ば形不能构成这个比例表达。",
+        "example_jp": "練習すればするほど、発音が自然になります。",
+        "example_zh": "越练习，发音就越自然。"
+      },
+      {
+        "id": "gr-n3-325",
+        "pattern": "とすると",
+        "structure": "普通形/名词 + とすると",
+        "meaning_zh": "假设……的话",
+        "nuance_zh": "常用于推理和确认可能性。",
+        "caution_zh": "不要把它当简单时间条件。",
+        "example_jp": "彼の話が本当だとすると、計画を変える必要があります。",
+        "example_zh": "如果他说的是真的，就有必要改变计划。"
+      },
+      {
+        "id": "gr-n3-326",
+        "pattern": "とすれば",
+        "structure": "普通形/名词 + とすれば",
+        "meaning_zh": "如果……的话；假如……",
+        "nuance_zh": "和「とすると」接近，但更常用于说话人的推论。",
+        "caution_zh": "前项应是可作为前提的内容。",
+        "example_jp": "この資料が正しいとすれば、結論は変わります。",
+        "example_zh": "如果这份资料是正确的，结论就会改变。"
+      },
+      {
+        "id": "gr-n3-327",
+        "pattern": "としたら",
+        "structure": "普通形/名词 + としたら",
+        "meaning_zh": "如果……的话；假如……",
+        "nuance_zh": "比「とすれば」更口语一些。",
+        "caution_zh": "不要和已经确定发生的时间条件混同。",
+        "example_jp": "一週間休みが取れるとしたら、海外へ行きたいです。",
+        "example_zh": "如果能休一周，我想去国外。"
+      }
+    ]
+  },
   "counts": {
     "vocab": 30,
-    "grammar": 1,
+    "grammar": 4,
     "kanji": 7
   },
   "grammar": [
     {
-      "id": "gr-n3-1299",
-      "title": "さて",
-      "theme": "话题转换",
-      "structure": "さて + 句子",
-      "meaning_zh": "那么；接下来",
-      "explanation_zh": "用于转换话题、开始新的说明或进入正题。",
-      "usage_note_zh": "常用于演讲、文章、会议和说明中，语气比突然换话题更自然。",
-      "example_jp": "さて、次に試験当日の持ち物について説明します。",
-      "example_zh": "那么，接下来说明考试当天需要携带的物品。",
-      "common_mistake_zh": "不要把它当作普通的「そして」；它有整理话题、重新开始的感觉。",
-      "memory_tip_zh": "说完一段，整理一下进入下一段。"
+      "id": "gr-n3-1043",
+      "title": "ば～ほど",
+      "theme": "条件与假设",
+      "structure": "动词ば形 + 动词辞書形 + ほど / い形容词ければ + い形容词い + ほど",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词辞书形（基本形） + ば～ほど"
+        },
+        {
+          "pos": "名词（若可接）",
+          "rule": "本句型主要接动词原形"
+        }
+      ],
+      "meaning_zh": "越……越……",
+      "explanation_zh": "「ば～ほど」表示前项程度提高，后项也随之变化。",
+      "usage_note_zh": "前后通常使用同一个词或同类表达。",
+      "example_jp": "練習すればするほど、発音が自然になります。",
+      "example_zh": "越练习，发音就越自然。",
+      "common_mistake_zh": "不要漏掉后面的「ほど」；只有ば形不能构成这个比例表达。",
+      "memory_tip_zh": "前面升高，后面跟着变。"
+    },
+    {
+      "id": "gr-n3-325",
+      "title": "とすると",
+      "theme": "条件与假设",
+      "structure": "普通形/名词 + とすると",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + とすると"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + とすると"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + とすると"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + とすると"
+        }
+      ],
+      "meaning_zh": "假设……的话",
+      "explanation_zh": "「とすると」把前项作为假设，然后推出判断或结果。",
+      "usage_note_zh": "常用于推理和确认可能性。",
+      "example_jp": "彼の話が本当だとすると、計画を変える必要があります。",
+      "example_zh": "如果他说的是真的，就有必要改变计划。",
+      "common_mistake_zh": "不要把它当简单时间条件。",
+      "memory_tip_zh": "把「名词 + とすると」当作固定块记住，再用例句「明日も雨だとすると、遠足は延期になります。」替换关键词练习。先记接续，再记语感。"
+    },
+    {
+      "id": "gr-n3-326",
+      "title": "とすれば",
+      "theme": "条件与假设",
+      "structure": "普通形/名词 + とすれば",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + とすれば"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + とすれば"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + とすれば"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + とすれば"
+        }
+      ],
+      "meaning_zh": "如果……的话；假如……",
+      "explanation_zh": "「とすれば」在某个假设基础上进行判断、推论或评价。",
+      "usage_note_zh": "和「とすると」接近，但更常用于说话人的推论。",
+      "example_jp": "この資料が正しいとすれば、結論は変わります。",
+      "example_zh": "如果这份资料是正确的，结论就会改变。",
+      "common_mistake_zh": "前项应是可作为前提的内容。",
+      "memory_tip_zh": "把「名词 + とすれば」当作固定块记住，再用例句「この話が本当だとすれば、大きな問題です。」替换关键词练习。先记接续，再记语感。"
+    },
+    {
+      "id": "gr-n3-327",
+      "title": "としたら",
+      "theme": "条件与假设",
+      "structure": "普通形/名词 + としたら",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + としたら"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + としたら"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + としたら"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + としたら"
+        }
+      ],
+      "meaning_zh": "如果……的话；假如……",
+      "explanation_zh": "「としたら」提出假设，并在该假设下说出想法或结果。",
+      "usage_note_zh": "比「とすれば」更口语一些。",
+      "example_jp": "一週間休みが取れるとしたら、海外へ行きたいです。",
+      "example_zh": "如果能休一周，我想去国外。",
+      "common_mistake_zh": "不要和已经确定发生的时间条件混同。",
+      "memory_tip_zh": "把「名词 + としたら」当作固定块记住，再用例句「一人で行くとしたら、早めに出発した方がいいです。」替换关键词练习。先记接续，再记语感。"
     }
   ],
   "vocab": [
-    {
-      "id": "45aa3b4b69",
-      "word": "起こる",
-      "reading": "おこる",
-      "pitch": "",
-      "pos": [
-        "v5r",
-        "vi"
-      ],
-      "meaning_zh": "动1 发生，引起",
-      "meanings_en": [
-        "to occur",
-        "to happen"
-      ],
-      "example": {
-        "ja": "あとで起こったことはなお悪かった。",
-        "furigana": "あとで{起|お}こったことはなお{悪|わる}かった。",
-        "en": "What followed was still worse."
-      }
-    },
-    {
-      "id": "5c39a99fa2",
-      "word": "誘う",
-      "reading": "さそう",
-      "pitch": "⓪",
-      "pos": [
-        "v5u",
-        "vt"
-      ],
-      "meaning_zh": "【他动1】邀请；引诱，诱发",
-      "meanings_en": [
-        "to invite",
-        "to ask",
-        "to tempt"
-      ],
-      "example": {
-        "ja": "ウラウラとした日差しに誘われて、眠りに落ちた。",
-        "furigana": "ウラウラとした{日差|ひざ}しに{誘|さそ}われて、{眠|ねむ}りに{落|お}ちた。",
-        "en": "The soft, gentle sunlight beckoned me to sleep."
-      }
-    },
     {
       "id": "58c5df73fd",
       "word": "取れる",
@@ -75,12 +200,27 @@
         "v1",
         "vi"
       ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动2】脱落，掉下来；需要（时间）；解除，消除",
       "meanings_en": [
         "to come off",
         "to be taken off",
         "to be removed"
       ],
+      "clean_collocation": {
+        "ja": "それが 取れる",
+        "kana": "それが とれる",
+        "zh": "某物脱落，掉下来（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "取れます",
+        "te": "取れて",
+        "ta": "取れた",
+        "nai": "取れない"
+      },
       "example": {
         "ja": "オリーブの実から油が取れます。",
         "furigana": "オリーブの{実|み}から{油|あぶら}が{取|と}れます。",
@@ -88,317 +228,764 @@
       }
     },
     {
-      "id": "7b4c98a742",
-      "word": "申し込む",
-      "reading": "もうしこむ",
-      "pitch": "",
+      "id": "5a0d393100",
+      "word": "救う",
+      "reading": "すくう",
+      "pitch": "⓪",
       "pos": [
-        "v5m",
+        "v5u",
         "vt"
       ],
-      "meaning_zh": "名词 预约；提出；申请",
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【他动1】救，救助；救济；挽救",
       "meanings_en": [
-        "to apply for",
-        "to make an application"
+        "to rescue from",
+        "to help out of"
       ],
+      "clean_collocation": {
+        "ja": "それを 救う",
+        "kana": "それを すくう",
+        "zh": "救，救助某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "救います",
+        "te": "救って",
+        "ta": "救った",
+        "nai": "救わない"
+      },
       "example": {
-        "ja": "あなたはあの勤め口に申し込むべきだ。",
-        "furigana": "あなたはあの{勤|つと}め{口|ぐち}に{申|もう}し{込|こ}むべきだ。",
-        "en": "You should apply for that post."
+        "ja": "その犬は少女の命を救った。",
+        "furigana": "その{犬|いぬ}は{少女|しょうじょ}の{命|いのち}を{救|すく}った。",
+        "en": "The dog saved the girl's life."
       }
     },
     {
-      "id": "823d4cdf65",
-      "word": "苦しい",
-      "reading": "くるしい",
-      "pitch": "",
+      "id": "6fcfd8b60b",
+      "word": "論じる",
+      "reading": "ろんじる",
+      "pitch": "⓪",
       "pos": [
-        "adj-i"
+        "v1",
+        "vt"
       ],
-      "meaning_zh": "形容动词 痛苦，苦",
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【他动2】论述，阐明；争论，辩论",
       "meanings_en": [
-        "painful",
-        "difficult"
+        "to argue",
+        "to discuss",
+        "to debate"
       ],
+      "clean_collocation": {
+        "ja": "それを 論じる",
+        "kana": "それを ろんじる",
+        "zh": "论述，阐明某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "論じます",
+        "te": "論じて",
+        "ta": "論じた",
+        "nai": "論じない"
+      },
       "example": {
-        "ja": "苦しい、やめろ。",
-        "furigana": "{苦|くる}しい、やめろ。",
-        "en": "It's so painful. Stop it!"
+        "ja": "その問題を自由に論じた。",
+        "furigana": "その{問題|もんだい}を{自由|じゆう}に{論|ろん}じた。",
+        "en": "We discussed the problem freely."
       }
     },
     {
-      "id": "978071c13d",
-      "word": "莫大",
-      "reading": "ばくだい",
-      "pitch": "",
+      "id": "b8f720cf6d",
+      "word": "燃える",
+      "reading": "もえる",
+      "pitch": "⓪",
+      "pos": [
+        "v1",
+        "vi"
+      ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【自动2】燃烧，着火",
+      "meanings_en": [
+        "to burn"
+      ],
+      "clean_collocation": {
+        "ja": "それが 燃える",
+        "kana": "それが もえる",
+        "zh": "某物燃烧，着火（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "燃えます",
+        "te": "燃えて",
+        "ta": "燃えた",
+        "nai": "燃えない"
+      },
+      "example": {
+        "ja": "火がぼんぼん燃えている。",
+        "furigana": "{火|ひ}がぼんぼん{燃|も}えている。",
+        "en": "The fire is burning furiously."
+      }
+    },
+    {
+      "id": "6765fe103a",
+      "word": "自動",
+      "reading": "じどう",
+      "pitch": "⓪",
+      "pos": [
+        "adj-no",
+        "n"
+      ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】自动",
+      "meanings_en": [
+        "automatic",
+        "self-motion"
+      ],
+      "clean_collocation": {
+        "ja": "自動な こと",
+        "kana": "じどうな こと",
+        "zh": "automatic的事（加な修饰）",
+        "particle": "な"
+      },
+      "example": {
+        "ja": "彼女は自動式の洗濯機をもっている。",
+        "furigana": "",
+        "en": "She has an automatic washing machine."
+      }
+    },
+    {
+      "id": "ba9c96795d",
+      "word": "ハンサム",
+      "reading": "ハンサム",
+      "pitch": "①",
       "pos": [
         "adj-na"
       ],
-      "meaning_zh": "形容动词 大量，莫大",
-      "meanings_en": [
-        "enormous",
-        "vast"
+      "pos_badge_zh": "な形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "（handsome）①【ナ形】英俊的，潇洒的",
+      "meanings_en": [
+        "handsome"
+      ],
+      "clean_collocation": {
+        "ja": "ハンサムな こと",
+        "kana": "ハンサムな こと",
+        "zh": "（handsome）①英俊的，潇洒的的事（加な修饰）",
+        "particle": "な"
+      },
+      "forms": {
+        "polite": "ハンサムです",
+        "te": "ハンサムで",
+        "ta": "ハンサムでした",
+        "nai": "ハンサムじゃない"
+      },
       "example": {
-        "ja": "ジョンは莫大な財産を相続した。",
-        "furigana": "",
-        "en": "John inherited a large fortune."
+        "ja": "あのハンサムな男の子を見て。",
+        "furigana": "あのハンサムな{男|おとこ}の{子|こ}を{見|み}て。",
+        "en": "Look at that good-looking boy."
       }
     },
     {
-      "id": "a8a06b3e15",
-      "word": "男の人",
-      "reading": "おとこのひと",
-      "pitch": "",
+      "id": "086990d912",
+      "word": "機械",
+      "reading": "きかい",
+      "pitch": "②",
       "pos": [
-        "exp",
         "n"
       ],
-      "meaning_zh": "",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】机器，机械",
       "meanings_en": [
-        "man"
+        "machine",
+        "mechanism"
       ],
+      "clean_collocation": {
+        "ja": "この 機械",
+        "kana": "この きかい",
+        "zh": "这个机器，机械（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "若い男の人がドアの前で歌っています。",
-        "furigana": "{若|わか}い{男|おとこ}の{人|ひと}がドアの{前|#1392580}で{歌|うた}っています。",
-        "en": "A young man is singing in front of the door."
+        "ja": "彼はその新しい機械を試してみた。",
+        "furigana": "{彼|かれ}はその{新|あたら}しい{機械|きかい}を{試|ため}してみた。",
+        "en": "He tried out that new machine."
       }
     },
     {
-      "id": "d90edf318b",
-      "word": "それと",
-      "reading": "それと",
-      "pitch": "",
-      "pos": [
-        "conj"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "and then",
-        "in addition to that",
-        "also"
-      ],
-      "example": {
-        "ja": "それと俺がホモだとしたら、罪になるわけ？",
-        "furigana": "それと{俺|おれ}がホモだとしたら、{罪|つみ}になるわけ？",
-        "en": "And if I were gay, would that be a crime?"
-      }
-    },
-    {
-      "id": "379f6158b5",
-      "word": "まさに",
-      "reading": "まさに",
-      "pitch": "1",
-      "pos": [
-        "adv"
-      ],
-      "meaning_zh": "副词 正是，真正是，的确，实在，确实",
-      "meanings_en": [
-        "correctly",
-        "surely"
-      ],
-      "example": {
-        "ja": "あなたの電話が鳴ったときまさに出かけようとするところだった。",
-        "furigana": "あなたの{電話|でんわ}が{鳴|な}ったときまさに{出|で}かけようとするところだった。",
-        "en": "I was about to leave when you telephoned."
-      }
-    },
-    {
-      "id": "9b83e5a1d0",
-      "word": "維持",
-      "reading": "いじ",
+      "id": "12c19005ea",
+      "word": "正午",
+      "reading": "しょうご",
       "pitch": "",
       "pos": [
         "n",
-        "vs",
-        "vt"
+        "adv"
       ],
-      "meaning_zh": "动3 维持，保持",
+      "pos_badge_zh": "副词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "名词 正午",
       "meanings_en": [
-        "maintenance",
-        "preservation"
+        "noon",
+        "mid-day"
       ],
+      "clean_collocation": {
+        "ja": "この 正午",
+        "kana": "この しょうご",
+        "zh": "这个正午（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "この車の維持は高くつく。",
-        "furigana": "この{車|くるま}の{維持|いじ}は{高|たか}くつく。",
-        "en": "It is expensive running this car."
+        "ja": "彼は正午までここにいるでしょう。",
+        "furigana": "{彼|かれ}は{正午|しょうご}までここにいるでしょう。",
+        "en": "He'll be here until noon."
       }
     },
     {
-      "id": "e0e4e819c0",
-      "word": "王",
-      "reading": "おう",
-      "pitch": "1",
+      "id": "1dc344813d",
+      "word": "県",
+      "reading": "けん",
+      "pitch": "①",
       "pos": [
         "n",
         "n-suf"
       ],
-      "meaning_zh": "专 王",
-      "meanings_en": [
-        "king",
-        "ruler",
-        "sovereign"
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "【名】（日本行政区划）县",
+      "meanings_en": [
+        "prefecture"
+      ],
+      "clean_collocation": {
+        "ja": "この 県",
+        "kana": "この けん",
+        "zh": "这个（日本行政区划）县（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "彼らは王の殺害をたくらんでいる。",
-        "furigana": "{彼|かれ}らは{王|おう}の{殺害|さつがい}をたくらんでいる。",
-        "en": "They are plotting to kill the king."
+        "ja": "チューリップは、私たちの県の県花です。",
+        "furigana": "チューリップは、{私|わたし}たちの{県|けん}の{県花|けんか}です。",
+        "en": "Tulips are our prefecture's official flower."
       }
     },
     {
-      "id": "26c040c009",
-      "word": "刀",
-      "reading": "かたな",
-      "pitch": "③",
+      "id": "2c62d0aba0",
+      "word": "行き",
+      "reading": "いき",
+      "pitch": "",
       "pos": [
         "n"
       ],
-      "meaning_zh": "【名】刀，大刀",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "",
       "meanings_en": [
-        "sword",
-        "saber",
-        "knife"
+        "going"
       ],
+      "clean_collocation": {
+        "ja": "この 行き",
+        "kana": "この いき",
+        "zh": "这个going（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "その刀は王子にふさわしい。",
-        "furigana": "その{刀|かたな}は{王子|おうじ}にふさわしい。",
-        "en": "That sword is fit for a prince."
+        "ja": "私は歯医者行きを延ばさねばならない。",
+        "furigana": "",
+        "en": "I must postpone going to the dentist."
       }
     },
     {
-      "id": "4209a354cb",
-      "word": "企業",
-      "reading": "きぎょう",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】企业",
-      "meanings_en": [
-        "enterprise",
-        "undertaking"
-      ],
-      "example": {
-        "ja": "私は彼ともどもその企業に参加した。",
-        "furigana": "{私|わたし}は{彼|かれ}ともどもその{企業|きぎょう}に{参加|さんか}した。",
-        "en": "I share with him in the enterprise."
-      }
-    },
-    {
-      "id": "ebafd320d0",
-      "word": "行儀",
-      "reading": "ぎょうぎ",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】举止，礼貌",
-      "meanings_en": [
-        "manners"
-      ],
-      "example": {
-        "ja": "彼女は行儀が極めて上品である。",
-        "furigana": "{彼女|かのじょ}は{行儀|ぎょうぎ}が{極|きわ}めて{上品|じょうひん}である。",
-        "en": "She is quite decent in conduct."
-      }
-    },
-    {
-      "id": "f002b6a695",
-      "word": "劇場",
-      "reading": "げきじょう",
-      "pitch": "⓪",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】剧场，剧院",
-      "meanings_en": [
-        "theatre",
-        "playhouse"
-      ],
-      "example": {
-        "ja": "さあ劇場に着いたぜ。",
-        "furigana": "さあ{劇場|げきじょう}に{着|つ}いたぜ。",
-        "en": "Here we are at the theater."
-      }
-    },
-    {
-      "id": "d9f933bfc3",
-      "word": "混雑",
-      "reading": "こんざつ",
+      "id": "30f0623cca",
+      "word": "爆発",
+      "reading": "ばくはつ",
       "pitch": "",
       "pos": [
         "n",
         "vs",
         "vi"
       ],
-      "meaning_zh": "动3 混乱，杂乱，拥挤",
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 爆发",
       "meanings_en": [
-        "confusion",
-        "congestion"
+        "explosion",
+        "detonation",
+        "eruption"
       ],
+      "clean_collocation": {
+        "ja": "爆発を する",
+        "kana": "ばくはつを する",
+        "zh": "进行爆发（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "爆発します",
+        "te": "爆発して",
+        "ta": "爆発した",
+        "nai": "爆発しない"
+      },
       "example": {
-        "ja": "その道は車で混雑している。",
-        "furigana": "その{道|みち}は{車|くるま}で{混雑|こんざつ}している。",
-        "en": "The roads are jammed with cars."
+        "ja": "そのニュースは彼の怒りを爆発させた。",
+        "furigana": "そのニュースは{彼|かれ}の{怒|いか}りを{爆発|ばくはつ}させた。",
+        "en": "The news caused him to explode with anger."
       }
     },
     {
-      "id": "64d280f093",
-      "word": "失望",
-      "reading": "しつぼう",
+      "id": "3a7b01e5d4",
+      "word": "論争",
+      "reading": "ろんそう",
       "pitch": "⓪",
       "pos": [
         "n",
         "vs",
         "vi"
       ],
-      "meaning_zh": "【名·自动3】失望",
-      "meanings_en": [
-        "disappointment",
-        "despair"
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "【名·自动3】争论，争辩",
+      "meanings_en": [
+        "controversy",
+        "dispute"
+      ],
+      "clean_collocation": {
+        "ja": "論争を する",
+        "kana": "ろんそうを する",
+        "zh": "进行争论，争辩（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "論争します",
+        "te": "論争して",
+        "ta": "論争した",
+        "nai": "論争しない"
+      },
       "example": {
-        "ja": "私はその結果に失望した。",
-        "furigana": "{私|わたし}はその{結果|けっか}に{失望|しつぼう}した。",
-        "en": "I was disappointed at the results."
+        "ja": "彼は論争すべきことを投げ与えてくるだろう。",
+        "furigana": "{彼|かれ}は{論争|ろんそう}すべきことを{投|な}げ{与|あた}えてくるだろう。",
+        "en": "He will cast me a bone to pick."
       }
     },
     {
-      "id": "8d570a517c",
-      "word": "職業",
-      "reading": "しょくぎょう",
+      "id": "3f77054caf",
+      "word": "輪",
+      "reading": "わ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 环，圆圈",
+      "meanings_en": [
+        "ring",
+        "hoop",
+        "circle"
+      ],
+      "clean_collocation": {
+        "ja": "この 輪",
+        "kana": "この わ",
+        "zh": "这个环，圆圈（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "お父さんは煙草の煙でたくさん輪を作れる。",
+        "furigana": "お{父|とう}さんは{煙草|たばこ}の{煙|けむり}でたくさん{輪|わ}を{作|つく}れる。",
+        "en": "Dad can blow many smoke rings."
+      }
+    },
+    {
+      "id": "5d54acd27e",
+      "word": "海外",
+      "reading": "かいがい",
+      "pitch": "①",
+      "pos": [
+        "n",
+        "adj-no"
+      ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】海外，国外",
+      "meanings_en": [
+        "foreign",
+        "abroad",
+        "overseas"
+      ],
+      "clean_collocation": {
+        "ja": "この 海外",
+        "kana": "この かいがい",
+        "zh": "这个海外，国外（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "君はどれくらいよく海外に行きますか。",
+        "furigana": "",
+        "en": "How often do you go abroad?"
+      }
+    },
+    {
+      "id": "6711714ac5",
+      "word": "資源",
+      "reading": "しげん",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名】资源",
+      "meanings_en": [
+        "resources"
+      ],
+      "clean_collocation": {
+        "ja": "この 資源",
+        "kana": "この しげん",
+        "zh": "这个资源（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "海は各種の資源を与えてくれる。",
+        "furigana": "{海|うみ}は{各種|かくしゅ}の{資源|しげん}を{与|あた}えてくれる。",
+        "en": "The ocean affords various kinds of resources."
+      }
+    },
+    {
+      "id": "6b381a57b1",
+      "word": "自然",
+      "reading": "しぜん",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名·ナ形】大自然；自然，不做作",
+      "meanings_en": [
+        "nature",
+        "spontaneous"
+      ],
+      "clean_collocation": {
+        "ja": "この 自然",
+        "kana": "この しぜん",
+        "zh": "这个大自然（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "夫婦が愛し合うのは全く自然である。",
+        "furigana": "{夫婦|ふうふ}が{愛|あい}し{合|あ}うのは{全|まった}く{自然|しぜん}である。",
+        "en": "It is quite natural the couple should love each other."
+      }
+    },
+    {
+      "id": "73db783ef8",
+      "word": "巣",
+      "reading": "す",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 巢，巢穴",
+      "meanings_en": [
+        "nest",
+        "rookery",
+        "breeding place"
+      ],
+      "clean_collocation": {
+        "ja": "この 巣",
+        "kana": "この す",
+        "zh": "这个巢，巢穴（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "鳥の巣が見られるかもしれない。",
+        "furigana": "{鳥|とり}の{巣|す}が{見|み}られるかもしれない。",
+        "en": "We may be able to see birds' nests."
+      }
+    },
+    {
+      "id": "778765a79e",
+      "word": "角",
+      "reading": "つの",
+      "pitch": "①",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "【名】角；拐弯，拐角",
+      "meanings_en": [
+        "horn"
+      ],
+      "clean_collocation": {
+        "ja": "この 角",
+        "kana": "この つの",
+        "zh": "这个角（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "カタツムリがすっと角を出した。",
+        "furigana": "カタツムリがすっと{角|つの}を{出|だ}した。",
+        "en": "The snail shot out its horns."
+      }
+    },
+    {
+      "id": "7b2ac42cba",
+      "word": "発行",
+      "reading": "はっこう",
+      "pitch": "⓪",
+      "pos": [
+        "n",
+        "vs",
+        "vt"
+      ],
+      "pos_badge_zh": "名词 / サ变动词（他动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
+      "meaning_zh": "【名·他动3】发行（出版物、纸币）",
+      "meanings_en": [
+        "issue (publications)"
+      ],
+      "clean_collocation": {
+        "ja": "発行を する",
+        "kana": "はっこうを する",
+        "zh": "进行发行（出版物、纸币）（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "発行します",
+        "te": "発行して",
+        "ta": "発行した",
+        "nai": "発行しない"
+      },
+      "example": {
+        "ja": "この地方新聞は週に１回発行される。",
+        "furigana": "",
+        "en": "This local newspaper is published once a week."
+      }
+    },
+    {
+      "id": "86d6931c5b",
+      "word": "週間",
+      "reading": "しゅうかん",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍",
+        "长音拉满两拍"
+      ],
+      "meaning_zh": "【名】一周，一个星期",
+      "meanings_en": [
+        "week",
+        "weekly"
+      ],
+      "clean_collocation": {
+        "ja": "この 週間",
+        "kana": "この しゅうかん",
+        "zh": "这个一周，一个星期（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "もう２週間たったら帰ります。",
+        "furigana": "もう２{週間|しゅうかん}たったら{帰|かえ}ります。",
+        "en": "I will be back in another two weeks."
+      }
+    },
+    {
+      "id": "b52e17197f",
+      "word": "必死",
+      "reading": "ひっし",
+      "pitch": "⓪",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
+      "meaning_zh": "【名·ナ形】拼命",
+      "meanings_en": [
+        "inevitable death",
+        "desperation",
+        "frantic"
+      ],
+      "clean_collocation": {
+        "ja": "この 必死",
+        "kana": "この ひっし",
+        "zh": "这个拼命（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "彼は名声を守ろうと必死だった。",
+        "furigana": "{彼|かれ}は{名声|めいせい}を{守|まも}ろうと{必死|ひっし}だった。",
+        "en": "He was desperate to defend his reputation."
+      }
+    },
+    {
+      "id": "b5b2724a2f",
+      "word": "発展",
+      "reading": "はってん",
+      "pitch": "⓪",
+      "pos": [
+        "n",
+        "vs",
+        "vi"
+      ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍",
+        "拨音（ん）占满一拍"
+      ],
+      "meaning_zh": "【名·自动3】发展",
+      "meanings_en": [
+        "development",
+        "growth"
+      ],
+      "clean_collocation": {
+        "ja": "発展を する",
+        "kana": "はってんを する",
+        "zh": "进行发展（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "発展します",
+        "te": "発展して",
+        "ta": "発展した",
+        "nai": "発展しない"
+      },
+      "example": {
+        "ja": "商業は都市の発展をもたらした。",
+        "furigana": "{商業|しょうぎょう}は{都市|とし}の{発展|はってん}をもたらした。",
+        "en": "Commerce led to the development of cities."
+      }
+    },
+    {
+      "id": "be007a1109",
+      "word": "虫歯",
+      "reading": "むしば",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名词 蛀牙，虫牙，龋齿",
+      "meanings_en": [
+        "cavity",
+        "tooth decay",
+        "decayed tooth"
+      ],
+      "clean_collocation": {
+        "ja": "この 虫歯",
+        "kana": "この むしば",
+        "zh": "这个蛀牙，虫牙，龋齿（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "どうも虫歯のようです。",
+        "furigana": "どうも{虫歯|むしば}のようです。",
+        "en": "I think I have a decayed tooth."
+      }
+    },
+    {
+      "id": "c3a05b3d90",
+      "word": "眺め",
+      "reading": "ながめ",
       "pitch": "3",
       "pos": [
         "n"
       ],
-      "meaning_zh": "名词 职业",
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
+      "meaning_zh": "名 景色，风景",
       "meanings_en": [
-        "occupation",
-        "business"
+        "scene",
+        "view",
+        "prospect"
       ],
+      "clean_collocation": {
+        "ja": "この 眺め",
+        "kana": "この ながめ",
+        "zh": "这个景色，风景（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "婦人に開放されている職業は多い。",
-        "furigana": "{婦人|ふじん}に{開放|かいほう}されている{職業|しょくぎょう}は{多|おお}い。",
-        "en": "There are many careers open to women."
+        "ja": "眺めのよい部屋をお願いします。",
+        "furigana": "{眺|なが}めのよい{部屋|へや}をお{願|ねが}いします。",
+        "en": "I'd like a room with a good view."
       }
     },
     {
-      "id": "d39e3de050",
-      "word": "順番",
-      "reading": "じゅんばん",
-      "pitch": "0",
+      "id": "c9a230646c",
+      "word": "衛星",
+      "reading": "えいせい",
+      "pitch": "",
       "pos": [
         "n"
       ],
-      "meaning_zh": "名词 顺序，次序",
-      "meanings_en": [
-        "turn (in line)",
-        "order of things"
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
       ],
+      "meaning_zh": "",
+      "meanings_en": [
+        "satellite"
+      ],
+      "clean_collocation": {
+        "ja": "この 衛星",
+        "kana": "この えいせい",
+        "zh": "这个satellite（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
-        "ja": "私たちは彼の順番をわざと飛ばした。",
+        "ja": "衛星は今軌道に乗っている。",
         "furigana": "",
-        "en": "We skipped his turn on purpose."
+        "en": "The satellite is now in orbit."
       }
     },
     {
@@ -411,11 +998,28 @@
         "vs",
         "vt"
       ],
+      "pos_badge_zh": "名词 / サ变动词（他动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
       "meaning_zh": "【名·他动3】设计",
       "meanings_en": [
         "plan",
         "design"
       ],
+      "clean_collocation": {
+        "ja": "設計を する",
+        "kana": "せっけいを する",
+        "zh": "进行设计（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "設計します",
+        "te": "設計して",
+        "ta": "設計した",
+        "nai": "設計しない"
+      },
       "example": {
         "ja": "私の設計にしたがって、作ってもらいました。",
         "furigana": "",
@@ -423,358 +1027,290 @@
       }
     },
     {
-      "id": "c8170be9cc",
-      "word": "谷",
-      "reading": "たに",
-      "pitch": "2",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名词 山谷，山沟",
-      "meanings_en": [
-        "valley"
-      ],
-      "example": {
-        "ja": "谷は彼の呼び声でこだました。",
-        "furigana": "",
-        "en": "The valley echoed with his call."
-      }
-    },
-    {
-      "id": "5441f9df9d",
-      "word": "著者",
-      "reading": "ちょしゃ",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "【名】著者，作者",
-      "meanings_en": [
-        "author",
-        "writer"
-      ],
-      "example": {
-        "ja": "この本の著者は誰ですか。",
-        "furigana": "この{本|ほん}の{著者|ちょしゃ}は{誰|だれ}ですか。",
-        "en": "Who is the author of this book?"
-      }
-    },
-    {
-      "id": "adddc0dcc8",
-      "word": "登山",
-      "reading": "とざん",
+      "id": "f5923ebe0d",
+      "word": "結論",
+      "reading": "けつろん",
       "pitch": "",
       "pos": [
         "n",
         "vs",
         "vi"
       ],
-      "meaning_zh": "名词 登山，爬山",
-      "meanings_en": [
-        "mountain-climbing"
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
       ],
+      "meaning_zh": "名词 结论",
+      "meanings_en": [
+        "conclusion"
+      ],
+      "clean_collocation": {
+        "ja": "結論を する",
+        "kana": "けつろんを する",
+        "zh": "进行结论（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "結論します",
+        "te": "結論して",
+        "ta": "結論した",
+        "nai": "結論しない"
+      },
       "example": {
-        "ja": "その靴は登山には向かないよ。",
-        "furigana": "その{靴|くつ}は{登山|とざん}には{向|む}かないよ。",
-        "en": "Those shoes won't do for climbing."
+        "ja": "二人は同じ結論に到達した。",
+        "furigana": "{二人|ふたり}は{同|おな}じ{結論|けつろん}に{到達|とうたつ}した。",
+        "en": "The two came to the same conclusion."
       }
     },
     {
-      "id": "413bbde60b",
-      "word": "野",
-      "reading": "の",
-      "pitch": "",
+      "id": "f998ef10bc",
+      "word": "ラケット",
+      "reading": "ラケット",
+      "pitch": "②",
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍"
+      ],
+      "meaning_zh": "（racket）②【名】球拍",
+      "meanings_en": [
+        "paddle",
+        "racket"
+      ],
+      "clean_collocation": {
+        "ja": "この ラケット",
+        "kana": "この ラケット",
+        "zh": "这个（racket）②球拍（名词配格助词）",
+        "particle": "の"
+      },
+      "example": {
+        "ja": "好きなラケットを選びなさい。",
+        "furigana": "",
+        "en": "Choose your favorite racket."
+      }
+    },
+    {
+      "id": "823b048f98",
+      "word": "じゃあ",
+      "reading": "じゃあ",
+      "pitch": "",
+      "pos": [
+        "conj"
+      ],
+      "pos_badge_zh": "接续词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "",
       "meanings_en": [
-        "field"
+        "well",
+        "well then"
       ],
+      "clean_collocation": {
+        "ja": "じゃあ",
+        "kana": "じゃあ",
+        "zh": "well",
+        "particle": ""
+      },
       "example": {
-        "ja": "この野バラは甘い香りを放つ。",
-        "furigana": "この{野|の}バラは{甘|あま}い{香|かお}りを{放|はな}つ。",
-        "en": "This wild rose gives off a sweet scent."
+        "ja": "「安いですね。じゃあ10ヤードください」小娘が答えた。",
+        "furigana": "「{安|やす}いですね。じゃあ10ヤードください」{小娘|こむすめ}が{答|こた}えた。",
+        "en": "\"That's cheap. I'll take ten yards,\" the girl answered."
       }
     },
     {
-      "id": "908a7a4f49",
-      "word": "膝",
-      "reading": "ひざ",
+      "id": "91e25df095",
+      "word": "かもしれない",
+      "reading": "かもしれない",
       "pitch": "",
       "pos": [
-        "n"
+        "exp"
       ],
+      "pos_badge_zh": "常用表达",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "",
       "meanings_en": [
-        "knee",
-        "lap"
+        "may",
+        "might",
+        "perhaps"
       ],
+      "clean_collocation": {
+        "ja": "かもしれない",
+        "kana": "かもしれない",
+        "zh": "may",
+        "particle": ""
+      },
       "example": {
-        "ja": "膝の上にナプキンを広げなさい。",
-        "furigana": "{膝|ひざ}の{上|うえ}にナプキンを{広|ひろ}げなさい。",
-        "en": "Lay the napkin across your lap."
-      }
-    },
-    {
-      "id": "56e2434245",
-      "word": "文明",
-      "reading": "ぶんめい",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "名词 文明",
-      "meanings_en": [
-        "civilization",
-        "culture"
-      ],
-      "example": {
-        "ja": "１９世紀は白人文明の時代だった。",
-        "furigana": "１９{世紀|せいき}は{白人|はくじん}{文明|ぶんめい}の{時代|じだい}だった。",
-        "en": "The nineteenth century was the age of the white man's civilization."
-      }
-    },
-    {
-      "id": "e866d19dae",
-      "word": "無視",
-      "reading": "むし",
-      "pitch": "①",
-      "pos": [
-        "n",
-        "vs",
-        "vt"
-      ],
-      "meaning_zh": "【名·他动3】无视，忽视",
-      "meanings_en": [
-        "disregard",
-        "ignore"
-      ],
-      "example": {
-        "ja": "彼はすべての申し込みを無視した。",
-        "furigana": "{彼|かれ}はすべての{申|もう}し{込|こ}みを{無視|むし}した。",
-        "en": "He set all offers aside."
-      }
-    },
-    {
-      "id": "aa98da380d",
-      "word": "読み",
-      "reading": "よみ",
-      "pitch": "",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "",
-      "meanings_en": [
-        "reading"
-      ],
-      "example": {
-        "ja": "飛ばし読みをしてはいけません。",
-        "furigana": "{飛|と}ばし{読|よ}みをしてはいけません。",
-        "en": "You shouldn't skip in reading."
-      }
-    },
-    {
-      "id": "4aef785a50",
-      "word": "コピー",
-      "reading": "コピー",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "（copy）①【名·他动3】复印",
-      "meanings_en": [
-        "a (photo)copy",
-        "blurb on a book jacket"
-      ],
-      "example": {
-        "ja": "このページをコピーして下さい。",
-        "furigana": "このページをコピーして{下|くだ}さい。",
-        "en": "Please copy this page."
-      }
-    },
-    {
-      "id": "e351a6f3de",
-      "word": "プラン",
-      "reading": "プラン",
-      "pitch": "①",
-      "pos": [
-        "n"
-      ],
-      "meaning_zh": "（plan）①【名】计划，方案",
-      "meanings_en": [
-        "plan"
-      ],
-      "example": {
-        "ja": "このプランはみんなに満足がいくものです。",
-        "furigana": "このプランはみんなに{満足|まんぞく}がいくものです。",
-        "en": "This plan is acceptable to all."
+        "ja": "あなたの言うことは正しいかもしれない。",
+        "furigana": "",
+        "en": "You could be right, I suppose."
       }
     }
   ],
   "kanji": [
     {
-      "id": "kj-n3-職",
-      "character": "職",
-      "strokes": 18,
+      "id": "kj-n3-機",
+      "character": "機",
+      "strokes": 16,
       "onyomi": [
-        "ショク",
-        "ソク"
+        "キ"
+      ],
+      "kunyomi": [
+        "はた"
+      ],
+      "meanings": [
+        "loom",
+        "mechanism",
+        "machine",
+        "airplane"
+      ],
+      "words": [
+        "飛行機",
+        "機会",
+        "機械",
+        "機関",
+        "機嫌"
+      ]
+    },
+    {
+      "id": "kj-n3-資",
+      "character": "資",
+      "strokes": 13,
+      "onyomi": [
+        "シ"
       ],
       "kunyomi": [],
       "meanings": [
-        "post",
-        "employment",
-        "work"
+        "assets",
+        "resources",
+        "capital",
+        "funds"
       ],
       "words": [
-        "職",
-        "就職",
-        "職業",
-        "職人",
-        "教職"
+        "資源",
+        "資本",
+        "資料",
+        "資格",
+        "資金"
       ]
     },
     {
-      "id": "kj-n3-番",
-      "character": "番",
+      "id": "kj-n3-争",
+      "character": "争",
+      "strokes": 6,
+      "onyomi": [
+        "ソウ"
+      ],
+      "kunyomi": [
+        "あらそ.う",
+        "いか.でか"
+      ],
+      "meanings": [
+        "contend",
+        "dispute",
+        "argue"
+      ],
+      "words": [
+        "競争",
+        "戦争",
+        "論争",
+        "争う",
+        "争い"
+      ]
+    },
+    {
+      "id": "kj-n3-歯",
+      "character": "歯",
       "strokes": 12,
       "onyomi": [
-        "バン"
+        "シ"
       ],
       "kunyomi": [
-        "つが.い"
+        "よわい",
+        "は",
+        "よわ.い",
+        "よわい.する"
       ],
       "meanings": [
-        "turn",
-        "number in a series"
+        "tooth",
+        "cog"
       ],
       "words": [
-        "交番",
-        "番号",
-        "番組",
-        "番",
-        "順番"
+        "歯",
+        "歯医者",
+        "虫歯",
+        "歯車",
+        "歯磨き"
       ]
     },
     {
-      "id": "kj-n3-望",
-      "character": "望",
-      "strokes": 11,
+      "id": "kj-n3-歳",
+      "character": "歳",
+      "strokes": 13,
       "onyomi": [
-        "ボウ",
-        "モウ"
+        "サイ",
+        "セイ"
       ],
       "kunyomi": [
-        "のぞ.む",
-        "もち"
+        "とし",
+        "とせ",
+        "よわい"
       ],
       "meanings": [
-        "ambition",
-        "full moon",
-        "hope",
-        "desire"
+        "year-end",
+        "age",
+        "occasion",
+        "opportunity"
       ],
       "words": [
-        "希望",
-        "失望",
-        "望み",
-        "望む",
-        "望遠鏡"
+        "二十歳",
+        "万歳",
+        "歳"
       ]
     },
     {
-      "id": "kj-n3-申",
-      "character": "申",
-      "strokes": 5,
+      "id": "kj-n3-因",
+      "character": "因",
+      "strokes": 6,
       "onyomi": [
-        "シン"
+        "イン"
       ],
       "kunyomi": [
-        "もう.す",
-        "もう.し-",
-        "さる"
+        "よ.る",
+        "ちな.む"
       ],
       "meanings": [
-        "have the honor to",
-        "sign of the monkey",
-        "3-5PM",
-        "ninth sign of Chinese zodiac"
+        "cause",
+        "factor",
+        "be associated with",
+        "depend on"
       ],
       "words": [
-        "申す",
-        "申し上げる",
-        "申し訳",
-        "申し込む",
-        "申請"
+        "原因",
+        "要因"
       ]
     },
     {
-      "id": "kj-n3-登",
-      "character": "登",
-      "strokes": 12,
+      "id": "kj-n3-耳",
+      "character": "耳",
+      "strokes": 6,
       "onyomi": [
-        "トウ",
-        "ト",
-        "ドウ",
-        "ショウ",
-        "チョウ"
+        "ジ"
       ],
       "kunyomi": [
-        "のぼ.る",
-        "あ.がる"
+        "みみ"
       ],
       "meanings": [
-        "ascend",
-        "climb up"
+        "ear"
       ],
       "words": [
-        "登る",
-        "登山",
-        "登場",
-        "登校",
-        "登録"
-      ]
-    },
-    {
-      "id": "kj-n3-雑",
-      "character": "雑",
-      "strokes": 14,
-      "onyomi": [
-        "ザツ",
-        "ゾウ"
-      ],
-      "kunyomi": [
-        "まじ.える",
-        "まじ.る"
-      ],
-      "meanings": [
-        "miscellaneous"
-      ],
-      "words": [
-        "雑誌",
-        "複雑",
-        "混雑",
-        "雑音",
-        "雑巾"
-      ]
-    },
-    {
-      "id": "kj-n3-膝",
-      "character": "膝",
-      "strokes": 15,
-      "onyomi": [
-        "シツ"
-      ],
-      "kunyomi": [
-        "ひざ"
-      ],
-      "meanings": [
-        "knee",
-        "lap"
-      ],
-      "words": [
-        "膝"
+        "耳",
+        "初耳",
+        "耳鼻科"
       ]
     }
   ]

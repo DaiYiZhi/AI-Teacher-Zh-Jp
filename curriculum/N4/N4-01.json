@@ -2,9 +2,82 @@
   "unit_id": "N4-01",
   "level": "N4",
   "order": 1,
+  "module_id": "N4-M01",
+  "module_order": 1,
+  "module_title": "第 1 章 · 判断描摹与句法骨架",
   "theme": "说明情况与礼貌求助",
   "title": "说明情况与礼貌求助（～んです・～たら・礼貌请求）",
+  "featured_grammar": [
+    "〜んです",
+    "〜てくれませんか",
+    "たら",
+    "から"
+  ],
   "lesson_guide": "curriculum/N4/lesson-01-explaining-and-asking-help.md",
+  "module": {
+    "id": "N4-M01",
+    "order": 1,
+    "title": "第 1 章 · 判断描摹与句法骨架",
+    "overview_zh": "围绕日语最核心的“A は B です/だ”判断骨架展开，厘清客观陈述、句尾语气确认与说明背景（～んです / わけだ / というものだ）的层次。",
+    "prerequisites_zh": "基础词类（名词・い形容词・な形容词・动词）识别与礼貌体/普通体概念",
+    "warmup_focus_zh": "唤醒名词・な形容词现在肯定（だ / な）与过去・否定普通形的切换，避免直接套进说明句。",
+    "key_distinctions_zh": "重点区分单纯陈述事实与带有解释背景、换言概括或主观强调语气的句末结构，死磕名词与な形容词接「な/だ/である」的接续红线。"
+  },
+  "contrasts": {
+    "focus_zh": "重点区分单纯陈述事实与带有解释背景、换言概括或主观强调语气的句末结构，死磕名词与な形容词接「な/だ/である」的接续红线。",
+    "rows": [
+      {
+        "id": "gr-n4-235",
+        "pattern": "〜んです",
+        "structure": "普通形 + んです",
+        "meaning_zh": "说明；解释原因",
+        "nuance_zh": "名词和な形容词接「なんです」。",
+        "caution_zh": "没有解释语境时不要机械添加。",
+        "example_jp": "すみません、電車が遅れたんです。",
+        "example_zh": "不好意思，是电车晚点了。"
+      },
+      {
+        "id": "gr-n4-241",
+        "pattern": "〜てくれませんか / 〜ていただけませんか",
+        "structure": "动词て形 + くれませんか / いただけませんか",
+        "meaning_zh": "能不能请你……",
+        "nuance_zh": "对朋友可用「てくれませんか」，对上级或陌生人用「ていただけませんか」更稳妥。",
+        "caution_zh": "请求句不是描述已发生的恩惠，不要和「てくれる」陈述句混同。",
+        "example_jp": "この書類を確認していただけませんか。",
+        "example_zh": "能不能请您确认这份文件？"
+      },
+      {
+        "id": "gr-n4-107",
+        "pattern": "たら",
+        "structure": "动词た形 + ら",
+        "meaning_zh": "如果……就……；某事发生后",
+        "nuance_zh": "后项可接请求、建议、意志等，使用范围很广。",
+        "caution_zh": "「たら」虽像过去形，但在条件句里不一定表示过去。",
+        "example_jp": "時間があったら、映画を見に行きましょう。",
+        "example_zh": "如果有时间，就去看电影吧。"
+      },
+      {
+        "id": "gr-n4-109",
+        "pattern": "から",
+        "structure": "普通形 + から",
+        "meaning_zh": "因为……所以……",
+        "nuance_zh": "比「ので」更口语、更直接。",
+        "caution_zh": "正式道歉或请求中，太直接的「から」有时不如「ので」柔和。",
+        "example_jp": "お腹がすいたから、何か食べたいです。",
+        "example_zh": "因为肚子饿了，所以想吃点东西。"
+      },
+      {
+        "id": "gr-n4-315",
+        "pattern": "させてください/させていただけますか",
+        "structure": "动词使役て形 + ください / いただけますか",
+        "meaning_zh": "请允许我……",
+        "nuance_zh": "常用于发言、确认、请假、联系等需要对方许可的场景。",
+        "caution_zh": "这不是请求对方做事，而是请求允许自己做事。",
+        "example_jp": "少し確認させていただけますか。",
+        "example_zh": "可以请允许我稍微确认一下吗？"
+      }
+    ]
+  },
   "counts": {
     "vocab": 27,
     "grammar": 5,
@@ -16,6 +89,24 @@
       "title": "〜んです",
       "theme": "原因与理由",
       "structure": "普通形 + んです",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + んです"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + んです"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "词干 + な + んです"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词 + な + んです（⚠️勿用だ）"
+        }
+      ],
       "meaning_zh": "说明；解释原因",
       "explanation_zh": "「んです」给句子加上解释背景或说明原因的语气。",
       "usage_note_zh": "名词和な形容词接「なんです」。",
@@ -27,8 +118,18 @@
     {
       "id": "gr-n4-241",
       "title": "〜てくれませんか / 〜ていただけませんか",
-      "theme": "授受与请求",
+      "theme": "授受与敬语",
       "structure": "动词て形 + くれませんか / いただけませんか",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词て形（～て / ～で） + てくれませんか"
+        },
+        {
+          "pos": "否定接法",
+          "rule": "动词ないで / なくて（视句型） + てくれませんか"
+        }
+      ],
       "meaning_zh": "能不能请你……",
       "explanation_zh": "这个句型用于请求对方帮忙，「いただけませんか」更礼貌。",
       "usage_note_zh": "对朋友可用「てくれませんか」，对上级或陌生人用「ていただけませんか」更稳妥。",
@@ -42,6 +143,16 @@
       "title": "たら",
       "theme": "条件与假设",
       "structure": "动词た形 + ら",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词た形（～た / ～だ） + たら"
+        },
+        {
+          "pos": "易错提醒",
+          "rule": "五段音变与て形同源（いて→いた、んで→んだ、行く→行った）"
+        }
+      ],
       "meaning_zh": "如果……就……；某事发生后",
       "explanation_zh": "「たら」用过去形接「ら」构成条件，也可表达前项完成后的下一步。",
       "usage_note_zh": "后项可接请求、建议、意志等，使用范围很广。",
@@ -55,6 +166,24 @@
       "title": "から",
       "theme": "原因与理由",
       "structure": "普通形 + から",
+      "connection_matrix": [
+        {
+          "pos": "动词",
+          "rule": "动词普通形（る/た/ない） + から"
+        },
+        {
+          "pos": "い形容词",
+          "rule": "保留词尾「い」（～い/～くない） + から"
+        },
+        {
+          "pos": "な形容词",
+          "rule": "普通形（だ） / 按句型调换 + から"
+        },
+        {
+          "pos": "名词",
+          "rule": "名词（だ） + から"
+        }
+      ],
       "meaning_zh": "因为……所以……",
       "explanation_zh": "「から」直接说明原因或理由，后项给出说话人的判断、决定或结果。",
       "usage_note_zh": "比「ので」更口语、更直接。",
@@ -66,8 +195,18 @@
     {
       "id": "gr-n4-315",
       "title": "させてください/させていただけますか",
-      "theme": "授受与请求",
+      "theme": "授受与敬语",
       "structure": "动词使役て形 + ください / いただけますか",
+      "connection_matrix": [
+        {
+          "pos": "动词（核心）",
+          "rule": "动词て形（～て / ～で） + させてください"
+        },
+        {
+          "pos": "否定接法",
+          "rule": "动词ないで / なくて（视句型） + させてください"
+        }
+      ],
       "meaning_zh": "请允许我……",
       "explanation_zh": "「させてください」请求对方允许自己做某事；「させていただけますか」更礼貌。",
       "usage_note_zh": "常用于发言、确认、请假、联系等需要对方许可的场景。",
@@ -87,10 +226,25 @@
         "v5k",
         "vi"
       ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动1】动；转动；动摇",
       "meanings_en": [
         "to move"
       ],
+      "clean_collocation": {
+        "ja": "それが 動く",
+        "kana": "それが うごく",
+        "zh": "某物动（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "動きます",
+        "te": "動いて",
+        "ta": "動いた",
+        "nai": "動かない"
+      },
       "example": {
         "ja": "まだ動くうちに売ってしまわなきゃ。",
         "furigana": "まだ{動|うご}くうちに{売|う}ってしまわなきゃ。",
@@ -107,10 +261,27 @@
         "vs",
         "vt"
       ],
+      "pos_badge_zh": "名词 / サ变动词（他动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "【名·他动3】指南；陪同游览，向导",
       "meanings_en": [
         "to guide"
       ],
+      "clean_collocation": {
+        "ja": "案内を する",
+        "kana": "あんないを する",
+        "zh": "进行指南（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "案内します",
+        "te": "案内して",
+        "ta": "案内した",
+        "nai": "案内しない"
+      },
       "example": {
         "ja": "私をあちこちに案内してください。",
         "furigana": "{私|わたし}をあちこちに{案内|あんない}してください。",
@@ -127,10 +298,27 @@
         "vs",
         "vi"
       ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "名词 故障",
       "meanings_en": [
         "to break-down"
       ],
+      "clean_collocation": {
+        "ja": "故障を する",
+        "kana": "こしょうを する",
+        "zh": "进行故障（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "故障します",
+        "te": "故障して",
+        "ta": "故障した",
+        "nai": "故障しない"
+      },
       "example": {
         "ja": "車が故障したので遅れました。",
         "furigana": "{車|くるま}が{故障|こしょう}したので{遅|おく}れました。",
@@ -145,10 +333,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】位置，场所",
       "meanings_en": [
         "location"
       ],
+      "clean_collocation": {
+        "ja": "この 場所",
+        "kana": "この ばしょ",
+        "zh": "这个位置，场所（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "このソファーは場所を取りすぎる。",
         "furigana": "このソファーは{場所|ばしょ}を{取|と}りすぎる。",
@@ -165,10 +362,25 @@
         "vi",
         "vt"
       ],
+      "pos_badge_zh": "一类动词（五段·自他）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自他动1】着急；加快",
       "meanings_en": [
         "to hurry"
       ],
+      "clean_collocation": {
+        "ja": "よく 急ぐ",
+        "kana": "よく いそぐ",
+        "zh": "经常着急",
+        "particle": ""
+      },
+      "forms": {
+        "polite": "急ぎます",
+        "te": "急いで",
+        "ta": "急いだ",
+        "nai": "急がない"
+      },
       "example": {
         "ja": "ニックはバスに間に合うように急いだ。",
         "furigana": "ニックはバスに{間|ま}に{合|あ}うように{急|いそ}いだ。",
@@ -184,10 +396,25 @@
         "v5u",
         "vt"
       ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自他动1】帮忙，帮助",
       "meanings_en": [
         "to assist"
       ],
+      "clean_collocation": {
+        "ja": "それを 手伝う",
+        "kana": "それを てつだう",
+        "zh": "帮忙，帮助某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "手伝います",
+        "te": "手伝って",
+        "ta": "手伝った",
+        "nai": "手伝わない"
+      },
       "example": {
         "ja": "いつでもお手伝いします。",
         "furigana": "",
@@ -203,10 +430,25 @@
         "v5s",
         "vt"
       ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【他动1】寻找，搜索",
       "meanings_en": [
         "to look for"
       ],
+      "clean_collocation": {
+        "ja": "それを 探す",
+        "kana": "それを さがす",
+        "zh": "寻找，搜索某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "探します",
+        "te": "探して",
+        "ta": "探した",
+        "nai": "探さない"
+      },
       "example": {
         "ja": "私は貸間を探しているところです。",
         "furigana": "{私|わたし}は{貸間|かしま}を{探|さが}しているところです。",
@@ -222,10 +464,25 @@
         "v1",
         "vt"
       ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自他动2】换车，换乘",
       "meanings_en": [
         "to change between buses or trains"
       ],
+      "clean_collocation": {
+        "ja": "それを 乗り換える",
+        "kana": "それを のりかえる",
+        "zh": "换车，换乘某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "乗り換えます",
+        "te": "乗り換えて",
+        "ta": "乗り換えた",
+        "nai": "乗り換えない"
+      },
       "example": {
         "ja": "東京駅で列車を乗り換えなさい。",
         "furigana": "{東京|とうきょう}{駅|えき}で{列車|れっしゃ}を{乗|の}り{換|か}えなさい。",
@@ -241,10 +498,25 @@
         "v1",
         "vt"
       ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【他动2】查，调查",
       "meanings_en": [
         "to investigate"
       ],
+      "clean_collocation": {
+        "ja": "それを 調べる",
+        "kana": "それを しらべる",
+        "zh": "查，调查某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "調べます",
+        "te": "調べて",
+        "ta": "調べた",
+        "nai": "調べない"
+      },
       "example": {
         "ja": "ちょっと調べてることがあるから。",
         "furigana": "ちょっと{調|しら}べてることがあるから。",
@@ -259,10 +531,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "专有词 非洲",
       "meanings_en": [
         "Africa"
       ],
+      "clean_collocation": {
+        "ja": "この アフリカ",
+        "kana": "この アフリカ",
+        "zh": "这个非洲（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "アフリカにはたくさんの自然がある。",
         "furigana": "アフリカにはたくさんの{自然|しぜん}がある。",
@@ -278,10 +559,25 @@
         "v5t",
         "vt"
       ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "动1 敲，打",
       "meanings_en": [
         "to hit"
       ],
+      "clean_collocation": {
+        "ja": "それを 打つ",
+        "kana": "それを うつ",
+        "zh": "敲，打某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "打ちます",
+        "te": "打って",
+        "ta": "打った",
+        "nai": "打たない"
+      },
       "example": {
         "ja": "８時をちょうど打ちましたね。",
         "furigana": "８{時|じ}をちょうど{打|う}ちましたね。",
@@ -297,10 +593,25 @@
         "v1",
         "vi"
       ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动2】掉，落",
       "meanings_en": [
         "to fall or drop"
       ],
+      "clean_collocation": {
+        "ja": "それが 落ちる",
+        "kana": "それが おちる",
+        "zh": "某物掉，落（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "落ちます",
+        "te": "落ちて",
+        "ta": "落ちた",
+        "nai": "落ちない"
+      },
       "example": {
         "ja": "勉強しないと試験に落ちるよ。",
         "furigana": "{勉強|べんきょう}しないと{試験|しけん}に{落|お}ちるよ。",
@@ -315,10 +626,25 @@
       "pos": [
         "adj-i"
       ],
+      "pos_badge_zh": "い形容词",
+      "cluster": "性质与状态（形容词）",
+      "phonetic_notes": [],
       "meaning_zh": "【イ形】坚硬的",
       "meanings_en": [
         "hard"
       ],
+      "clean_collocation": {
+        "ja": "とても 堅い",
+        "kana": "とても かたい",
+        "zh": "很坚硬的（い形直修）",
+        "particle": "い"
+      },
+      "forms": {
+        "polite": "堅いです",
+        "te": "堅くて",
+        "ta": "堅かった",
+        "nai": "堅くない"
+      },
       "example": {
         "ja": "ダイヤモンドは本来堅いものだ。",
         "furigana": "",
@@ -334,10 +660,19 @@
         "n",
         "adj-no"
       ],
+      "pos_badge_zh": "名词（の修饰）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】季节",
       "meanings_en": [
         "season"
       ],
+      "clean_collocation": {
+        "ja": "この 季節",
+        "kana": "この きせつ",
+        "zh": "这个季节（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "秋は読書にもってこいの季節だ。",
         "furigana": "{秋|あき}は{読書|どくしょ}にもってこいの{季節|きせつ}だ。",
@@ -352,11 +687,20 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】经济",
       "meanings_en": [
         "finance",
         "economy"
       ],
+      "clean_collocation": {
+        "ja": "この 経済",
+        "kana": "この けいざい",
+        "zh": "这个经济（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "アメリカはサービス経済の国だ。",
         "furigana": "",
@@ -372,11 +716,20 @@
         "adv",
         "n"
       ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】最近，近来",
       "meanings_en": [
         "these days",
         "nowadays"
       ],
+      "clean_collocation": {
+        "ja": "このごろ",
+        "kana": "このごろ",
+        "zh": "最近，近来",
+        "particle": ""
+      },
       "example": {
         "ja": "このごろは読書する時間が少しはある。",
         "furigana": "このごろは{読書|どくしょ}する{時間|じかん}が{少|すこ}しはある。",
@@ -391,10 +744,19 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】文字；笔迹",
       "meanings_en": [
         "character"
       ],
+      "clean_collocation": {
+        "ja": "この 字",
+        "kana": "この じ",
+        "zh": "这个文字（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "君は字がうまいね。",
         "furigana": "{君|きみ}は{字|じ}がうまいね。",
@@ -409,10 +771,22 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "促音（っ）屏气一拍",
+        "长音拉满两拍"
+      ],
       "meaning_zh": "名 小学",
       "meanings_en": [
         "elementary school"
       ],
+      "clean_collocation": {
+        "ja": "この 小学校",
+        "kana": "この しょうがっこう",
+        "zh": "这个小学（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "あなたは小学校に通っているの？",
         "furigana": "あなたは{小学校|しょうがっこう}に{通|かよ}っているの？",
@@ -428,11 +802,28 @@
         "v5r",
         "vi"
       ],
+      "pos_badge_zh": "一类动词（五段·自动·五段特例）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [
+        "外形像一段，实为五段变形"
+      ],
       "meaning_zh": "【自动1】滑，打滑；滑行",
       "meanings_en": [
         "to slide",
         "to slip"
       ],
+      "clean_collocation": {
+        "ja": "それが 滑る",
+        "kana": "それが すべる",
+        "zh": "某物滑，打滑（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "滑ります",
+        "te": "滑って",
+        "ta": "滑った",
+        "nai": "滑らない"
+      },
       "example": {
         "ja": "来年はうまく滑れるようになるでしょう。",
         "furigana": "{来年|らいねん}はうまく{滑|すべ}れるようになるでしょう。",
@@ -447,11 +838,22 @@
       "pos": [
         "adv"
       ],
+      "pos_badge_zh": "副词",
+      "cluster": "副词与接续（功能词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "【副】那么，那样地",
       "meanings_en": [
         "so much",
         "like that"
       ],
+      "clean_collocation": {
+        "ja": "そんなに",
+        "kana": "そんなに",
+        "zh": "那么，那样地",
+        "particle": ""
+      },
       "example": {
         "ja": "でも、そんなに悪くはなかったよ。",
         "furigana": "でも、そんなに{悪|わる}くはなかったよ。",
@@ -468,10 +870,27 @@
         "vs",
         "vi"
       ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "长音拉满两拍"
+      ],
       "meaning_zh": "【名·自动3】注意，留神；提醒，警告",
       "meanings_en": [
         "caution"
       ],
+      "clean_collocation": {
+        "ja": "注意を する",
+        "kana": "ちゅういを する",
+        "zh": "进行注意，留神（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "注意します",
+        "te": "注意して",
+        "ta": "注意した",
+        "nai": "注意しない"
+      },
       "example": {
         "ja": "彼に遅れないように注意した。",
         "furigana": "{彼|かれ}に{遅|おく}れないように{注意|ちゅうい}した。",
@@ -486,11 +905,20 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [],
       "meaning_zh": "【名】道具",
       "meanings_en": [
         "tool",
         "means"
       ],
+      "clean_collocation": {
+        "ja": "この 道具",
+        "kana": "この どうぐ",
+        "zh": "这个道具（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "この道具はなんの役にもたたない。",
         "furigana": "",
@@ -507,10 +935,28 @@
         "vs",
         "vi"
       ],
+      "pos_badge_zh": "名词 / サ变动词（自动）",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍",
+        "长音拉满两拍"
+      ],
       "meaning_zh": "【名·自动3】住院",
       "meanings_en": [
         "to hospitalise"
       ],
+      "clean_collocation": {
+        "ja": "入院を する",
+        "kana": "にゅういんを する",
+        "zh": "进行住院（名+する）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "入院します",
+        "te": "入院して",
+        "ta": "入院した",
+        "nai": "入院しない"
+      },
       "example": {
         "ja": "入院しなければいけませんか。",
         "furigana": "{入院|にゅういん}しなければいけませんか。",
@@ -525,10 +971,21 @@
       "pos": [
         "n"
       ],
+      "pos_badge_zh": "名词",
+      "cluster": "场景核心词（名词）",
+      "phonetic_notes": [
+        "拨音（ん）占满一拍"
+      ],
       "meaning_zh": "【名】（电视或广播）节目",
       "meanings_en": [
         "television or radio program"
       ],
+      "clean_collocation": {
+        "ja": "この 番組",
+        "kana": "この ばんぐみ",
+        "zh": "这个（电视或广播）节目（名词配格助词）",
+        "particle": "の"
+      },
       "example": {
         "ja": "今晩どんな番組がありますか。",
         "furigana": "{今晩|こんばん}どんな{番組|ばんぐみ}がありますか。",
@@ -544,10 +1001,25 @@
         "v5r",
         "vi"
       ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动1】变胖",
       "meanings_en": [
         "to become fat"
       ],
+      "clean_collocation": {
+        "ja": "それが 太る",
+        "kana": "それが ふとる",
+        "zh": "某物变胖（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "太ります",
+        "te": "太って",
+        "ta": "太った",
+        "nai": "太らない"
+      },
       "example": {
         "ja": "あまり太ったのでカラーの前が合わなかった。",
         "furigana": "あまり{太|ふと}ったのでカラーの{前|#1392580}が{合|あ}わなかった。",
@@ -563,10 +1035,25 @@
         "v1",
         "vt"
       ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【他动2】找到，发现",
       "meanings_en": [
         "to discover"
       ],
+      "clean_collocation": {
+        "ja": "それを 見つける",
+        "kana": "それを みつける",
+        "zh": "找到，发现某物（他动配を）",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "見つけます",
+        "te": "見つけて",
+        "ta": "見つけた",
+        "nai": "見つけない"
+      },
       "example": {
         "ja": "ぼくはこの本を古本屋で見つけた。",
         "furigana": "ぼくはこの{本|ほん}を{古本屋|ふるほんや}で{見|み}つけた。",
@@ -582,10 +1069,25 @@
         "v1",
         "vi"
       ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "动作与活用（动词）",
+      "phonetic_notes": [],
       "meaning_zh": "【自动2】变脏，被污染",
       "meanings_en": [
         "to get dirty"
       ],
+      "clean_collocation": {
+        "ja": "それが 汚れる",
+        "kana": "それが よごれる",
+        "zh": "某物变脏，被污染（自动配が）",
+        "particle": "が"
+      },
+      "forms": {
+        "polite": "汚れます",
+        "te": "汚れて",
+        "ta": "汚れた",
+        "nai": "汚れない"
+      },
       "example": {
         "ja": "この部屋の空気は汚れている。",
         "furigana": "この{部屋|へや}の{空気|くうき}は{汚|よご}れている。",
@@ -643,25 +1145,29 @@
       ]
     },
     {
-      "id": "kj-n4-院",
-      "character": "院",
-      "strokes": 10,
+      "id": "kj-n4-急",
+      "character": "急",
+      "strokes": 9,
       "onyomi": [
-        "イン"
+        "キュウ"
       ],
-      "kunyomi": [],
+      "kunyomi": [
+        "いそ.ぐ",
+        "いそ.ぎ",
+        "せ.く"
+      ],
       "meanings": [
-        "Inst.",
-        "institution",
-        "temple",
-        "mansion"
+        "hurry",
+        "emergency",
+        "sudden",
+        "steep"
       ],
       "words": [
-        "病院",
-        "退院",
-        "入院",
-        "寺院",
-        "大学院"
+        "急",
+        "急ぐ",
+        "急行",
+        "特急",
+        "急激"
       ]
     },
     {
@@ -717,67 +1223,52 @@
       ]
     },
     {
-      "id": "kj-n4-重",
-      "character": "重",
-      "strokes": 9,
+      "id": "kj-n4-朝",
+      "character": "朝",
+      "strokes": 12,
       "onyomi": [
-        "ジュウ",
         "チョウ"
       ],
       "kunyomi": [
-        "え",
-        "おも.い",
-        "おも.り",
-        "おも.なう",
-        "かさ.ねる",
-        "かさ.なる",
-        "おも"
+        "あさ"
       ],
       "meanings": [
-        "heavy",
-        "important",
-        "esteem",
-        "respect"
+        "morning",
+        "dynasty",
+        "regime",
+        "epoch"
       ],
       "words": [
-        "重い",
-        "貴重",
-        "重視",
-        "重大",
-        "重要"
+        "朝",
+        "今朝",
+        "毎朝",
+        "朝ごはん",
+        "朝寝坊"
       ]
     },
     {
-      "id": "kj-n4-悪",
-      "character": "悪",
-      "strokes": 11,
+      "id": "kj-n4-歩",
+      "character": "歩",
+      "strokes": 8,
       "onyomi": [
-        "アク",
-        "オ"
+        "ホ",
+        "ブ",
+        "フ"
       ],
       "kunyomi": [
-        "わる.い",
-        "わる-",
-        "あ.し",
-        "にく.い",
-        "-にく.い",
-        "ああ",
-        "いずくに",
-        "いずくんぞ",
-        "にく.む"
+        "ある.く",
+        "あゆ.む"
       ],
       "meanings": [
-        "bad",
-        "vice",
-        "rascal",
-        "false"
+        "walk",
+        "counter for steps"
       ],
       "words": [
-        "悪い",
-        "悪魔",
-        "悪口",
-        "意地悪",
-        "悪"
+        "歩く",
+        "散歩",
+        "進歩",
+        "歩道",
+        "歩"
       ]
     },
     {

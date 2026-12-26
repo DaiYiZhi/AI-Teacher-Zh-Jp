@@ -12,6 +12,7 @@ from english_tts import PromptCacheError
 from engine import (
     ClassroomSpeech,
     DATA,
+    ja_asr_backend,
     ja_kanji_to_kana,
     ja_reading_tokens,
     ja_tts_backend,
@@ -21,6 +22,7 @@ from engine import (
     synthesize_bilingual_wav,
     warm_local_voice,
     warm_voices,
+    zhja_asr_backend,
 )
 
 HOST, PORT = "127.0.0.1", 18765
@@ -58,7 +60,17 @@ class SpeechHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self.reply(200, {"ready": True, "service": "openmaic-japanese-speech", "jaTts": ja_tts_backend()})
+            models_dir = getattr(getattr(self.server, "engine", None), "models", None)
+            self.reply(
+                200,
+                {
+                    "ready": True,
+                    "service": "openmaic-japanese-speech",
+                    "jaTts": ja_tts_backend(),
+                    "jaAsr": ja_asr_backend(models_dir),
+                    "zhjaAsr": zhja_asr_backend(models_dir),
+                },
+            )
         elif self.path == "/v1/voices":
             self.reply(200, list_local_voices())
         else:
@@ -83,11 +95,13 @@ class SpeechHandler(BaseHTTPRequestHandler):
                         payload = raw
                 elif size > max_limit:
                     return self.reply(413, {"error": "Payload exceeds limit"})
+                warm_kwargs = {"release_heavy": True} if payload.get("releaseHeavy") else {}
                 result = warm_local_voice(
                     voice=payload.get("voice", ""),
                     zh_voice=payload.get("zhVoice", ""),
                     ja_voice=payload.get("jaVoice", ""),
                     engine_name=payload.get("engine", ""),
+                    **warm_kwargs,
                 )
                 status = 202 if result.get("status") == "warming" else 200
                 return self.reply(status, result)
@@ -129,11 +143,15 @@ class SpeechHandler(BaseHTTPRequestHandler):
                       for p in form.iter_parts()}
             if self.path == "/v1/audio/transcriptions":
                 model = fields.get("model", b"sensevoice").decode("utf-8", "ignore").strip().lower()
-                if model and not (model == "sensevoice" or model.startswith("whisper")):
-                    raise ValueError("This service provides sensevoice and whisper-compatible local ASR")
+                if model and not (model == "sensevoice" or model.startswith(("whisper", "parakeet", "funasr"))):
+                    raise ValueError("This service provides sensevoice, funasr-nano, parakeet-ja, and whisper-compatible local ASR")
                 lang = fields.get("language", b"auto").decode().lower().split("-")[0]
                 if lang not in ("auto", "zh", "ja", "zhja", "ja_zh", "en", "ko", "yue"):
                     lang = "auto"
+                if model.startswith("parakeet") and lang == "auto":
+                    lang = "ja"
+                elif model.startswith("funasr") and lang == "auto":
+                    lang = "zhja"
                 audio = pcm_audio(fields.get("file", b""))
                 return self.reply(200, {"text": self.server.engine.transcribe(audio, lang)})
             text = fields.get("referenceText", b"").decode().strip()

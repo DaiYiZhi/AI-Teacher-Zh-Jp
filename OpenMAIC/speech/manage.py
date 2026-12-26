@@ -24,6 +24,8 @@ PORTABLE = WEB_SERVER.is_file() or (ROOT / "runtime" / "python").is_dir()
 PYTHON = (ROOT / "runtime" / "python" / "python.exe" if PORTABLE
           else ENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
 SENSE = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07"
+PARAKEET_JA = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt_ctc-0.6b-ja-35000-int8/resolve/bef18eb066808c90bd0f5df5be685767b0732de8"
+FUNASR_NANO = "csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30/resolve/6f16bd378457e13f36ccf3910df9017f96c346fb"
 PHONES = "air-air/japanese-hubert-base-phoneme-ctc-v4-ONNX/resolve/a36617c5fbf7cfde02caa067716961c03cf4d87e"
 MANDARIN = "csukuangfj/vits-melo-tts-zh_en/resolve/a0d5c6a264c0ef92d70d8661d8cc502d79627cd6"
 FILES = (
@@ -33,6 +35,18 @@ FILES = (
     ("vocab.json", PHONES + "/vocab.json", "9c5c09049b351bf19479c84c646c69dd3f6fa12c2030b4318215ba4458211b05"),
 ) + tuple(("mandarin/" + name, MANDARIN + "/" + name, digest) for name, digest in
           json.loads((HERE / "mandarin-files.json").read_text(encoding="utf-8")).items())
+PARAKEET_FILES = (
+    ("model.int8.onnx", PARAKEET_JA + "/model.int8.onnx", "3addd00ef5bd1742078389e540b77394e4a508bdf2f4c9ad1b4a76d93e76598e"),
+    ("tokens.txt", PARAKEET_JA + "/tokens.txt", "732f64c53909f2620c713f4106b487d92e6f54a6915b3cd3d1dbd32f9f4f392a"),
+)
+FUNASR_NANO_FILES = (
+    ("Qwen3-0.6B/merges.txt", FUNASR_NANO + "/Qwen3-0.6B/merges.txt", "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5"),
+    ("Qwen3-0.6B/vocab.json", FUNASR_NANO + "/Qwen3-0.6B/vocab.json", "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"),
+    ("Qwen3-0.6B/tokenizer.json", FUNASR_NANO + "/Qwen3-0.6B/tokenizer.json", "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"),
+    ("embedding.int8.onnx", FUNASR_NANO + "/embedding.int8.onnx", "95e61cd0c9c3b9543339a4cf973c95c116815e745ccc1e0285cbd81f76d18644"),
+    ("encoder_adaptor.int8.onnx", FUNASR_NANO + "/encoder_adaptor.int8.onnx", "f36dea2e30fbc33b5db1d7a7265cc976c5e5586c77b042d5adb1ad27c72db422"),
+    ("llm.int8.onnx", FUNASR_NANO + "/llm.int8.onnx", "dfbf9aa3be41bccc257587f151e15c63fbe1b549f2b517f5ccd5bdce3bf4322a"),
+)
 BASE = "http://127.0.0.1:18765"
 WEB = "http://127.0.0.1:3000"
 
@@ -149,31 +163,66 @@ def valid(path, digest):
         return hashlib.file_digest(source, "sha256").hexdigest() == digest
 
 
-def download():
-    MODELS.mkdir(parents=True, exist_ok=True)
-    endpoint = os.getenv("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
-    failures = []
-    for name, remote, digest in FILES:
-        target = MODELS / name
-        if valid(target, digest):
-            print("Ready:", name, flush=True)
+def _addon_dirs(subdir):
+    return (MODELS / subdir, ROOT.parent / "data" / subdir)
+
+
+def _addon_ready(subdir, entries):
+    return any(
+        all(valid(folder / name, digest) for name, _, digest in entries)
+        for folder in _addon_dirs(subdir)
+    )
+
+
+def _addon_download_dir(subdir):
+    for folder in _addon_dirs(subdir):
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            probe = folder / ".write_probe"
+            probe.write_bytes(b"ok")
+            probe.unlink(missing_ok=True)
+            return folder
+        except OSError:
             continue
-        print("Downloading:", name, flush=True)
+    return ROOT.parent / "data" / subdir
+
+
+def _download_manifest(target_root, entries, endpoint, failures, label_prefix=""):
+    for name, remote, digest in entries:
+        label = label_prefix + name
+        target = target_root / name
+        if valid(target, digest):
+            print("Ready:", label, flush=True)
+            continue
+        print("Downloading:", label, flush=True)
         temp = None
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(prefix=target.name + ".", suffix=".part", dir=target.parent, delete=False) as out:
                 temp = Path(out.name)
-                with urllib.request.urlopen(endpoint + "/" + remote, timeout=40) as response:
+                with urllib.request.urlopen(endpoint + "/" + remote, timeout=60) as response:
                     shutil.copyfileobj(response, out, length=1024 * 1024)
             if not valid(temp, digest):
                 raise ValueError("download failed integrity check")
             temp.replace(target)
         except (ValueError, OSError) as exc:
-            failures.append(f"{name}: {exc}")
+            failures.append(f"{label}: {exc}")
         finally:
             if temp:
                 temp.unlink(missing_ok=True)
+
+
+def download():
+    MODELS.mkdir(parents=True, exist_ok=True)
+    endpoint = os.getenv("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    failures = []
+    _download_manifest(MODELS, FILES, endpoint, failures)
+    for subdir, entries in (("parakeet-ja", PARAKEET_FILES), ("funasr-nano", FUNASR_NANO_FILES)):
+        if _addon_ready(subdir, entries):
+            for name, _, _ in entries:
+                print(f"Ready: {subdir}/{name}", flush=True)
+        else:
+            _download_manifest(_addon_download_dir(subdir), entries, endpoint, failures, label_prefix=f"{subdir}/")
     if failures:
         raise RuntimeError("\n".join(failures))
 
@@ -266,6 +315,8 @@ def _run_classroom(open_browser, english, control):
         clone_py = vc_root / "env" / ("python.exe" if os.name == "nt" else "bin/python")
         gpu_model_markers = (
             vc_root / "models" / "style-bert-vits2" / "bert" / "deberta-v2-large-japanese-char-wwm" / "config.json",
+            vc_root / "models" / "s2-pro-gguf" / "fish-audio-s2-pro-Q5_K_M.gguf",
+            vc_root / "models" / "s2-pro-gguf" / "fish-audio-s2-pro-Q4_K_M.gguf",
             vc_root / "models" / "s2-pro-gguf" / "fish-audio-s2-pro-Q6_K.gguf",
             vc_root / "models" / "openaudio-s1-mini" / "model.pth",
             vc_root / "models" / "F5-TTS" / "F5TTS_v1_Base" / "model_1250000.safetensors",
@@ -295,7 +346,7 @@ def _run_classroom(open_browser, english, control):
             **os.environ,
             "JAPANESE_SPEECH_URL": BASE + "/v1",
             "ASR_FUNASR_BASE_URL": BASE + "/v1",
-            "ASR_FUNASR_MODELS": "sensevoice",
+            "ASR_FUNASR_MODELS": "sensevoice,parakeet-ja,funasr-nano",
             "TTS_LEMONADE_BASE_URL": BASE + "/v1",
             "ASR_LEMONADE_BASE_URL": BASE + "/v1",
         }

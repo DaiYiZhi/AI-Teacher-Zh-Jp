@@ -503,6 +503,30 @@ class SpeechTests(unittest.TestCase):
                         ja_voice="fish:zh_female",
                         engine_name="",
                     )
+                    conn.close()
+                    thread.join(5)
+                    m_warm.reset_mock()
+                    thread2 = threading.Thread(target=server.handle_request, daemon=True)
+                    thread2.start()
+                    conn2 = HTTPConnection(*server.server_address, timeout=10)
+                    try:
+                        release_body = json.dumps(
+                            {"zhVoice": "f5:zh_female", "jaVoice": "jf_alpha", "releaseHeavy": True}
+                        ).encode("utf-8")
+                        conn2.request("POST", "/v1/warm", release_body, {"Content-Type": "application/json"})
+                        resp2 = conn2.getresponse()
+                        self.assertEqual(resp2.status, 202)
+                        _ = resp2.read()
+                        m_warm.assert_called_once_with(
+                            voice="",
+                            zh_voice="f5:zh_female",
+                            ja_voice="jf_alpha",
+                            engine_name="",
+                            release_heavy=True,
+                        )
+                    finally:
+                        conn2.close()
+                        thread2.join(5)
             finally:
                 conn.close()
                 thread.join(5)
@@ -536,6 +560,176 @@ class SpeechTests(unittest.TestCase):
         res2 = cs.assess("言う", short_audio)
         self.assertEqual(res2["scores"]["pronScore"], 100)
         self.assertEqual(res2["recognizedText"], "いう")
+
+    def test_parakeet_ja_primary_routing_and_zhja_code_switch_guard(self):
+        self.assertEqual(engine._clean_parakeet_ja_text("切手 を 二枚 ください 。"), "切手を二枚ください。")
+        self.assertEqual(engine._clean_parakeet_ja_text("AI の 授業 です"), "AI の授業です")
+
+        cs = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        cs.phone_model = None
+        sense_calls = []
+
+        def fake_sensevoice(padded_audio, language):
+            sense_calls.append(language)
+            if language == "auto":
+                return ("切手を二枚", "ja")
+            return ("フォールバック", language)
+
+        cs._decode_sensevoice = fake_sensevoice
+        cs._decode_parakeet_ja = lambda _padded: "切手を二枚ください"
+        active_audio = np.ones(8000, dtype=np.float32) * 0.05
+
+        # Pure JA uses Parakeet-JA directly without calling SenseVoice
+        self.assertEqual(cs.transcribe(active_audio, "ja"), "切手を二枚ください")
+        self.assertEqual(sense_calls, [])
+
+        # Bilingual zhja upgrades detected Japanese speech via Parakeet-JA
+        self.assertEqual(cs.transcribe(active_audio, "zhja"), "切手を二枚ください")
+        self.assertEqual(sense_calls, ["auto"])
+
+        # Mixed ZH+JA sentence with Mandarin hints preserves SenseVoice's mixed text
+        sense_calls.clear()
+        cs._decode_sensevoice = lambda _padded, _lang: ("老师，すみません是什么意思？", "ja")
+        self.assertEqual(cs.transcribe(active_audio, "zhja"), "老师，すみません是什么意思？")
+
+        # Quiet/silent audio guard on _decode_parakeet_ja prevents TV broadcast hallucinations
+        cs_quiet = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        fake_rec = Mock()
+        cs_quiet.parakeet_ja_recognizer = lambda: fake_rec
+        self.assertEqual(cs_quiet._decode_parakeet_ja(np.zeros(8000, dtype=np.float32)), "")
+        fake_rec.create_stream.assert_not_called()
+
+        # /v1/audio/transcriptions accepts model=parakeet-ja and defaults auto language to ja
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            server.engine.models = None
+            server.engine.transcribe.return_value = "切手を二枚ください"
+            thread = threading.Thread(target=lambda: (server.handle_request(), server.handle_request()), daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=10)
+            try:
+                conn.request("GET", "/health")
+                health_resp = conn.getresponse()
+                self.assertEqual(health_resp.status, 200)
+                health_json = json.load(health_resp)
+                self.assertIn("jaAsr", health_json)
+
+                body = (
+                    b'--X\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+                    b'Content-Type: audio/wav\r\n\r\n' + wave_bytes()
+                    + b'\r\n--X\r\nContent-Disposition: form-data; name="model"\r\n\r\nparakeet-ja\r\n--X--\r\n'
+                )
+                conn.request("POST", "/v1/audio/transcriptions", body, {"Content-Type": "multipart/form-data; boundary=X"})
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.load(resp), {"text": "切手を二枚ください"})
+                self.assertEqual(server.engine.transcribe.call_args.args[1], "ja")
+            finally:
+                conn.close()
+                thread.join(5)
+
+    def test_funasr_nano_zhja_primary_and_fallback(self):
+        self.assertEqual(
+            engine._clean_funasr_nano_text("语音转写: 请问，すみません 和 ごめんなさい 有什么区别？"),
+            "请问，すみません和ごめんなさい有什么区别？",
+        )
+        cs = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        cs.phone_model = None
+        sense_called = []
+        cs._decode_sensevoice = lambda _p, lang: (sense_called.append(lang) or ("回退文本", "zh"))
+        cs._decode_funasr_nano = lambda _p: "请问，すみません和ごめんなさい有什么区别？"
+        active_audio = np.ones(8000, dtype=np.float32) * 0.05
+
+        # zhja uses Fun-ASR-Nano directly without invoking SenseVoice
+        self.assertEqual(cs.transcribe(active_audio, "zhja"), "请问，すみません和ごめんなさい有什么区别？")
+        self.assertEqual(sense_called, [])
+
+        # Silence guard prevents Qwen3 decoder hallucinations on quiet clips
+        cs_quiet = engine.ClassroomSpeech.__new__(engine.ClassroomSpeech)
+        fake_rec = Mock()
+        cs_quiet.funasr_nano_recognizer = lambda: fake_rec
+        self.assertEqual(cs_quiet._decode_funasr_nano(np.zeros(8000, dtype=np.float32)), "")
+        fake_rec.create_stream.assert_not_called()
+
+        # /v1/audio/transcriptions accepts model=funasr-nano and defaults auto language to zhja
+        with HTTPServer(("127.0.0.1", 0), SpeechHandler) as server:
+            server.engine = Mock()
+            server.engine.models = None
+            server.engine.transcribe.return_value = "我想问一下，東京は初めてなんです。"
+            thread = threading.Thread(target=lambda: (server.handle_request(), server.handle_request()), daemon=True)
+            thread.start()
+            conn = HTTPConnection(*server.server_address, timeout=10)
+            try:
+                conn.request("GET", "/health")
+                h = json.load(conn.getresponse())
+                self.assertIn("zhjaAsr", h)
+
+                body = (
+                    b'--X\r\nContent-Disposition: form-data; name="file"; filename="a.wav"\r\n'
+                    b'Content-Type: audio/wav\r\n\r\n' + wave_bytes()
+                    + b'\r\n--X\r\nContent-Disposition: form-data; name="model"\r\n\r\nfunasr-nano\r\n--X--\r\n'
+                )
+                conn.request("POST", "/v1/audio/transcriptions", body, {"Content-Type": "multipart/form-data; boundary=X"})
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.load(resp), {"text": "我想问一下，東京は初めてなんです。"})
+                self.assertEqual(server.engine.transcribe.call_args.args[1], "zhja")
+            finally:
+                conn.close()
+                thread.join(5)
+
+    def test_s2pro_multi_quant_discovery_and_hot_swap_checks(self):
+        import tempfile
+        from gpu_engines import FishS2ProEngine, HeavyGpuManager, parse_s2pro_voice_id
+
+        self.assertEqual(parse_s2pro_voice_id("s2pro:q4_k_m:zh_female"), ("q4_k_m", "zh_female"))
+        self.assertEqual(parse_s2pro_voice_id("s2pro:q5_k_m:zh_male"), ("q5_k_m", "zh_male"))
+        self.assertEqual(parse_s2pro_voice_id("s2pro:zh_female"), ("", "zh_female"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model_dir = root / "s2-pro-gguf"
+            llama_dir = root / "llama-cpp"
+            model_dir.mkdir()
+            llama_dir.mkdir()
+            exe_name = "llama-server.exe" if os.name == "nt" else "llama-server"
+            (llama_dir / exe_name).write_bytes(b"exe")
+            (model_dir / "mmproj-fish-audio-s2-pro-BF16.gguf").write_bytes(b"mm")
+            (model_dir / "fish-audio-s2-pro-Q6_K.gguf").write_bytes(b"q6")
+            (model_dir / "fish-audio-s2-pro-Q5_K_M.gguf").write_bytes(b"q5")
+            (model_dir / "fish-audio-s2-pro-Q4_K_M.gguf").write_bytes(b"q4")
+
+            mgr = HeavyGpuManager(threading.Lock())
+            s2 = FishS2ProEngine(
+                model_dir,
+                llama_dir,
+                18767,
+                mgr,
+                lambda: {"fish:zh_female": {"id": "fish:zh_female", "name": "清亮女师", "gender": "female", "custom": False}},
+                lambda _p: (np.zeros(100, dtype=np.float32), 24000),
+                lambda _a, _sr: b"wav",
+            )
+            quants = [q[0] for q in s2.available_quants()]
+            # Ordered for 8 GB VRAM safety: Q5_K_M first, then Q4_K_M, then Q6_K
+            self.assertEqual(quants, ["q5_k_m", "q4_k_m", "q6_k"])
+            # Legacy `s2pro:zh_female` defaults to Q5_K_M so 8 GB GPUs don't OOM
+            self.assertIn("Q5_K_M", s2._find_files("")[1].name)
+            self.assertIn("Q4_K_M", s2._find_files("q4_k_m")[1].name)
+            self.assertIn("Q6_K", s2._find_files("q6_k")[1].name)
+
+            zh_list, ja_list = s2.list_voices()
+            self.assertEqual(
+                [v["id"] for v in zh_list],
+                ["s2pro:q5_k_m:zh_female", "s2pro:q4_k_m:zh_female", "s2pro:q6_k:zh_female"],
+            )
+            self.assertEqual([v["id"] for v in ja_list], [v["id"] for v in zh_list])
+
+            s2._warmed = True
+            s2.active_quant = "q6_k"
+            s2._server_healthy = lambda: True
+            self.assertTrue(s2.is_voice_warmed("s2pro:q6_k:zh_female"))
+            self.assertFalse(s2.is_voice_warmed("s2pro:q4_k_m:zh_female"))
+            self.assertFalse(s2.is_voice_warmed("s2pro:q5_k_m:zh_female"))
 
 
 if __name__ == "__main__":

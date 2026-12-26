@@ -7,7 +7,7 @@
 
 ## 活跃薄弱点清单
 
-<!-- WEAK-AUTO-START updated=2026-12-11 count=0 -->
+<!-- WEAK-AUTO-START updated=2026-12-25 count=0 -->
 _当前暂无活跃薄弱点（当某词/语法 `lapse_count >= 2` 或连续两次 `Hard` 时自动上榜）。_
 <!-- WEAK-AUTO-END -->
 
