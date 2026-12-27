@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { partCount } from './hour-lesson';
 import {
@@ -134,10 +134,21 @@ export function lectureCourseCache(course: LectureCourse) {
   async function save(result: LectureCourse, overwrite = false) {
     try {
       await mkdir(dir, { recursive: true });
-      await writeFile(file, JSON.stringify(result), { flag: overwrite ? 'w' : 'wx' });
+      if (!overwrite) {
+        await writeFile(file, JSON.stringify(result), { flag: 'wx' });
+        return result;
+      }
+      // Other tabs may be reading the current lecture during AI regeneration.
+      const temp = file + '.' + randomUUID() + '.part';
+      try {
+        await writeFile(temp, JSON.stringify(result), { flag: 'wx' });
+        await rename(temp, file);
+      } finally {
+        await unlink(temp).catch(() => undefined);
+      }
       return result;
     } catch {
-      return read();
+      return overwrite ? null : read();
     }
   }
   async function clear() {

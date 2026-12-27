@@ -46,6 +46,8 @@ import {
   ReadingControls,
   ReadingProvider,
 } from '@/components/japanese-classroom/reading';
+import { useLectureTraining, TrainingResult } from './lecture-training';
+import { question, period, periods } from '@/lib/japanese-classroom/lecture-practice';
 import { BigScreenStage } from './big-screen-stage';
 import { classroomKey } from '@/lib/classroom-path';
 import {
@@ -365,18 +367,8 @@ export function LectureDesk({
   const [panel, setPanel] = useState<'settings' | 'catalog' | 'exports' | 'prep' | 'qa' | null>(
     null,
   );
-  const slides = useMemo(() => buildLectureSlides(course), [course]);
+  const baseSlides = useMemo(() => buildLectureSlides(course), [course]);
   const [slideIndex, setSlideIndex] = useState(0);
-  const activeStep =
-    view === 'bigscreen'
-      ? (slides[slideIndex]?.step ?? 'warmup')
-      : view === 'exam'
-        ? 'drills'
-        : view === 'all'
-          ? 'warmup'
-          : view;
-  const lastWorkbookStep = useRef<LectureStepId>(workbook ? activeStep : 'warmup');
-
   const [fundCategory, setFundCategory] = useState<
     'kana' | 'inflection' | 'connection' | 'scramble'
   >('kana');
@@ -391,7 +383,7 @@ export function LectureDesk({
   const [localVoices, setLocalVoices] = useState<LocalVoicesCatalog | null>(null);
   const [speakingTag, setSpeakingTag] = useState<string | null>(null);
   const speechCtl = useRef<AbortController | null>(null);
-  const [blindMode, setBlindMode] = useState(false);
+  const [blindMode, setBlindMode] = useState(true);
   const [showDialogueNotes, setShowDialogueNotes] = useState(true);
   const [expandedForms, setExpandedForms] = useState<Record<string, boolean>>({});
   const [recordingIdx, setRecordingIdx] = useState<number | null>(null);
@@ -421,6 +413,13 @@ export function LectureDesk({
   const prebakeCtl = useRef<AbortController | null>(null);
   const [srsStatus, setSrsStatus] = useState<string>('');
   const [srsBusy, setSrsBusy] = useState(false);
+  const [prepFocus, setPrepFocus] = useState('');
+  const [writing, setWriting] = useState('');
+  const [autoPrep, setAutoPrep] = useState(false);
+  const aiCountInClass = useMemo(
+    () => baseSlides.filter((s) => question(s)?.ai).length,
+    [baseSlides],
+  );
   const [progressBook, setProgressBook] = useState<LectureProgressBook>({});
 
   const qaRequest = useRef<AbortController | null>(null);
@@ -438,6 +437,24 @@ export function LectureDesk({
   const pending = useRef<AbortController | null>(null);
 
   const lessonKey = `${course.unitId}:${course.part}`;
+  const training = useLectureTraining(
+    course,
+    baseSlides,
+    slideIndex,
+    setSlideIndex,
+    bigscreen && !panel && !voiceModalOpen && !settingsSection && !busy,
+  );
+  const slides = training.slides;
+  const activeStep =
+    view === 'bigscreen'
+      ? (slides[slideIndex]?.step ?? 'warmup')
+      : view === 'exam'
+        ? 'drills'
+        : view === 'all'
+          ? 'warmup'
+          : view;
+  const lastWorkbookStep = useRef<LectureStepId>(workbook ? activeStep : 'warmup');
+
   const { config, questions, aiCount } = paper;
   const total = questions.length;
   const completed = Object.values(answers).filter((s) => s.trim()).length;
@@ -558,13 +575,27 @@ export function LectureDesk({
     [],
   );
 
-  const finishLecture = useCallback(() => {
+  const { watched, practiced, mastered, answered } = training.stats;
+  useEffect(() => {
+    if (!training.ready || !bigscreen) return;
     updateLessonProgress(lessonKey, (prev) => ({
       ...prev,
-      visitedSteps: LECTURE_STEPS.map((step) => step.id),
-      completed: true,
+      watched,
+      practiced,
+      mastered,
+      answered,
+      completed: mastered,
     }));
-  }, [lessonKey, updateLessonProgress]);
+  }, [
+    lessonKey,
+    watched,
+    practiced,
+    mastered,
+    answered,
+    training.ready,
+    bigscreen,
+    updateLessonProgress,
+  ]);
 
   // The URL always identifies the paper and the view that are actually on screen.
   useEffect(() => {
@@ -580,7 +611,7 @@ export function LectureDesk({
   // Track visited steps in independent lecture progress book
   useEffect(() => {
     if (workbook && !fullView) lastWorkbookStep.current = activeStep;
-    if (fullView) return;
+    if (!workbook || fullView) return;
     updateLessonProgress(lessonKey, (prev) => ({
       ...prev,
       visitedSteps: prev.visitedSteps.includes(activeStep)
@@ -654,7 +685,20 @@ export function LectureDesk({
         const lines: SpeechLine[] = isJaOnlyMode
           ? pt.jaOnlyNarration.map((n) => ({ lang: 'ja' as const, text: n.ja }))
           : pt.teacherNarration;
-        await speak(lines, localOk, ctl.signal, voicePrefs);
+        await speak(
+          [
+            ...lines,
+            ...pt.examples
+              .slice(1)
+              .flatMap((m) => [
+                { lang: 'ja' as const, text: m.ja },
+                ...(isJaOnlyMode ? [] : [{ lang: 'zh' as const, text: m.zh }]),
+              ]),
+          ],
+          localOk,
+          ctl.signal,
+          voicePrefs,
+        );
       }
     } catch {
       /* aborted */
@@ -739,7 +783,8 @@ export function LectureDesk({
     }
   }
 
-  function recordDrillCheck(drill: LectureDrill, ok: boolean) {
+  function recordDrillCheck(drill: LectureDrill, ok: boolean, written?: string) {
+    if (written !== undefined) setDrillAnswers((prev) => ({ ...prev, [drill.id]: written }));
     setDrillChecked((prev) => ({ ...prev, [drill.id]: true }));
     updateLessonProgress(lessonKey, (prev) => ({
       ...prev,
@@ -757,7 +802,7 @@ export function LectureDesk({
           kind: drill.itemKind,
           rating: 'again',
           note: `大课基本功薄弱（${drill.category}）`,
-          lastMistake: `${drill.prompt.ja} → 误答：${drillAnswers[drill.id] || '未填'}`,
+          lastMistake: `${drill.prompt.ja} → 误答：${written || drillAnswers[drill.id] || '未填'}`,
         },
       }));
     }
@@ -795,15 +840,23 @@ export function LectureDesk({
         part: targetPart,
         variant: 1,
       };
+      const prepareOnSwitch = autoPrep && view !== 'exam';
+      if (prepareOnSwitch) setWriting('正在检查新讲次的 AI 课程…');
       const [courseRes, paperRes] = await Promise.all([
         askTeacher<GeneratedCourse>(
           'lecture-script',
-          { unitId: targetUnitId, part: targetPart, engine: 'local', preferCachedAi: true },
-          ctl.signal,
+          prepareOnSwitch
+            ? { unitId: targetUnitId, part: targetPart, engine: 'ai', fullPrep: true, stream: true }
+            : { unitId: targetUnitId, part: targetPart, engine: 'local', preferCachedAi: true },
+          AbortSignal.any([ctl.signal, AbortSignal.timeout(290000)]),
+          { onProgress: setWriting },
         ),
         askTeacher<GeneratedPaper>('lecture', { ...nextConfig, engine: 'local' }, ctl.signal),
       ]);
       if (ctl.signal.aborted) return;
+      setPrepFocus('');
+      if (courseRes.notice) setNotice(courseRes.notice);
+      setNoticeIsError(!!courseRes.aiFailed);
       setCourse(courseRes.course);
       setPaper(paperRes.paper);
       setDraft(nextConfig);
@@ -816,7 +869,7 @@ export function LectureDesk({
       setPronError('');
       setExpandedForms({});
       setFundCategory('kana');
-      setBlindMode(false);
+      setBlindMode(true);
       setShowDialogueNotes(true);
       setSlideIndex(0);
       lastWorkbookStep.current = 'warmup';
@@ -832,6 +885,7 @@ export function LectureDesk({
         setNotice(err instanceof Error ? err.message : '切换大课讲次失败，请重试。');
       }
     } finally {
+      setWriting('');
       pending.current = null;
       setBusy(undefined);
     }
@@ -845,6 +899,7 @@ export function LectureDesk({
     const ctl = new AbortController();
     pending.current = ctl;
     setBusy('course-ai');
+    setWriting('正在读取本讲教案…');
     setNotice('');
     setNoticeIsError(false);
     try {
@@ -854,13 +909,26 @@ export function LectureDesk({
           unitId: course.unitId,
           part: course.part,
           engine: 'ai',
+          fullPrep: true,
+          stream: true,
+          focus: prepFocus.trim() || undefined,
           ...(opts?.force ? { force: true } : {}),
         },
-        AbortSignal.any([ctl.signal, AbortSignal.timeout(120000)]),
+        AbortSignal.any([ctl.signal, AbortSignal.timeout(290000)]),
+        { onProgress: setWriting },
       );
       if (ctl.signal.aborted) return null;
-      setSlideIndex(0);
-      setCourse(res.course);
+      if (!res.aiFailed) {
+        setSlideIndex(0);
+        setCourse(res.course);
+        setDrillAnswers({});
+        setDrillChecked({});
+        setPronResults({});
+        setMissedMap({});
+        setQaTurns([]);
+        setQaFocus('');
+        setPrepFocus('');
+      }
       setNoticeIsError(Boolean(res.aiFailed));
       if (!opts?.keepNoticeQuietOnSuccess || res.aiFailed) {
         setNotice(res.notice || '已完成 AI 深度备课。');
@@ -877,6 +945,7 @@ export function LectureDesk({
       }
       return null;
     } finally {
+      setWriting('');
       pending.current = null;
       setBusy(undefined);
     }
@@ -979,16 +1048,8 @@ export function LectureDesk({
       force: false,
       keepNoticeQuietOnSuccess: true,
     });
-    const effectiveCourse = aiCourse ?? course;
-    await runAudioPrebake(effectiveCourse, false);
-    if (!aiCourse) {
-      // Preserve warning if AI prep fell back while audio pre-bake succeeded
-      setNotice((prev) =>
-        prev
-          ? `AI 讲义备课未生效（请检查「课堂设置 → 模型设置」中的对话模型配置），已先为当前讲义完成固定示范语音预制。`
-          : prev,
-      );
-    }
+    if (!aiCourse) return;
+    await runAudioPrebake(aiCourse, false);
   }
 
   async function handleClearPrebakeCache() {
@@ -1070,7 +1131,6 @@ export function LectureDesk({
     updateLessonProgress(lessonKey, (prev) => ({
       ...prev,
       bestExamScore: Math.max(prev.bestExamScore ?? 0, pct),
-      completed: true,
     }));
 
     // Collect exam mistakes and automatically sync to SRS weak pool in local owner mode
@@ -1255,6 +1315,10 @@ export function LectureDesk({
   ).length;
   const missedList = Object.values(missedMap);
   const stepIndex = LECTURE_STEPS.findIndex((s) => s.id === activeStep);
+  function startTraining(id: string) {
+    training.jump(id);
+    navigate('bigscreen');
+  }
   const showStep = (id: LectureStepId) => fullView || activeStep === id;
 
   return (
@@ -1270,7 +1334,11 @@ export function LectureDesk({
           openVoices={() => setVoiceModalOpen(true)}
           openModel={() => setSettingsSection('providers')}
         >
-          <button type="button" onClick={() => setPanel('catalog')} disabled={!!busy}>
+          <button
+            type="button"
+            onClick={() => setPanel('catalog')}
+            disabled={!!busy || !training.ready}
+          >
             <Layers size={15} />
             课程目录
           </button>
@@ -1358,12 +1426,41 @@ export function LectureDesk({
                 统考
               </button>
             </div>
+            {view !== 'exam' && (
+              <button
+                type="button"
+                className={styles.aiPlanButton}
+                onClick={() => setPanel('prep')}
+                disabled={!training.ready || Boolean(busy && busy !== 'course-ai')}
+              >
+                <Sparkles size={15} />
+                {busy === 'course-ai'
+                  ? '正在备课…'
+                  : course.program
+                    ? 'AI 课程 · ' + aiCountInClass + ' 项课堂任务'
+                    : 'AI 整课备课'}
+              </button>
+            )}
             {busy === 'switch' ? <span role="status">正在切换讲次…</span> : <ReadingControls />}
           </div>
           {pdfError && (
             <p className={styles.note} role="alert">
               {pdfError}
             </p>
+          )}
+          {writing && panel !== 'prep' && (
+            <div className={styles.writing} role="status">
+              {writing}
+              <button
+                type="button"
+                onClick={() => {
+                  pending.current?.abort();
+                  setNotice('已停止备课，保留当前讲义。');
+                }}
+              >
+                停止备课
+              </button>
+            </div>
           )}
           {notice && panel !== 'prep' && (
             <div
@@ -1390,11 +1487,12 @@ export function LectureDesk({
               projectorWide={projectorWide}
               suspended={panel !== null || voiceModalOpen || settingsSection !== null || !!busy}
               onToggleProjectorWide={() => setProjectorWide((v) => !v)}
-              key={lessonKey + ':' + Boolean(course.aiEnhanced)}
+              key={training.version}
               slides={slides}
               slideIdx={slideIndex}
-              setSlideIdx={setSlideIndex}
-              onLectureFinished={finishLecture}
+              setSlideIdx={training.turn}
+              run={training}
+              onGrade={recordDrillCheck}
               onSwitchToWorkbook={() => navigate('drills')}
             />
           ) : (
@@ -1483,6 +1581,37 @@ export function LectureDesk({
                     </nav>
                   )}
 
+                  <details className={styles.trainingIndex}>
+                    <summary>
+                      课堂练习 · 个人已答 {answered} / {training.stats.count}　查看分组与错题
+                    </summary>
+                    <TrainingResult run={training} go={startTraining} />
+                    {periods.map(([name], i) => (
+                      <div key={name}>
+                        <strong>{name}</strong>
+                        {slides.map((s, j) => {
+                          const d = question(s);
+                          if (!d || period(s) !== i) return null;
+                          const mark = training.log.answers[d.id]?.mark;
+                          return (
+                            <button type="button" key={s.id} onClick={() => startTraining(d.id)}>
+                              {j + 1} · {s.title}{' '}
+                              {mark
+                                ? {
+                                    correct: '已答对',
+                                    wrong: '需巩固',
+                                    self: '已自评',
+                                    again: '需加练',
+                                    shown: '已看',
+                                    group: '齐答',
+                                  }[mark]
+                                : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </details>
                   {/* STEP 0: 旧知衔接与前置变形唤醒 */}
                   {showStep('warmup') && (
                     <section className={styles.stageSection} aria-label="第0步 导学与前置变形唤醒">
@@ -1930,6 +2059,10 @@ export function LectureDesk({
                       </div>
 
                       {course.grammar.points.map((pt) => {
+                        const microDrill =
+                          Object.values(course.program?.tasks ?? {}).find(
+                            (d) => d.itemId === pt.id && d.round === 'guided' && !d.open,
+                          ) ?? pt.microDrill;
                         const isBoardSpeaking = speakingTag === `grammar-${pt.id}`;
                         return (
                           <div
@@ -2072,13 +2205,13 @@ export function LectureDesk({
 
                               <div className={styles.microDrillWrap}>
                                 <InlineDrillCard
-                                  drill={pt.microDrill}
-                                  answer={drillAnswers[pt.microDrill.id] ?? ''}
-                                  checked={Boolean(drillChecked[pt.microDrill.id])}
+                                  drill={microDrill}
+                                  answer={drillAnswers[microDrill.id] ?? ''}
+                                  checked={Boolean(drillChecked[microDrill.id])}
                                   onAnswerChange={(v) =>
-                                    setDrillAnswers((p) => ({ ...p, [pt.microDrill.id]: v }))
+                                    setDrillAnswers((p) => ({ ...p, [microDrill.id]: v }))
                                   }
-                                  onCheck={(ok) => recordDrillCheck(pt.microDrill, ok)}
+                                  onCheck={(ok) => recordDrillCheck(microDrill, ok)}
                                 />
                               </div>
                             </div>
@@ -2184,8 +2317,8 @@ export function LectureDesk({
                           </div>
                         </div>
                         <p style={{ fontSize: 13, color: 'var(--muted)' }}>
-                          场景：{course.dialogue.sceneZh}（建议第 1
-                          遍开启「盲听遮罩」听录音答下方主旨题，第 2 遍看逐句拆解，第 3
+                          {blindMode ? '先看问题，听两位说话人的原话。' : course.dialogue.sceneZh}
+                          （建议第 1 遍开启「盲听遮罩」听录音答下方主旨题，第 2 遍看逐句拆解，第 3
                           遍点单句「跟读评测」校准促音与拨音。）
                         </p>
                       </div>
@@ -2521,7 +2654,6 @@ export function LectureDesk({
                           type="button"
                           className={styles.primary}
                           onClick={() => {
-                            updateLessonProgress(lessonKey, (p) => ({ ...p, completed: true }));
                             const nextPart = course.part < course.partCount ? course.part + 1 : 1;
                             const currIdx = units.findIndex((u) => u.id === course.unitId);
                             const nextUnit =
@@ -2531,7 +2663,7 @@ export function LectureDesk({
                             void switchLesson(nextUnit, nextPart);
                           }}
                         >
-                          标记本讲学完 · 进入下一讲 <ArrowRight size={14} />
+                          进入下一讲 <ArrowRight size={14} />
                         </button>
                       )}
                     </div>
@@ -2576,14 +2708,78 @@ export function LectureDesk({
               {/* Block 1: AI Course Script Prep */}
               <div className={styles.prepSection}>
                 <div className={styles.prepSectionTitle}>
-                  <strong>① AI 讲义与情景课文</strong>
+                  <strong>① AI 整课备课</strong>
                   <span className={styles.prepChip} data-active={Boolean(course.aiEnhanced)}>
-                    {course.aiEnhanced ? '已完成 AI 备课' : '当前为本地标准讲义'}
+                    {course.program
+                      ? 'AI 课程 · ' + aiCountInClass + ' 项上屏'
+                      : course.aiEnhanced
+                        ? '旧版 AI 讲义'
+                        : '本地标准课'}
                   </span>
                 </div>
                 <p className={styles.prepHint}>
-                  按 {course.level} 难度编写双人对话，更新听力题、排序题和语法讲解。
+                  按 {course.level}{' '}
+                  目标生成课堂主线、语法例句、变式练习、听辨、六轮对话和测验。整课会分批调用已配置的教学模型，按项校验，缺题时保留本地练习。
                 </p>
+                <label className={styles.prepCheckInline}>
+                  <input
+                    type="checkbox"
+                    checked={autoPrep}
+                    onChange={(e) => setAutoPrep(e.target.checked)}
+                  />
+                  本次打开期间，换讲时自动备课（优先读缓存，缺少整课时会调用模型）
+                </label>
+                <label className={styles.prepFocus}>
+                  本讲侧重点（可选）
+                  <textarea
+                    rows={2}
+                    maxLength={240}
+                    value={prepFocus}
+                    disabled={!!busy}
+                    placeholder="例如，改成机场问路，反复辨析名词接续和动词否定，追问时换乘客身份。"
+                    onChange={(e) => setPrepFocus(e.target.value)}
+                  />
+                  <small>备课内容按讲次在本机服务器复用。请只写教学要求，不要填写个人信息。</small>
+                </label>
+                {writing && (
+                  <div role="status" className={styles.writing}>
+                    <Loader2 size={14} className="animate-spin" />
+                    {writing}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pending.current?.abort();
+                        setNotice('已停止备课，保留当前讲义。');
+                      }}
+                    >
+                      停止备课
+                    </button>
+                  </div>
+                )}
+                {course.program && (
+                  <div className={styles.aiOverview}>
+                    {course.program.design && <p>{course.program.design.goalZh}</p>}
+                    <strong>分组采纳情况 · 含备用回练题</strong>
+                    {course.program.groups.map((g) => (
+                      <div key={g.label}>
+                        <span>{g.label}</span>
+                        <progress value={g.accepted} max={g.planned} />
+                        <small>
+                          {g.accepted} / {g.planned}
+                        </small>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPanel(null);
+                        navigate('bigscreen');
+                      }}
+                    >
+                      进入本讲
+                    </button>
+                  </div>
+                )}
                 <div className={styles.prepBtnRow}>
                   <button
                     type="button"
@@ -2596,7 +2792,7 @@ export function LectureDesk({
                     ) : (
                       <Sparkles size={14} />
                     )}
-                    {course.aiEnhanced ? '重新生成 AI 备课讲义' : '仅生成讲义'}
+                    {course.program ? '重新生成整课' : '生成 AI 课程'}
                   </button>
                   {course.aiEnhanced && (
                     <button
@@ -2778,7 +2974,7 @@ export function LectureDesk({
                   ) : (
                     <Sparkles size={15} />
                   )}
-                  生成讲义和音频
+                  生成课程和音频
                 </button>
 
                 {prebakeBusy ? (

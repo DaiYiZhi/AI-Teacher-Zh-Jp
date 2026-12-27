@@ -35,7 +35,11 @@ async function handleShared(request: NextRequest, pathname: string) {
         : /^\/api\/(english-classroom|japanese-classroom\/(turn|plan|lesson)|pronunciation\/feedback)$/.test(
               pathname,
             ) ||
-            (pathname === '/api/japanese-classroom/lecture' &&
+            ([
+              '/api/japanese-classroom/lecture',
+              '/api/japanese-classroom/lecture-script',
+              '/api/japanese-classroom/lecture-ask',
+            ].includes(pathname) &&
               request.headers.get('x-teacher-engine') === 'ai')
           ? 'ai'
           : null;

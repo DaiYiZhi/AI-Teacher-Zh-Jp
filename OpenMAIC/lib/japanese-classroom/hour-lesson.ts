@@ -1,3 +1,5 @@
+import { lectureExamples } from './lecture-examples';
+import { practiceModels } from './lecture-variations';
 import type { DueReviewHint, Example, Exercise, Lesson, Section } from './lesson';
 import type { WorkspaceUnitFile } from './workspace-bridge';
 import { station } from './station';
@@ -298,6 +300,9 @@ export function makeUnitLesson(
         .replace(/。+/gu, '。')
         .slice(0, 380),
     }));
+  const secondExamples = scope.grammar.map((g) =>
+    practiceModels({ id: g.id }).find((e) => !e.ja.includes('[')),
+  );
   const targets = scope.grammar
     .map((g) => g.title)
     .join('、')
@@ -351,6 +356,27 @@ export function makeUnitLesson(
   const drills = special
     ? [...special.practice, ...wordBank.slice(0, Math.max(extra.length, 4))]
     : [...wordBank.slice(0, -3), ...ruleChoices, ...grammarQuestions(rules).slice(0, 3)];
+  // A separate pass after the word work, keeping the private exit quiz unseen.
+  const contrastPass: Exercise[] = scope.grammar.flatMap((g, i) => {
+    const alt = secondExamples[i];
+    if (!alt) return [];
+    const held = lectureExamples[g.id]?.[1];
+    if (held && !drills.some((q) => q.prompt.ja === held.prompt.ja))
+      return [{ ...held, itemId: g.id }];
+    const alternatives = unit.grammar.filter((o) => o.id !== g.id).map((o) => o.title);
+    const choices = [
+      ...new Set([g.title, ...alternatives, 'だけ', '前に', 'ので', 'ばかり']),
+    ].slice(0, 4);
+    return [
+      {
+        prompt: pair(alt.ja, '找出本句用来表达「' + g.meaning_zh + '」的本课句型。'),
+        choices,
+        accept: [g.title],
+        explanation: (alt.zh + ' ' + g.structure + '。' + g.common_mistake_zh).slice(0, 540),
+        itemId: g.id,
+      },
+    ];
+  });
   const exam = special?.exam ??
     intro?.exam ?? [...grammarQuestions(hearing).slice(0, 2), ...wordBank.slice(-3)];
   const previousTargets =
@@ -395,7 +421,10 @@ export function makeUnitLesson(
       ],
       rules,
       listening: hearing,
-      practice: drills,
+      practice: [
+        ...drills,
+        ...contrastPass.filter((q) => !exam.some((e) => e.prompt.ja === q.prompt.ja)),
+      ].slice(0, 32),
       exam,
       recall: (previousTargets
         ? '先不看笔记，用上节「' + previousTargets + '」说一句，再换一个说法。'

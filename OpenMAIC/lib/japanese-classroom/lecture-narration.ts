@@ -131,6 +131,74 @@ export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string):
   const answer = drill.accept[0];
   const number = drill.choices ? drill.choices.indexOf(answer) + 1 : 0;
   const question = [ja(labelJa + 'です。', labelZh + '。')];
+  if (drill.audioOnly) {
+    const line = ja(drill.audioOnly, null);
+    return [
+      cue([line], [line], {
+        blindLabel: '听原声 · 先作答，再看文字',
+        pauseKind: 'think',
+        revealAnswer: false,
+      }),
+      cue(
+        [ja('もう一度確認しましょう。', '再核对一次。'), ja(drill.audioOnly, drill.explanation)],
+        [zh('再听一次。'), ja(drill.audioOnly, drill.explanation), zh(drill.explanation)],
+        { revealAnswer: true },
+      ),
+    ];
+  }
+  if (
+    drill.open ||
+    drill.listening ||
+    !drill.prompt.ja ||
+    drill.round === 'words' ||
+    drill.ai ||
+    drill.round === 'exit' ||
+    drill.round === 'retry' ||
+    (drill.choices && !drill.japaneseChoices && drill.category === 'connection')
+  ) {
+    const task = drill.partner
+      ? ja(drill.partner.ja, drill.partner.zh)
+      : drill.instructionJa
+        ? ja(drill.instructionJa, drill.prompt.zh)
+        : drill.open
+          ? ja('自分の言葉で話してください。', '请用自己的话表达。')
+          : drill.choices
+            ? ja('質問を読んで、答えを選んでください。', '读题，选出答案。')
+            : ja('答えを書いてください。', '请写出答案。');
+    const response = drill.open
+      ? [
+          ja('一つの例を聞いて、自分の答えと比べてみましょう。', '听一种说法，对照你的答案。'),
+          ja(answer, drill.explanation),
+        ]
+      : number > 0
+        ? [
+            ja(
+              '答えは' + number + '番です。理由も確認しましょう。',
+              '选第 ' + number + ' 项。再看看理由。',
+            ),
+          ]
+        : [ja('答えは「' + answer + '」です。', '答案是「' + answer + '」。')];
+    return [
+      cue([task], drill.partner ? [task] : [zh(drill.prompt.zh)], {
+        pauseKind: 'think',
+        revealAnswer: false,
+        voiceRole: drill.partner ? 'B' : undefined,
+      }),
+      cue(
+        response,
+        drill.open
+          ? [zh('对照一种可能的说法。'), ja(answer, drill.explanation), zh(drill.explanation)]
+          : [
+              zh(
+                '答案是' +
+                  (number > 0 ? '第' + number + '项。' : answer + '。') +
+                  drill.explanation,
+              ),
+            ],
+        { revealAnswer: true },
+      ),
+    ];
+  }
   if (drill.category === 'kana') {
     question.push(
       ja(
@@ -198,9 +266,7 @@ export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string):
       ),
     );
   } else {
-    reveal.push(
-      ja(`正解は、「${answer}」です。よくできましたね。`, `正确答案是「${answer}」。答得不错。`),
-    );
+    reveal.push(ja(`正解は、「${answer}」です。`, `正确答案是「${answer}」。`));
   }
   return [
     cue(question, [zh(labelZh + '。' + drill.prompt.zh + '请看大屏思考一下。')], {

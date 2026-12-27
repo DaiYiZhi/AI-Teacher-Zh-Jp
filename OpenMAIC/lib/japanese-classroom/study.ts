@@ -236,7 +236,10 @@ export function studyState(
       sec.phase === 'grammar'
         ? at < sec.examples.length
           ? '讲清使用场景、接续变化、易错点，再出一道小题。'
-          : variations[(at - sec.examples.length) % variations.length]
+          : variations[
+              Math.floor((at - sec.examples.length) / Math.max(1, sec.examples.length)) %
+                variations.length
+            ]
         : '教读音、核心义和常用搭配，再让学生替换或回忆。';
     return (type + '目标「' + ex.ja + '」' + ex.zh + '。' + (ex.cue || '')).slice(0, 1000);
   }

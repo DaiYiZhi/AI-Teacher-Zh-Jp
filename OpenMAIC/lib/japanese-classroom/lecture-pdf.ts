@@ -460,7 +460,14 @@ export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint
     text(course.moduleTitle, left, 76, 10.5, 'zh', 0.3);
     text(course.unitTitle, left, 100, 17, 'zh', 0.06);
     let y = 120;
-    for (const lineStr of wrapLines(`前置基本功：${course.warmup.prerequisitesZh}`, body, 9.5, 'zh')) {
+    for (const lineStr of wrapLines(
+      course.program?.design
+        ? '本课目标　' + course.program.design.goalZh
+        : `前置基本功：${course.warmup.prerequisitesZh}`,
+      body,
+      9.5,
+      'zh',
+    )) {
       text(lineStr, left, y, 9.5, 'zh', 0.25);
       y += 14;
     }
@@ -541,11 +548,20 @@ export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint
         y += 13.5;
       }
     }
-    ensureRoom(18);
-    text(`例：${g.examples[0].ja}`, left + 8, y, 10, 'ja', 0.08);
-    y += 14;
-    text(`译：${g.examples[0].zh}`, left + 8, y, 9.2, 'zh', 0.3);
-    y += 18;
+    for (const [i, ex] of g.examples.entries()) {
+      const jp = wrapLines('例 ' + (i + 1) + '　' + ex.ja, body - 12, 10, 'ja');
+      const cn = wrapLines('译　' + ex.zh, body - 12, 9.2, 'zh');
+      ensureRoom((jp.length + cn.length) * 14 + 4);
+      for (const line of jp) {
+        text(line, left + 8, y, 10, 'ja', 0.08);
+        y += 14;
+      }
+      for (const line of cn) {
+        text(line, left + 8, y, 9.2, 'zh', 0.3);
+        y += 14;
+      }
+      y += 4;
+    }
   }
 
   // 4. Situational Dialogue
@@ -561,6 +577,35 @@ export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint
       y += 13.5;
     }
     y += 4;
+  }
+
+  if (course.program) {
+    const tasks = Object.values(course.program.tasks).filter(
+      (t) => t.round === 'guided' || t.round === 'mixed' || t.round === 'speaking',
+    );
+    if (tasks.length) {
+      sectionTitle('STEP 4', '课堂练习与情境回应');
+      for (const [i, d] of tasks.entries()) {
+        const jp = [d.partner?.ja, d.prompt.ja].filter(Boolean).join(' ');
+        const rows = [
+          ...wrapLines(String(i + 1) + '. ' + d.prompt.zh, body - 10, 9.5, 'zh'),
+          ...wrapLines(jp, body - 10, 10, 'ja'),
+          ...wrapLines(
+            d.choices?.map((a, j) => j + 1 + '. ' + a).join('　') ||
+              '_________________________________________',
+            body - 10,
+            10,
+            'ja',
+          ),
+        ];
+        ensureRoom(15 * rows.length + 10);
+        for (const line of rows) {
+          text(line, left + 5, y, 9.5, 'zh', 0.1);
+          y += 15;
+        }
+        y += 8;
+      }
+    }
   }
 
   pdf.getPages().forEach((p, i, all) => {

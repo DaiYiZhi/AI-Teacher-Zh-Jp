@@ -2388,3 +2388,433 @@
     gap: 10px;
   }
 }
+
+.trainingNav {
+  background: #18372e;
+  border-block: 1px solid #365a4e;
+  font-size: 14px;
+}
+.runControls,
+.taskActions,
+.taskMeta,
+.phaseTabs,
+.trainingIndex > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.runControls {
+  padding: 9px 15px;
+  color: #c0d8cf;
+}
+.runControls label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.runControls select,
+.runControls button,
+.taskActions button,
+.trainingReport button {
+  background: #214638;
+  color: #eefbf5;
+  border: 1px solid #517567;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.runControls select {
+  max-width: min(56vw, 250px);
+}
+.runControls > span {
+  margin-left: auto;
+}
+.phaseTabs {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+}
+.phaseTabs button {
+  background: #153027;
+  border: 0;
+  border-top: 2px solid transparent;
+  padding: 8px 2px;
+  cursor: pointer;
+  color: #bbd5cd;
+  font-weight: 600;
+}
+.phaseTabs button[aria-current] {
+  border-color: #93efbf;
+  background: #255342;
+  color: white;
+}
+.phaseTabs small {
+  display: block;
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  color: #aecfc0;
+}
+.phaseTabs button:hover,
+.runControls button:hover,
+.taskActions button:hover {
+  background: #326550;
+}
+.taskMeta {
+  justify-content: space-between;
+  font-size: 14px;
+  color: #a7cabd;
+}
+.taskInput {
+  width: 100%;
+  color: #fff;
+  background: #0f251f;
+  border: 1px solid #80b29f;
+  border-radius: 10px;
+  padding: 12px;
+  resize: vertical;
+  font-size: clamp(18px, 2vw, 26px);
+  line-height: 1.5;
+}
+.taskInput::placeholder {
+  color: #b4cec5;
+}
+.taskActions button:first-child,
+.taskActions button:first-child:hover {
+  background: #a7edc7;
+  color: #102d22;
+  font-weight: 700;
+}
+.taskActions button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.bigQuizBox .bigChoiceCard {
+  text-align: left;
+  color: inherit;
+  opacity: 1;
+  word-break: break-word;
+  min-width: 0;
+}
+.bigQuizBox .bigChoiceCard[data-selected='true'] {
+  border-color: #edc182;
+  background: #473c25;
+}
+.bigQuizBox .bigChoiceCard[data-revealed='true'] {
+  background: #225841;
+  border-color: #77e7aa;
+}
+.bigQuizBox .bigChoiceCard:disabled {
+  cursor: default;
+}
+.trainingReport {
+  padding: 15px 18px;
+  background: #234538;
+  color: #e3f5ec;
+  border-radius: 12px;
+  line-height: 1.7;
+}
+.trainingReport strong {
+  color: #a5ecc4;
+}
+.trainingIndex {
+  padding: 15px;
+  border: 1px solid #c8d9d2;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+.trainingIndex > summary {
+  cursor: pointer;
+  color: #236752;
+  font-weight: 650;
+}
+.trainingIndex > div {
+  margin: 14px 0;
+}
+.trainingIndex button {
+  border: 1px solid #bbd5ca;
+  border-radius: 7px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .phaseTabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .phaseTabs button {
+    min-width: 92px;
+  }
+  .runControls {
+    font-size: 12px;
+    padding: 7px;
+  }
+  .bigQuizBox {
+    padding: 14px;
+    gap: 12px;
+  }
+  .bigQuizBox .bigChoicesGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .taskActions {
+    font-size: 14px;
+  }
+}
+
+.phaseTabs button {
+  display: block;
+  white-space: nowrap;
+}
+.phaseTabs small {
+  white-space: nowrap;
+}
+.projectorWrap .bigQuizBox .bigChoiceCard:disabled {
+  opacity: 1;
+}
+.runControls select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 760px) {
+  .phaseTabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    overflow: visible;
+  }
+  .phaseTabs button {
+    min-width: 0;
+    font-size: 12px;
+    padding: 4px 0;
+  }
+  .phaseTabs small {
+    font-size: 10px;
+  }
+  .runControls > span {
+    margin-left: 0;
+  }
+  .runControls > button:last-child {
+    margin-left: auto;
+  }
+  .runControls select,
+  .runControls button {
+    padding: 5px 6px;
+  }
+}
+.extraInfo {
+  padding: 10px 14px;
+  color: #b2f0d3;
+}
+.extraInfo button {
+  margin-left: 12px;
+}
+
+.bigQuizBox .bigRevealExplain {
+  display: grid;
+  gap: 4px;
+  align-items: start;
+}
+.bigQuizBox .bigRevealExplain p {
+  margin: 0;
+}
+.bigQuizBox .bigChoiceCard {
+  justify-content: flex-start;
+}
+.bigQuizBox .bigChoiceCard b {
+  flex-shrink: 0;
+}
+.bigQuizBox .bigChoiceCard[data-selected='true'][data-revealed='false'] {
+  outline: 2px solid #f1c481;
+}
+.bigQuizBox .bigChoiceCard:disabled[data-selected='true'][data-revealed='false'] {
+  outline-color: #ed967e;
+}
+.runControls button,
+.taskActions button {
+  min-height: 36px;
+}
+@media (min-width: 900px) {
+  .bigGrammarStage .bigExampleList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .projectorWrap .blackboardCanvas {
+    padding: 18px 26px;
+    gap: 14px;
+  }
+  .bigQuizBox {
+    padding: 18px 24px;
+    gap: 12px;
+  }
+  .bigQuizBox .bigChoiceCard {
+    padding: 11px 17px;
+  }
+  .bigGrammarStage .bigExampleCard {
+    padding: 12px 15px;
+  }
+  .bigGrammarStage .bigExampleJa {
+    font-size: clamp(21px, 1.65vw, 29px);
+  }
+  .bigGrammarStage .bigExampleZh {
+    font-size: clamp(16px, 1.35vw, 22px);
+  }
+}
+@media (max-width: 760px) {
+  .directorMainControls button[title*='回到'] {
+    display: none;
+  }
+  .projectorWrap .runControls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .runControls > span {
+    font-size: 12px;
+    grid-column: 1/-1;
+    grid-row: 3;
+  }
+  .runControls label select {
+    flex: 1;
+  }
+  .runControls button {
+    min-height: 30px;
+  }
+  .phaseTabs {
+    display: flex;
+    gap: 1px;
+    flex-wrap: nowrap;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  .phaseTabs button {
+    flex: none;
+    width: 78px;
+  }
+  .runControls button:last-child {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .runControls button:nth-of-type(3) {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .bigQuizBox .bigQuizStemJa {
+    font-size: 22px;
+  }
+  .bigQuizBox .bigChoiceCard {
+    font-size: 17px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .bigQuizBox .bigChoiceCard b {
+    width: 26px;
+    height: 26px;
+  }
+  .bigQuizBox .bigChoicesGrid {
+    gap: 7px;
+  }
+  .blackboardCanvas .slideUnitMeta {
+    display: none;
+  }
+  .bigQuizBox .taskMeta {
+    font-size: 12px;
+  }
+  .taskActions button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+}
+
+.room .aiPlanButton {
+  border-color: #b0ceb9;
+  color: #114e3a;
+  background: #e2f3e8;
+  font-weight: 650;
+}
+.prepFocus {
+  display: grid;
+  gap: 6px;
+  color: var(--pine-deep);
+  font-weight: 600;
+}
+.prepFocus textarea {
+  width: 100%;
+  border: 1px solid #c2d3c9;
+  background: white;
+  border-radius: 9px;
+  padding: 10px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+.prepFocus small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.aiOverview {
+  display: grid;
+  gap: 6px;
+  border: 1px solid #c1dbce;
+  border-radius: 12px;
+  background: #f3faf6;
+  padding: 13px;
+}
+.aiOverview > div {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 60px;
+  gap: 10px;
+  align-items: center;
+}
+.aiOverview progress {
+  width: 100%;
+  height: 10px;
+  accent-color: #276d4c;
+}
+.aiOverview > button {
+  justify-self: start;
+}
+.writing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--pine);
+  font-weight: 600;
+}
+.writing button {
+  margin-left: auto;
+}
+
+.liveCoach {
+  padding: 12px 16px;
+  background: rgba(3, 26, 19, 0.48);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.liveCoach > div {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+}
+.liveCoach small {
+  color: #b3d7c7;
+}
+.liveCoach strong,
+.liveCoach b {
+  color: #9fe4bd;
+}
+.liveCoach p[lang='ja'] {
+  font-size: 21px;
+}
+.liveCoach button {
+  background: #d5f4de;
+  color: #143d30;
+  padding: 9px 14px;
+}

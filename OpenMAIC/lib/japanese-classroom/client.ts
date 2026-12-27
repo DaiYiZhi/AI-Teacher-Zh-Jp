@@ -20,6 +20,7 @@ export async function askTeacher<T>(
   signal: AbortSignal,
   opts?: {
     thinkingConfig?: ThinkingConfig;
+    onProgress?: (message: string) => void;
     onTiming?: (timing: TeacherTimingMeta) => void;
   },
 ): Promise<T> {
@@ -49,6 +50,28 @@ export async function askTeacher<T>(
     body: JSON.stringify(payload),
     signal,
   });
+  if (res.body && res.headers.get('content-type')?.includes('application/x-ndjson')) {
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += value ?? '';
+        const rows = buffer.split('\n');
+        buffer = done ? '' : (rows.pop() ?? '');
+        for (const row of rows) {
+          if (!row.trim()) continue;
+          const packet = JSON.parse(row);
+          if (packet.progress) opts?.onProgress?.(packet.progress);
+          if (packet.error) throw new Error(packet.error);
+          if (packet.result) return packet.result as T;
+        }
+        if (done) throw new Error('备课连接提前结束，原讲义仍可用。');
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || '教学模型未能完成请求，请重试。');
   if (opts?.onTiming && data.timing && typeof data.timing === 'object') {

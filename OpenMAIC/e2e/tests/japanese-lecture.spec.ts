@@ -78,19 +78,7 @@ test('lecture shows only the active workspace and retains the exam and slide whi
 test('subtitles follow actual playback, not synthesis or an earlier slide', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
-  const wav = Buffer.alloc(44 + 16000 * 2 * 0.65);
-  wav.write('RIFF');
-  wav.writeUInt32LE(wav.length - 8, 4);
-  wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20);
-  wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(16000, 24);
-  wav.writeUInt32LE(32000, 28);
-  wav.writeUInt16LE(2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(wav.length - 44, 40);
+  const wav = localSegment();
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -137,4 +125,181 @@ test('subtitles follow actual playback, not synthesis or an earlier slide', asyn
   await page.keyboard.press('Escape');
   await expect(subtitles).toContainText('进入新语法前');
   await expect(subtitles.locator('[lang="ja"]')).toHaveCount(0);
+});
+
+test('classroom waits for personal answers, interleaves a new retry and keeps participation separate', async ({
+  page,
+}) => {
+  await page.goto(lesson);
+  const jump = page.getByLabel('板书目录');
+  await expect(button(page, '下一页')).toBeEnabled();
+  await jump.selectOption('work-variant-0-gr-n4-235');
+  const card = page.locator('[data-task="variant-0-gr-n4-235"]');
+  await expect(card).toBeVisible();
+  const wrong = card.locator('button[data-selected]').filter({ hasText: 'だん' });
+  await wrong.click();
+  await expect(card.getByText(/参考答案/)).toHaveCount(0);
+  await button(page, '提交答案').click();
+  await expect(card.getByText('本次答错')).toBeVisible();
+  const retry = 'work-retry-variant-0-gr-n4-235';
+  await expect(jump.locator('option[value="' + retry + '"]')).toHaveCount(1);
+  await page.reload();
+  await expect(card.getByText('本次答错')).toBeVisible();
+  await jump.selectOption(retry);
+  await expect(page.locator('[data-task^=retry-]')).toBeVisible();
+  await jump.selectOption('work-talk-0-gr-n4-235');
+  await page.getByLabel('我的日语答案').fill('この機械が動かないんです。');
+  await button(page, '提交并对照').click();
+  await button(page, '能独立表达').click();
+  await expect(page.getByText('已自评', { exact: true })).toBeVisible();
+  await jump.selectOption('work-independent-gr-n4-235');
+  await expect(button(page, '需要提示')).toHaveCount(0);
+  await expect(button(page, '只看讲解')).toHaveCount(0);
+  await page.getByLabel('授课方式').selectOption('group');
+  await button(page, '全班已答，开始讲评').click();
+  await jump.selectOption('slide-summary');
+  await expect(page.getByText(/个人作答 2\//)).toBeVisible();
+  await expect(page.getByText(/全班齐答 1 项/)).toBeVisible();
+  await expect(page.getByText('客观题达标', { exact: true })).toHaveCount(0);
+  await page.getByLabel('授课方式').selectOption('solo');
+  await button(page, '回到未完成任务').click();
+  await expect(page.locator('[data-task]')).toHaveCount(1);
+  await clickReset();
+  async function clickReset() {
+    await button(page, '重新练习').click();
+    await button(page, '清除本轮并重练').click();
+    await expect(jump).toHaveValue('slide-opening');
+    await expect(jump.locator('option[value="' + retry + '"]')).toHaveCount(0);
+  }
+});
+
+function localSegment() {
+  const wav = Buffer.alloc(44 + 16000 * 2 * 0.65);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24);
+  wav.writeUInt32LE(32000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+
+  return wav;
+}
+
+test('timed projection waits for a classroom response before explaining and advancing', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ body: wav, contentType: 'audio/wav' }),
+  );
+  const voices = page.waitForResponse(
+    (r) => r.url().endsWith('/voices') && r.request().method() === 'POST',
+  );
+  await page.goto(lesson);
+  await voices;
+  await expect(button(page, '下一页')).toBeEnabled();
+  const selector = page.getByLabel('板书目录');
+  const item = await selector
+    .locator('option[value^="work-word-sense-"]')
+    .first()
+    .getAttribute('value');
+  await selector.selectOption(item!);
+  await page.getByLabel('授课方式').selectOption('timed');
+  await button(page, '继续授课').click();
+  await expect(page.getByText(/全班练习 · 剩余/)).toBeVisible({ timeout: 9000 });
+  await expect(page.locator('[data-task]').getByText(/参考答案/)).toHaveCount(0);
+  await expect(page.locator('[data-task]').getByText(/参考答案/)).toBeVisible({ timeout: 15000 });
+  await expect(selector).not.toHaveValue(item!, { timeout: 9000 });
+  await button(page, '暂停授课').click();
+  await page.getByLabel('授课方式').selectOption('solo');
+  await selector.selectOption('slide-summary');
+  await expect(page.getByText(/个人作答 0\//)).toBeVisible();
+});
+
+test('AI preparation streams to a real lecture task and the coach uses the submitted response', async ({
+  page,
+}) => {
+  const input = await page.request.post('/api/japanese-classroom/lecture-script', {
+    data: { engine: 'local', unitId: 'N4-01', part: 1 },
+  });
+  const base = (await input.json()).result.course;
+  const id = 'variant-0-gr-n4-235';
+  const modelTask = {
+    ai: true,
+    id,
+    category: 'connection',
+    itemKind: 'grammar',
+    itemId: 'gr-n4-235',
+    term: 'んです',
+    round: 'guided',
+    prompt: { ja: '飛行機に乗りたい（　）。', zh: '向机场工作人员解释你的来意。' },
+    accept: ['んです'],
+    choices: ['なんです', 'んです', 'なんだです'],
+    japaneseChoices: true,
+    explanation: 'たい 后面直接接んです。',
+  };
+  let calls = 0;
+  await page.route('**/api/japanese-classroom/lecture-script', async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body).toMatchObject({ engine: 'ai', stream: true, fullPrep: true, focus: '机场求助' });
+    calls++;
+    const course = {
+      ...base,
+      aiEnhanced: true,
+      program: {
+        version: 1,
+        groups: [{ label: '语法与复测', planned: 2, accepted: 1 }],
+        tasks: { [id]: modelTask },
+        retries: {},
+      },
+    };
+    await route.fulfill({
+      contentType: 'application/x-ndjson',
+      body:
+        JSON.stringify({ progress: '检查新题' }) +
+        '\n' +
+        JSON.stringify({ result: { course, notice: '本讲已备好。' } }) +
+        '\n',
+    });
+  });
+  const received: string[] = [];
+  await page.route('**/api/japanese-classroom/lecture-ask', async (route) => {
+    const body = route.request().postDataJSON();
+    expect(body.review).toBe(true);
+    received.push(body.answer);
+    await route.fulfill({
+      json: {
+        result: {
+          responseZh: '先说想做什么，再解释困难。',
+          exampleJa: '飛行機に乗りたいんです。',
+          exampleZh: '我想坐飞机。',
+          nextZh: '说明几点出发。',
+          nextJa: '何時ですか。',
+        },
+      },
+    });
+  });
+  await page.goto(lesson);
+  await button(page, 'AI 整课备课').click();
+  await page.getByPlaceholder(/例如，改成机场/).fill('机场求助');
+  await button(page, '生成 AI 课程').click();
+  await button(page, '进入本讲').click();
+  await page.getByLabel('板书目录').selectOption('work-' + id);
+  await expect(page.getByText(modelTask.prompt.zh, { exact: true })).toBeVisible();
+  await page.locator('[data-task] [data-selected]').first().click();
+  await button(page, '提交答案').click();
+  expect(received).toHaveLength(0);
+  await button(page, 'AI 点评并追问').click();
+  await expect(page.getByText('先说想做什么，再解释困难。')).toBeVisible();
+  await page.getByLabel('追问作答').fill('七時です。');
+  await button(page, '检查新回答并继续追问').click();
+  await expect(page.getByText('AI 讲评 · 第 2 次')).toBeVisible();
+  expect(received).toEqual(['なんです', '七時です。']);
+  expect(calls).toBe(1);
 });

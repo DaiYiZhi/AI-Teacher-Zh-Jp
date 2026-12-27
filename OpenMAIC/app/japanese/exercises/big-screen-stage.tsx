@@ -2,10 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Eye,
   Headphones,
   Maximize2,
   Mic,
@@ -25,27 +23,34 @@ import {
   type LocalVoicesCatalog,
 } from '@/lib/japanese-classroom/voice';
 import { lecturePlayback } from '@/lib/japanese-classroom/lecture-narration';
+import { TrainingNav, TrainingQuestion, TrainingResult, type Training } from './lecture-training';
+import {
+  question,
+  repeatSeconds,
+  secondsForAnswer,
+} from '@/lib/japanese-classroom/lecture-practice';
+import type { LectureDrill } from '@/lib/japanese-classroom/lecture-course';
 import styles from './lecture.module.css';
 
 export type ClassroomPacePreset = 'compact' | 'standard' | 'ample';
 
 const PACE_CONFIG: Record<
   ClassroomPacePreset,
-  { label: string; repeatMs: number; thinkMs: number; slideGapMs: number }
+  { label: string; repeatMs: number; slideGapMs: number }
 > = {
   compact: {
-    label: '紧凑讲授 (跟读1.5s / 齐答3s)',
+    label: '紧凑跟读',
     repeatMs: 1500,
-    thinkMs: 3000,
+
     slideGapMs: 700,
   },
   standard: {
-    label: '标准大班 (跟读3s / 齐答5s)',
+    label: '标准跟读',
     repeatMs: 3000,
-    thinkMs: 5000,
+
     slideGapMs: 1000,
   },
-  ample: { label: '充足互动 (跟读4.5s / 齐答8s)', repeatMs: 4500, thinkMs: 8000, slideGapMs: 1300 },
+  ample: { label: '从容跟读', repeatMs: 4500, slideGapMs: 1300 },
 };
 
 function waitWithCountdown(
@@ -89,7 +94,8 @@ export function BigScreenStage({
   slideIdx,
   setSlideIdx,
   onToggleProjectorWide,
-  onLectureFinished,
+  run,
+  onGrade,
   onSwitchToWorkbook,
 }: {
   course: LectureCourse;
@@ -101,13 +107,14 @@ export function BigScreenStage({
   slideIdx: number;
   setSlideIdx: (index: number) => void;
   onToggleProjectorWide: () => void;
-  onLectureFinished: () => void;
+  run: Training;
+  onGrade: (d: LectureDrill, ok: boolean, answer: string) => void;
   onSwitchToWorkbook: () => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const [pace, setPace] = useState<ClassroomPacePreset>('standard');
   const [focusIdx, setFocusIdx] = useState<number | undefined>(undefined);
-  const [revealed, setRevealed] = useState(false);
+
   const [beatState, setBeatState] = useState<{ kind: 'repeat' | 'think'; sec: number } | null>(
     null,
   );
@@ -130,6 +137,20 @@ export function BigScreenStage({
   localVoicesRef.current = localVoices;
 
   const activeSlide: LectureSlide = slides[Math.min(slideIdx, slides.length - 1)] ?? slides[0];
+  const drill = question(activeSlide);
+  const hasAnswer = !!(
+    drill &&
+    run.answerFor(drill.id) &&
+    (!run.presenting || run.answerFor(drill.id)?.mark === 'group')
+  );
+  const timed = run.style === 'timed';
+  const rememberDisclosure = run.showHint;
+  const [timedReveal, setTimedReveal] = useState('');
+  const trackPlayback = run.setPlaying;
+  useEffect(() => {
+    trackPlayback(playing);
+    return () => trackPlayback(false);
+  }, [playing, trackPlayback]);
   const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
   const currentCaption =
     caption?.slide === activeSlide && caption.japanese === isJaOnly ? caption : null;
@@ -140,8 +161,14 @@ export function BigScreenStage({
   useEffect(() => {
     resume.current = { cue: 0, segment: 0 };
     setCaption(null);
+    setTimedReveal('');
+    const stage = stageRef.current;
+    if (stage) {
+      stage.scrollTop = 0;
+      if (stage.getBoundingClientRect().top < -12) stage.scrollIntoView({ block: 'start' });
+    }
     setFocusIdx(undefined);
-    setRevealed(false);
+
     setBeatState(null);
   }, [activeSlide, isJaOnly]);
 
@@ -154,6 +181,14 @@ export function BigScreenStage({
     };
   }, []);
 
+  useEffect(() => {
+    if (!playing || focusIdx === undefined) return;
+    const row = stageRef.current?.querySelector<HTMLElement>('[data-focused="true"]');
+    if (!row) return;
+    const area = row.getBoundingClientRect();
+    if (area.bottom > window.innerHeight * 0.83 || area.top < 0)
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusIdx, playing, activeSlide]);
   const stopAutoPlay = useCallback(() => {
     runCtl.current?.abort();
     runCtl.current = null;
@@ -172,12 +207,12 @@ export function BigScreenStage({
   );
 
   useEffect(() => {
-    if (suspended) stopAutoPlay();
-  }, [suspended, stopAutoPlay]);
+    if (suspended || run.paused) stopAutoPlay();
+  }, [suspended, run.paused, stopAutoPlay]);
 
   // Each slide owns one cancellable sequence. Manual turns and auto-advance share the same path.
   useEffect(() => {
-    if (!playing || suspended) return;
+    if (!playing || suspended || run.paused) return;
     const ctl = new AbortController();
     runCtl.current = ctl;
 
@@ -212,7 +247,7 @@ export function BigScreenStage({
             displayed = index;
             resume.current = { cue: cIdx, segment: index };
             setFocusIdx(cue.focusIndex);
-            if (cue.revealAnswer !== undefined) setRevealed(cue.revealAnswer);
+
             setCaption({ slide, japanese: jaOnlyNow, text: captions[index], silent });
           }
 
@@ -238,15 +273,32 @@ export function BigScreenStage({
           if (ctl.signal.aborted) return;
           const activePace = PACE_CONFIG[paceRef.current];
           if (cue.pauseKind === 'repeat') {
-            await waitWithCountdown(activePace.repeatMs, ctl.signal, (sec) =>
+            const jp = speech
+              .filter((l) => l.lang === 'ja')
+              .map((l) => l.text)
+              .join('');
+            const minimum = repeatSeconds(jp, prefs.jaSpeed);
+            const delay = Math.max(
+              activePace.repeatMs,
+              minimum * 1000 + activePace.repeatMs - 3000,
+            );
+            await waitWithCountdown(delay, ctl.signal, (sec) =>
               setBeatState(sec > 0 ? { kind: 'repeat', sec } : null),
             );
             setBeatState(null);
-          } else if (cue.pauseKind === 'think') {
-            await waitWithCountdown(activePace.thinkMs, ctl.signal, (sec) =>
+          } else if (cue.pauseKind === 'think' && timed && drill) {
+            const delay = secondsForAnswer(drill) * 1000;
+            await waitWithCountdown(delay, ctl.signal, (sec) =>
               setBeatState(sec > 0 ? { kind: 'think', sec } : null),
             );
-            setBeatState(null);
+            if (ctl.signal.aborted) return;
+            rememberDisclosure(drill);
+            setTimedReveal(drill.id);
+          } else if (cue.pauseKind === 'think' && !hasAnswer) {
+            // A real submission or instructor confirmation owns this transition.
+            resume.current = { cue: 0, segment: 0 };
+            setPlaying(false);
+            return;
           }
         }
 
@@ -261,7 +313,6 @@ export function BigScreenStage({
         } else {
           resume.current = { cue: 0, segment: 0 };
           setPlaying(false);
-          onLectureFinished();
         }
       } catch {
         if (!ctl.signal.aborted) stopAutoPlay();
@@ -275,11 +326,15 @@ export function BigScreenStage({
   }, [
     playing,
     suspended,
+    run.paused,
     slideIdx,
     activeSlide,
     slides.length,
     jumpToSlide,
-    onLectureFinished,
+    hasAnswer,
+    rememberDisclosure,
+    timed,
+    drill,
     stopAutoPlay,
   ]);
 
@@ -301,9 +356,17 @@ export function BigScreenStage({
     }
   }, [onToggleProjectorWide, projectorWide]);
 
+  useEffect(() => {
+    function hide() {
+      if (document.hidden) stopAutoPlay();
+    }
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, [stopAutoPlay]);
+
   // Presenter clicker / classroom keyboard shortcuts (Space, Left/Right, PageUp/PageDown, Enter, F)
   useEffect(() => {
-    if (suspended) return;
+    if (suspended || run.paused) return;
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (
@@ -328,11 +391,6 @@ export function BigScreenStage({
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         jumpToSlide(slideIdx - 1);
-      } else if (
-        e.key === 'Enter' &&
-        (activeSlide.kind === 'quiz_board' || activeSlide.kind === 'dialogue_blind')
-      ) {
-        setRevealed((v) => !v);
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         void toggleFullscreen();
@@ -340,8 +398,30 @@ export function BigScreenStage({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeSlide.kind, jumpToSlide, playing, slideIdx, stopAutoPlay, toggleFullscreen, suspended]);
+  }, [
+    activeSlide.kind,
+    jumpToSlide,
+    playing,
+    slideIdx,
+    stopAutoPlay,
+    toggleFullscreen,
+    suspended,
+    run.paused,
+  ]);
 
+  function lectureFeedback() {
+    if (run.paused || !hasAnswer || !currentCaption) {
+      jumpToSlide(slideIdx + 1);
+      return;
+    }
+    const idx = activeSlide.cues.findIndex((c) => c.revealAnswer);
+    if (idx === -1) {
+      jumpToSlide(slideIdx + 1);
+      return;
+    }
+    resume.current = { cue: idx, segment: 0 };
+    setPlaying(true);
+  }
   const progressPct = slides.length > 1 ? Math.round(((slideIdx + 1) / slides.length) * 100) : 100;
 
   return (
@@ -357,7 +437,7 @@ export function BigScreenStage({
             type="button"
             className={styles.directorPlayBtn}
             data-playing={playing}
-            disabled={suspended}
+            disabled={suspended || !run.ready || run.paused}
             onClick={() => (playing ? stopAutoPlay() : setPlaying(true))}
           >
             {playing ? <Pause size={18} /> : <Play size={18} />}
@@ -366,7 +446,7 @@ export function BigScreenStage({
 
           <button
             type="button"
-            disabled={slideIdx <= 0}
+            disabled={!run.ready || slideIdx <= 0}
             onClick={() => jumpToSlide(slideIdx - 1)}
             title="上一页板书 (← / PageUp)"
           >
@@ -379,7 +459,7 @@ export function BigScreenStage({
 
           <button
             type="button"
-            disabled={slideIdx >= slides.length - 1}
+            disabled={!run.ready || slideIdx >= slides.length - 1}
             onClick={() => jumpToSlide(slideIdx + 1)}
             title="下一页板书 (→ / PageDown)"
           >
@@ -396,10 +476,7 @@ export function BigScreenStage({
         <div className={styles.directorRightControls}>
           {isFullscreen && <ReadingControls />}
 
-          <label
-            className={styles.paceSelectWrap}
-            title="调节老师领读后的全班跟读与随堂题思考留白时长"
-          >
+          <label className={styles.paceSelectWrap} title="按句长和语速调整跟读时间，答题等待提交">
             <Timer size={14} />
             <select
               value={pace}
@@ -425,6 +502,7 @@ export function BigScreenStage({
         </div>
       </div>
 
+      <TrainingNav run={run} stop={stopAutoPlay} />
       {/* Progress Scrubber Bar */}
       <div className={styles.slideProgressTrack} role="progressbar" aria-valuenow={progressPct}>
         <div className={styles.slideProgressFill} style={{ width: `${progressPct}%` }} />
@@ -468,7 +546,7 @@ export function BigScreenStage({
               </ul>
             </div>
             <div className={styles.bigPrereqCard}>
-              <h3>课前复习</h3>
+              <h3>{course.program?.design ? '本课目标' : '课前复习'}</h3>
               <p>{activeSlide.prerequisitesZh}</p>
               <div className={styles.shortcutHint}>
                 讲台快捷键：<strong>空格</strong> 播放/暂停 · <strong>← / →</strong> 翻页板书 ·{' '}
@@ -725,36 +803,9 @@ export function BigScreenStage({
                 </div>
               ))}
             </div>
-
-            <div className={styles.bigQuizBox}>
-              <div className={styles.bigQuizPrompt}>{activeSlide.check.prompt.zh}</div>
-              {activeSlide.check.choices && (
-                <div className={styles.bigChoicesGrid}>
-                  {activeSlide.check.choices.map((ch, idx) => {
-                    const isAns = activeSlide.check.accept.includes(ch);
-                    return (
-                      <div
-                        key={ch}
-                        className={styles.bigChoiceCard}
-                        data-revealed={revealed && isAns}
-                      >
-                        <b>{idx + 1}</b>
-                        <span>{ch}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {revealed && (
-                <div className={styles.bigRevealExplain}>
-                  <CheckCircle2 size={20} /> {activeSlide.check.explanation}
-                </div>
-              )}
-            </div>
           </div>
         )}
 
-        {/* SLIDE KIND 8: DIALOGUE PASS 2/3 LINE-BY-LINE STUDY & CHORUS REPEAT */}
         {activeSlide.kind === 'dialogue_study' && (
           <div className={styles.bigDialogueStage}>
             {activeSlide.lines.map((line, idx) => (
@@ -785,108 +836,26 @@ export function BigScreenStage({
           </div>
         )}
 
-        {/* SLIDE KIND 9: CLASSROOM QUIZ / FUNDAMENTALS GAUNTLET / ★ SCRAMBLE */}
-        {activeSlide.kind === 'quiz_board' && (
-          <div className={styles.bigQuizBox}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className={styles.bigBadge}>{activeSlide.badgeLabel}</span>
-              <button
-                type="button"
-                className={styles.smallBtn}
-                onClick={() => setRevealed((v) => !v)}
-              >
-                <Eye size={14} /> {revealed ? '隐藏答案' : '立即揭晓答案 (Enter)'}
-              </button>
-            </div>
-
-            <div className={styles.bigQuizStemJa} lang="ja">
-              {activeSlide.drill.testsReading ? (
-                activeSlide.drill.prompt.ja
-              ) : (
-                <JapaneseText text={activeSlide.drill.prompt.ja} />
-              )}
-            </div>
-            <div className={styles.bigQuizPrompt}>{activeSlide.drill.prompt.zh}</div>
-
-            {activeSlide.drill.starMeta && (
-              <div className={styles.bigStarBoard} lang="ja">
-                {activeSlide.drill.starMeta.prefix && (
-                  <span>
-                    <JapaneseText text={activeSlide.drill.starMeta.prefix} />
-                  </span>
-                )}
-                {[0, 1, 2, 3].map((slotIdx) => {
-                  const isStar = slotIdx === activeSlide.drill.starMeta!.starIndex;
-                  const ansChunk = activeSlide.drill.starMeta!.orderedChunks[slotIdx];
-                  return (
-                    <span
-                      key={slotIdx}
-                      className={styles.bigStarSlot}
-                      data-star={isStar}
-                      data-revealed={revealed}
-                    >
-                      {revealed ? (
-                        <JapaneseText text={ansChunk} />
-                      ) : isStar ? (
-                        '★'
-                      ) : (
-                        `空${slotIdx + 1}`
-                      )}
-                    </span>
-                  );
-                })}
-                <span>
-                  <JapaneseText text={activeSlide.drill.starMeta.suffix} />
-                </span>
-              </div>
-            )}
-
-            {activeSlide.drill.choices ? (
-              <div className={styles.bigChoicesGrid}>
-                {activeSlide.drill.choices.map((ch, idx) => {
-                  const isAns = activeSlide.drill.accept.includes(ch);
-                  return (
-                    <div
-                      key={ch}
-                      className={styles.bigChoiceCard}
-                      data-revealed={revealed && isAns}
-                      onClick={() => setRevealed(true)}
-                    >
-                      <b>{idx + 1}</b>
-                      <span lang={activeSlide.drill.japaneseChoices ? 'ja' : 'zh-CN'}>
-                        {activeSlide.drill.japaneseChoices && !activeSlide.drill.testsReading ? (
-                          <JapaneseText text={ch} />
-                        ) : (
-                          ch
-                        )}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className={styles.bigWrittenAnswerBox} data-revealed={revealed}>
-                {revealed ? (
-                  <strong lang="ja">
-                    {activeSlide.drill.accept.map((ans, idx) => (
-                      <span key={ans}>
-                        {idx > 0 && '  /  '}
-                        <JapaneseText text={ans} />
-                      </span>
-                    ))}
-                  </strong>
-                ) : (
-                  <span>全班齐答 / 请在心中拼出答案…</span>
-                )}
-              </div>
-            )}
-
-            {revealed && (
-              <div className={styles.bigRevealExplain}>
-                <CheckCircle2 size={20} /> {activeSlide.drill.explanation}
-              </div>
-            )}
-          </div>
+        {drill && (
+          <TrainingQuestion
+            key={drill.id + run.style}
+            drill={drill}
+            show={timed && timedReveal === drill.id}
+            run={run}
+            stop={stopAutoPlay}
+            advance={lectureFeedback}
+            suspended={suspended}
+            onGrade={onGrade}
+          />
+        )}
+        {activeSlide.kind === 'summary_board' && (
+          <TrainingResult
+            run={run}
+            go={(id) => {
+              stopAutoPlay();
+              run.jump(id);
+            }}
+          />
         )}
 
         {/* SLIDE KIND 10: SUMMARY BLACKBOARD */}
@@ -948,7 +917,7 @@ export function BigScreenStage({
               </>
             ) : (
               <>
-                <Timer size={18} /> 全班思考 / 齐答时间…（{beatState.sec} 秒后自动揭晓答案）
+                <Timer size={18} /> 全班练习 · 剩余 {beatState.sec} 秒
               </>
             )}
           </div>

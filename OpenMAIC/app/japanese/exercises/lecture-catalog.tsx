@@ -24,6 +24,10 @@ export interface LessonProgressEntry {
   drillsChecked: number;
   bestExamScore?: number;
   completed?: boolean;
+  watched?: boolean;
+  practiced?: boolean;
+  mastered?: boolean;
+  answered?: number;
   updatedAt: string;
 }
 
@@ -107,7 +111,7 @@ export function LectureCatalog({
               (acc, u) =>
                 acc +
                 Array.from({ length: u.parts }, (_, i) => i + 1).filter(
-                  (pNum) => progressBook[`${u.id}:${pNum}`]?.completed,
+                  (pNum) => progressBook[`${u.id}:${pNum}`]?.mastered,
                 ).length,
               0,
             );
@@ -143,10 +147,23 @@ export function LectureCatalog({
                                 type="button"
                                 disabled={!!busy}
                                 data-current={isCurr}
-                                data-done={Boolean(rec?.completed)}
+                                data-done={Boolean(rec?.mastered)}
                                 onClick={() => choose(u.id, pNum)}
                               >
-                                {rec?.completed && <Check size={11} />}第 {pNum} 讲
+                                {rec?.mastered && <Check size={11} />}第 {pNum} 讲
+                                <span aria-hidden="true">
+                                  {rec?.mastered
+                                    ? ' · 客观达标'
+                                    : rec?.practiced
+                                      ? ' · 已练完'
+                                      : rec?.watched
+                                        ? ' · 已浏览'
+                                        : rec?.answered
+                                          ? ' · 已答 ' + rec.answered
+                                          : rec?.completed
+                                            ? ' · 历史记录'
+                                            : ''}
+                                </span>
                                 {rec?.bestExamScore !== undefined && ` · ${rec.bestExamScore}分`}
                               </button>
                             );
