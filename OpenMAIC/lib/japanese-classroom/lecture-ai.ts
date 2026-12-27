@@ -1,5 +1,7 @@
+import { auditChoices, type ModelWriter, questionInstructions } from './grammar-review';
 import { z } from 'zod';
 import {
+  reserveForPaper,
   groupQuestions,
   lectureMaterial,
   lectureSources,
@@ -15,6 +17,7 @@ export const lecturePrompt = `你为中文母语者的大班日语课编写一�
 每个任务写一个原创、自然、可独立理解的完整日语句子 ja。题号 n 原样返回。必须恰好一次逐字使用 target，不得变形或断开。严格按 meaning 指定的词义或语法功能使用，遵守给出的接续 structure。其余日语只能用给出的 words、forms 和 particles 里的原样片段，不额外加入姓名、数字、活用或句型。每句最多 maxWords 个片段。直接写完整日文，不挖空，不标注音。不要照搬大纲。
 why 用简体中文解释接续、语境和判断依据，点出一个常见误区。中文字段全部只写中文，不夹日语、拼音或序号。
 按 type 出题。meaning 考句意，zh 是自然完整的中文翻译，wrong 是三个不同的中文误译，分别只改变一个重要信息。scenario 考应用，由你写一个中文问题 question，考查行为主体、说话意图、因果或下一步动作，zh 为正确答案，wrong 为三个合理但错误的中文答案。参照 JLPT 四选一，选项简短、长度相近，必须只有一个正确选项。
+grammar 专考句型。ja 写含 target 的自然日文完整句，zh 写明确场景和说话目的，wrong 数组写三个可替换 target 的日语形式，中文释义不得充当语法选项。其余题的 wrong 仍用中文。${questionInstructions}
 gap 考填空，由系统移去 target，zh 是整句翻译，请让语境能够唯一确定答案。example 是不计分的精讲例句，zh 是译文，情境不能与习题重复。无法在范围内组句就跳过，禁止生造词。
 只返回 JSON 对象 {"items":[{"n":1,"ja":"完整日文","zh":"中文翻译","why":"中文讲解","wrong":["误译一","误译二","误译三"]}]}。`;
 
@@ -71,7 +74,7 @@ type Target = { itemId: string; target: string; meaning: string };
 type Task = Target &
   LecturePosition & {
     n: number;
-    type: 'gap' | 'meaning' | 'scenario' | 'example';
+    type: 'grammar' | 'gap' | 'meaning' | 'scenario' | 'example';
   };
 
 function objectives(unit: WorkspaceUnitFile, part: number) {
@@ -128,7 +131,13 @@ export function planLectureAI(
         : word;
     if (!goal) continue;
     if (word && goal.itemId === word.itemId) words.add(word.target);
-    const type = verb || i % 2 === 1 ? 'gap' : i % 4 === 0 ? 'meaning' : 'scenario';
+    const type = goal.itemId.startsWith('gr-')
+      ? 'grammar'
+      : verb || i % 2 === 1
+        ? 'gap'
+        : i % 4 === 0
+          ? 'meaning'
+          : 'scenario';
     tasks.push({ ...goal, unitId, part, type, n: i + 1 });
   }
   paper.examples.forEach((example, i) => {
@@ -183,6 +192,7 @@ export function planLectureAI(
     level,
     theme: paper.theme,
     variant: config.variant,
+    reviewVersion: 2,
     maxWords: level === 'N5' ? 8 : level === 'N4' ? 10 : 14,
     words: [...words],
     forms: [...forms],
@@ -209,7 +219,7 @@ const authoredItem = z.object({
   zh: chinese,
   why: chinese.min(6),
   question: chinese.nullish(),
-  wrong: z.array(chinese.max(55)).max(3).nullish(),
+  wrong: z.array(z.string().trim().min(1).max(55)).max(3).nullish(),
 });
 
 // Check the actual surface text, including kana, independently of the model's claimed topic.
@@ -254,8 +264,19 @@ export function lectureResponse(paper: LecturePaper, plan: ReturnType<typeof pla
         const i = n - paper.config.count - 1;
         examples[i] = { ...examples[i], ja, zh, explanation: why };
       } else {
-        const gap = type === 'gap';
-        const choices = gap ? undefined : shuffle([zh, ...(wrong ?? [])]);
+        const grammar = type === 'grammar';
+        if (
+          grammar &&
+          (wrong?.length !== 3 || wrong.some((w) => !/^[ぁ-ゖァ-ヶー々\p{Script=Han}]+$/u.test(w)))
+        )
+          continue;
+        if (!grammar && wrong?.some((w) => !chinese.max(55).safeParse(w).success)) continue;
+        const gap = type === 'gap' || grammar;
+        const choices = grammar
+          ? shuffle([target, ...(wrong ?? [])])
+          : gap
+            ? undefined
+            : shuffle([zh, ...(wrong ?? [])]);
         if (type === 'scenario' && (!question || question.includes(zh))) continue;
         if (
           choices &&
@@ -280,12 +301,15 @@ export function lectureResponse(paper: LecturePaper, plan: ReturnType<typeof pla
           prompt: gap
             ? {
                 ja: pieces.join('（　）'),
-                zh: verb
-                  ? `${zh} 填入「${original.prompt.ja}」的${target.endsWith('て') || target.endsWith('で') ? 'て' : 'た'}形。`
-                  : `${zh} 填入${itemId.startsWith('gr-') ? '句型' : '单词'}（${target.length} 个字${target.length > 1 ? `，首字「${target[0]}」` : ''}）。`,
+                zh: grammar
+                  ? zh
+                  : verb
+                    ? `${zh} 填入「${original.prompt.ja}」的${target.endsWith('て') || target.endsWith('で') ? 'て' : 'た'}形。`
+                    : `${zh} 填入${itemId.startsWith('gr-') ? '句型' : '单词'}（${target.length} 个字${target.length > 1 ? `，首字「${target[0]}」` : ''}）。`,
               }
             : { ja, zh: type === 'scenario' ? question! : '选出最符合语境的中文。' },
           choices,
+          ...(grammar ? { japaneseChoices: true } : {}),
           accept: verb ? original.accept : [gap ? target : zh],
           explanation: `${ja} ${why}`,
         };
@@ -297,4 +321,54 @@ export function lectureResponse(paper: LecturePaper, plan: ReturnType<typeof pla
     const result = groupQuestions(questions.filter(Boolean), paper.config.variant);
     return { ...paper, questions: result, examples, aiCount: result.filter((q) => q.ai).length };
   });
+}
+
+// Reject a bad question as a whole. Removing the choices alone would leave
+// an ambiguous prompt with a single, unjustified answer key.
+export async function reviewPaper(
+  draft: LecturePaper,
+  original: LecturePaper,
+  units: Map<string, WorkspaceUnitFile>,
+  write: ModelWriter,
+  signal: AbortSignal,
+) {
+  const candidates = draft.questions.flatMap((q, i) =>
+    q.ai && q.kind === 'grammar' && q.choices ? [{ n: i + 1, question: q }] : [],
+  );
+  const verdicts = await auditChoices(candidates, write, signal);
+  const approved = draft.questions.filter((q, i) => {
+    if (!q.itemId.startsWith('gr-') || !q.choices) return true;
+    const notes = verdicts.get(i + 1);
+    if (!notes || typeof notes === 'string') return false;
+    q.choiceNotes = notes;
+    return true;
+  });
+  const rejected = draft.questions.length - approved.length;
+  const used = new Set(approved.map((q) => JSON.stringify(q.prompt)));
+  const pool = [...original.questions, ...reserveForPaper(original, units)];
+  for (const removed of draft.questions.filter((q) => !approved.includes(q))) {
+    const replacement = pool.find(
+      (q) =>
+        q.unitId === removed.unitId &&
+        q.part === removed.part &&
+        !used.has(JSON.stringify(q.prompt)) &&
+        (!q.itemId.startsWith('gr-') || !q.choices),
+    );
+    if (replacement) {
+      used.add(JSON.stringify(replacement.prompt));
+      approved.push(replacement);
+    }
+  }
+  const questions = groupQuestions(approved, draft.config.variant);
+  return {
+    paper: {
+      ...draft,
+      questions,
+      reviewCount: questions.filter(
+        (q) => q.unitId !== draft.config.unitId || q.part !== draft.config.part,
+      ).length,
+      aiCount: questions.filter((q) => q.ai).length,
+    },
+    rejected,
+  };
 }

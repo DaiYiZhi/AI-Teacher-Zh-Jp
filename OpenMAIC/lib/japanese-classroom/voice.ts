@@ -52,6 +52,8 @@ export interface SubtitleSegment {
 }
 
 export interface SpeakCallbacks {
+  /** Replay at a different rate must not reuse a normal-speed recording. */
+  skipPrebake?: boolean;
   /** Fired right when a chunk begins playing (sample-aligned on Web Audio timeline) */
   onChunkStart?: (chunkIndex: number, chunk: SpeechLine) => void;
 }
@@ -1685,7 +1687,7 @@ async function speakQwenRealtimeHybrid(
   const inflight = new Map<number, Promise<DecodedItem>>();
   const ensureQueued = (index: number) => {
     if (index < 1 || index >= chunks.length || inflight.has(index) || signal.aborted) return;
-    const prebaked = getActivePrebakedBlob(
+    const prebaked = !callbacks?.skipPrebake && getActivePrebakedBlob(
       chunks[index].lang,
       chunks[index].text,
       chunks[index].voiceRole,
@@ -1941,6 +1943,7 @@ export async function speak(
   prefsInput?: ClassroomVoicePrefs,
   callbacks?: SpeakCallbacks,
 ) {
+  const chunkLines = callbacks?.skipPrebake ? speechChunks : speechChunksWithPrebake;
   const prefs = prefsInput || loadVoicePrefs();
   const useExternal = prefs.engine === 'openmaic-tts';
   const parallelOn = prefs.parallelSynthesis !== false;
@@ -1965,7 +1968,7 @@ export async function speak(
   };
   if (services.tts && !personal.tts) {
     const sharedLocal = services.tts.provider === japaneseLocalSpeech;
-    const chunks = speechChunksWithPrebake(lines, {
+    const chunks = chunkLines(lines, {
       firstChunkMax: 30, maxChunk: 58, minMerge: 10,
       preserveMixedLang: false, calmTone: prefs.calmTone !== false,
     });
@@ -1973,7 +1976,7 @@ export async function speak(
     await runParallelSpeechQueue(
       chunks,
       async (chunk) => {
-        const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+        const prebaked = !callbacks?.skipPrebake && getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
         if (prebaked) return prebaked;
         const { text, lang } = chunk;
         if (local && services.tts?.provider === 'qwen-tts' && isolatedSound({ text, lang }))
@@ -1999,7 +2002,7 @@ export async function speak(
     const splitDiffSpeed = Math.abs(speedForLang(prefs, 'zh') - speedForLang(prefs, 'ja')) > 0.01;
     const needsLangSplit = providerId === 'qwen-tts' || providerId === 'browser-native-tts' ||
       !prefs.sharedExternalVoice || splitDiffSpeed || prefs.jaKanjiToKana !== false;
-    const externalChunks = speechChunksWithPrebake(lines, {
+    const externalChunks = chunkLines(lines, {
       firstChunkMax: 30,
       maxChunk: 58,
       minMerge: 10,
@@ -2007,7 +2010,7 @@ export async function speak(
       calmTone: prefs.calmTone !== false,
     });
     if (externalChunks.length === 0) return;
-    const allPrebaked = externalChunks.every((c) =>
+    const allPrebaked = !callbacks?.skipPrebake && externalChunks.every((c) =>
       hasActivePrebakedAudio(c.lang, c.text, c.voiceRole),
     );
     if (providerId === 'browser-native-tts' && !allPrebaked) {
@@ -2017,7 +2020,7 @@ export async function speak(
     // Fast-start live PCM streaming for Qwen3-TTS-Flash-Realtime (~380ms first audio!)
     // Skip realtime streaming when chunk 0 is already pre-baked in RAM (0ms TTFA!).
     const activeQwenModel = useSettingsStore.getState().ttsProvidersConfig['qwen-tts']?.modelId || '';
-    const firstIsPrebaked = hasActivePrebakedAudio(
+    const firstIsPrebaked = !callbacks?.skipPrebake && hasActivePrebakedAudio(
       externalChunks[0].lang,
       externalChunks[0].text,
       externalChunks[0].voiceRole,
@@ -2045,7 +2048,7 @@ export async function speak(
     await runParallelSpeechQueue(
       externalChunks,
       (chunk) => {
-        const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+        const prebaked = !callbacks?.skipPrebake && getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
         if (prebaked) return Promise.resolve(prebaked);
         return local && providerId === 'qwen-tts' && isolatedSound(chunk)
           ? offline(chunk)
@@ -2067,7 +2070,7 @@ export async function speak(
     hasJaLine &&
     localVoiceBackendGroup(prefs.zhVoice) !== localVoiceBackendGroup(prefs.jaVoice);
 
-  const chunks = speechChunksWithPrebake(
+  const chunks = chunkLines(
     lines,
     usesLocalGpuHeavy
       ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8, calmTone: prefs.calmTone !== false }
@@ -2075,7 +2078,7 @@ export async function speak(
   );
   if (chunks.length === 0) return;
 
-  const allLocalPrebaked = chunks.every((c) =>
+  const allLocalPrebaked = !callbacks?.skipPrebake && chunks.every((c) =>
     hasActivePrebakedAudio(c.lang, c.text, c.voiceRole),
   );
   if (!local && !allLocalPrebaked) {
@@ -2094,7 +2097,7 @@ export async function speak(
   await runParallelSpeechQueue(
     chunks,
     (chunk) => {
-      const prebaked = getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
+      const prebaked = !callbacks?.skipPrebake && getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
       if (prebaked) return Promise.resolve(prebaked);
       return synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal, chunk.rateScale);
     },

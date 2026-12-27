@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  InlineAnswer,
+  type AnswerVoice,
+  ChoiceBreakdown,
+  ContrastExamples,
+} from './grammar-feedback';
 import { ClassroomHeader } from '@/components/japanese-classroom/classroom-header';
 import { ClassroomDialogs } from '@/components/japanese-classroom/classroom-dialogs';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -147,6 +153,7 @@ function saveProgressBook(book: LectureProgressBook) {
 }
 
 function InlineDrillCard({
+  voice,
   drill,
   answer,
   checked,
@@ -159,6 +166,7 @@ function InlineDrillCard({
   checked: boolean;
   onAnswerChange: (val: string) => void;
   onCheck: (isCorrect: boolean) => void;
+  voice: AnswerVoice;
   onSpeakJa?: (ja: string) => void;
 }) {
   const [pickedOrder, setPickedOrder] = useState<string[]>([]);
@@ -330,9 +338,9 @@ function InlineDrillCard({
           <strong>
             {isCorrect ? <Check size={16} /> : <X size={16} />}
             {isCorrect ? '基本功过关 · ' : '需留意 · 标准答案：'}
-            {drill.accept.join(' / ')}
           </strong>
-          <p style={{ marginTop: 4 }}>{drill.explanation}</p>
+          <InlineAnswer item={drill} tag={'solution-' + drill.id} voice={voice} />
+          <ChoiceBreakdown item={drill} answer={answer} />
         </div>
       )}
     </div>
@@ -415,6 +423,24 @@ export function LectureDesk({
   const [srsBusy, setSrsBusy] = useState(false);
   const [prepFocus, setPrepFocus] = useState('');
   const [writing, setWriting] = useState('');
+  const [prepSeconds, setPrepSeconds] = useState(0);
+  const preparing = Boolean(writing);
+  useEffect(() => {
+    if (!preparing) return;
+    const start = Date.now();
+    const timer = window.setInterval(
+      () => setPrepSeconds(Math.floor((Date.now() - start) / 1000)),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [preparing]);
+  const writingStatus =
+    writing +
+    ' · 已用 ' +
+    Math.floor(prepSeconds / 60) +
+    '分' +
+    String(prepSeconds % 60).padStart(2, '0') +
+    '秒';
   const [autoPrep, setAutoPrep] = useState(false);
   const aiCountInClass = useMemo(
     () => baseSlides.filter((s) => question(s)?.ai).length,
@@ -694,6 +720,13 @@ export function LectureDesk({
                 { lang: 'ja' as const, text: m.ja },
                 ...(isJaOnlyMode ? [] : [{ lang: 'zh' as const, text: m.zh }]),
               ]),
+            ...(pt.comparisons ?? []).flatMap((pair) => [
+              { lang: 'ja' as const, text: pair.left.ja },
+              { lang: 'ja' as const, text: pair.right.ja },
+              isJaOnlyMode
+                ? { lang: 'ja' as const, text: pair.differenceJa }
+                : { lang: 'zh' as const, text: pair.differenceZh },
+            ]),
           ],
           localOk,
           ctl.signal,
@@ -848,7 +881,7 @@ export function LectureDesk({
           prepareOnSwitch
             ? { unitId: targetUnitId, part: targetPart, engine: 'ai', fullPrep: true, stream: true }
             : { unitId: targetUnitId, part: targetPart, engine: 'local', preferCachedAi: true },
-          AbortSignal.any([ctl.signal, AbortSignal.timeout(290000)]),
+          ctl.signal,
           { onProgress: setWriting },
         ),
         askTeacher<GeneratedPaper>('lecture', { ...nextConfig, engine: 'local' }, ctl.signal),
@@ -886,6 +919,7 @@ export function LectureDesk({
       }
     } finally {
       setWriting('');
+      setPrepSeconds(0);
       pending.current = null;
       setBusy(undefined);
     }
@@ -914,7 +948,7 @@ export function LectureDesk({
           focus: prepFocus.trim() || undefined,
           ...(opts?.force ? { force: true } : {}),
         },
-        AbortSignal.any([ctl.signal, AbortSignal.timeout(290000)]),
+        ctl.signal,
         { onProgress: setWriting },
       );
       if (ctl.signal.aborted) return null;
@@ -946,6 +980,7 @@ export function LectureDesk({
       return null;
     } finally {
       setWriting('');
+      setPrepSeconds(0);
       pending.current = null;
       setBusy(undefined);
     }
@@ -1071,11 +1106,7 @@ export function LectureDesk({
     setNoticeIsError(false);
     setPdfError('');
     try {
-      const res = await askTeacher<GeneratedPaper>(
-        'lecture',
-        { ...settings, engine },
-        AbortSignal.any([ctl.signal, AbortSignal.timeout(120000)]),
-      );
+      const res = await askTeacher<GeneratedPaper>('lecture', { ...settings, engine }, ctl.signal);
       if (ctl.signal.aborted) return;
       setPaper(res.paper);
       setDraft(res.paper.config);
@@ -1300,14 +1331,28 @@ export function LectureDesk({
     }
   }
 
+  const answerVoice: AnswerVoice = { active: speakingTag, play: playLines };
+  const practiceBank = useMemo(() => {
+    if (!course.aiEnhanced) return course.fundamentals;
+    const reviewed = Object.values(course.program?.tasks ?? {}).filter(
+      (d) => d.round === 'mixed' && d.choiceNotes?.length,
+    );
+    return {
+      ...course.fundamentals,
+      connection: [
+        ...reviewed,
+        ...course.fundamentals.connection.filter((q) => q.itemKind !== 'grammar'),
+      ],
+    };
+  }, [course]);
   const allFundamentalDrills = useMemo(
     () => [
-      ...course.fundamentals.kana,
-      ...course.fundamentals.inflection,
-      ...course.fundamentals.connection,
-      ...course.fundamentals.scramble,
+      ...practiceBank.kana,
+      ...practiceBank.inflection,
+      ...practiceBank.connection,
+      ...practiceBank.scramble,
     ],
-    [course.fundamentals],
+    [practiceBank],
   );
   const fundCheckedCount = allFundamentalDrills.filter((d) => drillChecked[d.id]).length;
   const fundCorrectCount = allFundamentalDrills.filter(
@@ -1450,7 +1495,7 @@ export function LectureDesk({
           )}
           {writing && panel !== 'prep' && (
             <div className={styles.writing} role="status">
-              {writing}
+              {writingStatus}
               <button
                 type="button"
                 onClick={() => {
@@ -1537,6 +1582,7 @@ export function LectureDesk({
 
               {view === 'exam' ? (
                 <LectureExam
+                  voice={answerVoice}
                   paper={paper}
                   draft={draft}
                   setDraft={setDraft}
@@ -1749,6 +1795,7 @@ export function LectureDesk({
                         <div style={{ display: 'grid', gap: 10, marginTop: 10 }}>
                           {course.warmup.drills.map((d) => (
                             <InlineDrillCard
+                              voice={answerVoice}
                               key={d.id}
                               drill={d}
                               answer={drillAnswers[d.id] ?? ''}
@@ -2013,6 +2060,7 @@ export function LectureDesk({
                           <div style={{ display: 'grid', gap: 10 }}>
                             {course.vocab.checkpoints.map((d) => (
                               <InlineDrillCard
+                                voice={answerVoice}
                                 key={d.id}
                                 drill={d}
                                 answer={drillAnswers[d.id] ?? ''}
@@ -2061,7 +2109,11 @@ export function LectureDesk({
                       {course.grammar.points.map((pt) => {
                         const microDrill =
                           Object.values(course.program?.tasks ?? {}).find(
-                            (d) => d.itemId === pt.id && d.round === 'guided' && !d.open,
+                            (d) =>
+                              d.itemId === pt.id &&
+                              d.round === 'guided' &&
+                              !d.open &&
+                              !!d.choiceNotes?.length,
                           ) ?? pt.microDrill;
                         const isBoardSpeaking = speakingTag === `grammar-${pt.id}`;
                         return (
@@ -2172,6 +2224,9 @@ export function LectureDesk({
                               )}
 
                               <div style={{ display: 'grid', gap: 8 }}>
+                                {pt.comparisons?.map((pair, i) => (
+                                  <ContrastExamples pair={pair} key={i} />
+                                ))}
                                 {pt.examples.map((ex, eIdx) => (
                                   <div key={eIdx} className={styles.exampleBox}>
                                     <div>
@@ -2203,17 +2258,24 @@ export function LectureDesk({
                                 ))}
                               </div>
 
-                              <div className={styles.microDrillWrap}>
-                                <InlineDrillCard
-                                  drill={microDrill}
-                                  answer={drillAnswers[microDrill.id] ?? ''}
-                                  checked={Boolean(drillChecked[microDrill.id])}
-                                  onAnswerChange={(v) =>
-                                    setDrillAnswers((p) => ({ ...p, [microDrill.id]: v }))
-                                  }
-                                  onCheck={(ok) => recordDrillCheck(microDrill, ok)}
-                                />
-                              </div>
+                              {!course.aiEnhanced || microDrill.choiceNotes?.length ? (
+                                <div className={styles.microDrillWrap}>
+                                  <InlineDrillCard
+                                    voice={answerVoice}
+                                    drill={microDrill}
+                                    answer={drillAnswers[microDrill.id] ?? ''}
+                                    checked={Boolean(drillChecked[microDrill.id])}
+                                    onAnswerChange={(v) =>
+                                      setDrillAnswers((p) => ({ ...p, [microDrill.id]: v }))
+                                    }
+                                    onCheck={(ok) => recordDrillCheck(microDrill, ok)}
+                                  />
+                                </div>
+                              ) : (
+                                <p className={styles.note}>
+                                  请先用自己的话说明两种用法的区别，再从课堂练习进入本节随堂题。
+                                </p>
+                              )}
                             </div>
                           </div>
                         );
@@ -2325,6 +2387,7 @@ export function LectureDesk({
 
                       {course.dialogue.listeningChecks.map((chk) => (
                         <InlineDrillCard
+                          voice={answerVoice}
                           key={chk.id}
                           drill={chk}
                           answer={drillAnswers[chk.id] ?? ''}
@@ -2458,37 +2521,38 @@ export function LectureDesk({
                             aria-pressed={fundCategory === 'kana'}
                             onClick={() => setFundCategory('kana')}
                           >
-                            ① 汉字读音与特殊拍（{course.fundamentals.kana.length}）
+                            ① 汉字读音与特殊拍（{practiceBank.kana.length}）
                           </button>
                           <button
                             type="button"
                             aria-pressed={fundCategory === 'inflection'}
                             onClick={() => setFundCategory('inflection')}
                           >
-                            ② 动词/形容词变形打靶（{course.fundamentals.inflection.length}）
+                            ② 动词/形容词变形打靶（{practiceBank.inflection.length}）
                           </button>
                           <button
                             type="button"
                             aria-pressed={fundCategory === 'connection'}
                             onClick={() => setFundCategory('connection')}
                           >
-                            ③ 助词与四词类接续（{course.fundamentals.connection.length}）
+                            ③ 助词与四词类接续（{practiceBank.connection.length}）
                           </button>
                           <button
                             type="button"
                             aria-pressed={fundCategory === 'scramble'}
                             onClick={() => setFundCategory('scramble')}
                           >
-                            ④ ★ 连词成句排序（{course.fundamentals.scramble.length}）
+                            ④ ★ 连词成句排序（{practiceBank.scramble.length}）
                           </button>
                         </div>
 
                         <div style={{ display: 'grid', gap: 11, marginTop: 6 }}>
-                          {course.fundamentals[fundCategory].length === 0 ? (
+                          {practiceBank[fundCategory].length === 0 ? (
                             <p className={styles.note}>本讲该分项已合并至综合题中练习。</p>
                           ) : (
-                            course.fundamentals[fundCategory].map((d) => (
+                            practiceBank[fundCategory].map((d) => (
                               <InlineDrillCard
+                                voice={answerVoice}
                                 key={d.id}
                                 drill={d}
                                 answer={drillAnswers[d.id] ?? ''}
@@ -2719,7 +2783,7 @@ export function LectureDesk({
                 </div>
                 <p className={styles.prepHint}>
                   按 {course.level}{' '}
-                  目标生成课堂主线、语法例句、变式练习、听辨、六轮对话和测验。整课会分批调用已配置的教学模型，按项校验，缺题时保留本地练习。
+                  目标生成课堂主线、语法例句、变式练习、听辨、六轮对话和测验。整课会分批调用已配置的教学模型，按项校验，语法选择题独立审题，课堂集中讲解判断依据，各选项差异可展开查看。
                 </p>
                 <label className={styles.prepCheckInline}>
                   <input
@@ -2744,7 +2808,7 @@ export function LectureDesk({
                 {writing && (
                   <div role="status" className={styles.writing}>
                     <Loader2 size={14} className="animate-spin" />
-                    {writing}
+                    {writingStatus}
                     <button
                       type="button"
                       onClick={() => {
@@ -2759,6 +2823,20 @@ export function LectureDesk({
                 {course.program && (
                   <div className={styles.aiOverview}>
                     {course.program.design && <p>{course.program.design.goalZh}</p>}
+                    {course.program.review ? (
+                      <p>
+                        易混对比 {course.program.review.pairs} 组 · 语法选择题通过独立审题{' '}
+                        {course.program.review.approved} 道（含备用题）。
+                        {course.program.review.rewritten > 0
+                          ? '其中 ' + course.program.review.rewritten + ' 项经改写后采用。'
+                          : ''}
+                        {course.program.review.omitted > 0
+                          ? '未采用 ' + course.program.review.omitted + ' 项。'
+                          : ''}
+                      </p>
+                    ) : (
+                      <p>当前讲义来自旧版备课。重新生成整课即可使用易混例句和逐项讲评。</p>
+                    )}
                     <strong>分组采纳情况 · 含备用回练题</strong>
                     {course.program.groups.map((g) => (
                       <div key={g.label}>

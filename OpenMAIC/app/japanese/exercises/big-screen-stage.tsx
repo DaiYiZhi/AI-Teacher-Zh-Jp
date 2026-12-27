@@ -1,5 +1,6 @@
 'use client';
 
+import { ContrastExamples } from './grammar-feedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
@@ -22,7 +23,7 @@ import {
   type ClassroomVoicePrefs,
   type LocalVoicesCatalog,
 } from '@/lib/japanese-classroom/voice';
-import { lecturePlayback } from '@/lib/japanese-classroom/lecture-narration';
+import { cue, lecturePlayback, type LectureLine } from '@/lib/japanese-classroom/lecture-narration';
 import { TrainingNav, TrainingQuestion, TrainingResult, type Training } from './lecture-training';
 import {
   question,
@@ -128,6 +129,10 @@ export function BigScreenStage({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const manual = useRef<AbortController | null>(null);
+  const reviewed = useRef(false);
+  const [clip, setClip] = useState('');
+  const [audioError, setAudioError] = useState('');
   const runCtl = useRef<AbortController | null>(null);
   const voicePrefsRef = useRef(voicePrefs);
   voicePrefsRef.current = voicePrefs;
@@ -148,9 +153,9 @@ export function BigScreenStage({
   const [timedReveal, setTimedReveal] = useState('');
   const trackPlayback = run.setPlaying;
   useEffect(() => {
-    trackPlayback(playing);
+    trackPlayback(playing || !!clip);
     return () => trackPlayback(false);
-  }, [playing, trackPlayback]);
+  }, [playing, clip, trackPlayback]);
   const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
   const currentCaption =
     caption?.slide === activeSlide && caption.japanese === isJaOnly ? caption : null;
@@ -160,6 +165,11 @@ export function BigScreenStage({
 
   useEffect(() => {
     resume.current = { cue: 0, segment: 0 };
+    manual.current?.abort();
+    manual.current = null;
+    setClip('');
+    setAudioError('');
+    reviewed.current = false;
     setCaption(null);
     setTimedReveal('');
     const stage = stageRef.current;
@@ -177,6 +187,7 @@ export function BigScreenStage({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
+      manual.current?.abort();
       runCtl.current?.abort();
     };
   }, []);
@@ -190,6 +201,9 @@ export function BigScreenStage({
       row.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }, [focusIdx, playing, activeSlide]);
   const stopAutoPlay = useCallback(() => {
+    manual.current?.abort();
+    manual.current = null;
+    setClip('');
     runCtl.current?.abort();
     runCtl.current = null;
     setPlaying(false);
@@ -213,6 +227,9 @@ export function BigScreenStage({
   // Each slide owns one cancellable sequence. Manual turns and auto-advance share the same path.
   useEffect(() => {
     if (!playing || suspended || run.paused) return;
+    manual.current?.abort();
+    manual.current = null;
+    setClip('');
     const ctl = new AbortController();
     runCtl.current = ctl;
 
@@ -409,8 +426,42 @@ export function BigScreenStage({
     run.paused,
   ]);
 
+  async function playClip(id: string, lines: LectureLine[]) {
+    stopAutoPlay();
+    if (id === clip || suspended) return;
+    const ctl = new AbortController();
+    manual.current = ctl;
+    const { speech, captions } = lecturePlayback(cue([], lines), false);
+    setClip(id);
+    setAudioError('');
+    try {
+      await speak(speech, localVoices?.backendStatus === 'ok', ctl.signal, voicePrefs, {
+        skipPrebake: id === 'slow',
+        onChunkStart: (_, chunk) => {
+          const text = captions[chunk.segmentIndex ?? 0];
+          if (!text || ctl.signal.aborted) return;
+          setCaption({ slide: activeSlide, japanese: isJaOnly, text, silent: false });
+        },
+      });
+      if (!ctl.signal.aborted && (id === 'why' || id === 'details')) reviewed.current = true;
+    } catch {
+      if (!ctl.signal.aborted) setAudioError('播放未完成，请检查课堂语音设置后重试。');
+    } finally {
+      if (manual.current === ctl) {
+        manual.current = null;
+        setClip('');
+      }
+    }
+  }
+
   function lectureFeedback() {
-    if (run.paused || !hasAnswer || !currentCaption) {
+    manual.current?.abort();
+    if (
+      reviewed.current ||
+      run.paused ||
+      !hasAnswer ||
+      (!currentCaption && !drill?.choiceNotes?.length)
+    ) {
       jumpToSlide(slideIdx + 1);
       return;
     }
@@ -689,6 +740,9 @@ export function BigScreenStage({
         )}
 
         {/* SLIDE KIND 5: GRAMMAR BLACKBOARD */}
+        {activeSlide.kind === 'paired_examples' && (
+          <ContrastExamples pair={activeSlide.pair} active={focusIdx} dark />
+        )}
         {activeSlide.kind === 'grammar_board' && (
           <div className={styles.bigGrammarStage}>
             <div className={styles.bigGrammarTop}>
@@ -840,6 +894,8 @@ export function BigScreenStage({
           <TrainingQuestion
             key={drill.id + run.style}
             drill={drill}
+            course={course}
+            audio={{ play: playClip, active: clip, error: audioError }}
             show={timed && timedReveal === drill.id}
             run={run}
             stop={stopAutoPlay}
@@ -908,7 +964,7 @@ export function BigScreenStage({
       </div>
 
       {/* Live Classroom Beat Banner + Dual-Subtitle Teacher Podium Bar */}
-      <footer className={styles.podiumFooter} data-playing={playing}>
+      <footer className={styles.podiumFooter} data-playing={playing || !!clip}>
         {beatState && (
           <div className={styles.beatBanner} data-kind={beatState.kind}>
             {beatState.kind === 'repeat' ? (

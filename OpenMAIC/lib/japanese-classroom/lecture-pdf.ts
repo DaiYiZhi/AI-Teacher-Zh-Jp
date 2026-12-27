@@ -1,3 +1,4 @@
+import { orderedReasons } from './grammar-review';
 import fontkit from '@pdf-lib/fontkit';
 import {
   grayscale,
@@ -251,6 +252,13 @@ export async function renderLecturePdf(paper: LecturePaper, edition: Edition, wo
       );
       cursor += 2;
       paragraph(q.explanation, 10, 'zh', 0.23);
+      for (const r of orderedReasons(q))
+        paragraph(
+          r.index + '　' + r.choice + (r.correct ? '（符合）' : '（不适用）') + '　' + r.zh,
+          9.5,
+          'zh',
+          0.18,
+        );
     } else {
       const { ja, zh } = q.prompt;
       const reverse = zh.startsWith('根据中文选词。');
@@ -547,6 +555,19 @@ export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint
         text(pLine, left + 8, y, 9.2, 'zh', 0.28);
         y += 13.5;
       }
+    }
+    for (const pair of g.comparisons ?? []) {
+      const rows = [
+        ...wrapLines('A　' + pair.left.ja + '　' + pair.left.zh, body - 18, 10, 'ja'),
+        ...wrapLines('B　' + pair.right.ja + '　' + pair.right.zh, body - 18, 10, 'ja'),
+        ...wrapLines('辨析　' + pair.differenceZh, body - 18, 10, 'zh'),
+      ];
+      ensureRoom(rows.length * 15 + 10);
+      for (const line of rows) {
+        text(line, left + 8, y, 9.7, 'zh', 0.16);
+        y += 15;
+      }
+      y += 7;
     }
     for (const [i, ex] of g.examples.entries()) {
       const jp = wrapLines('例 ' + (i + 1) + '　' + ex.ja, body - 12, 10, 'ja');

@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -44,6 +44,30 @@ describe('recordUsage — LLM', () => {
     expect(records[0].id).toBeTruthy();
     expect(records[0].createdAt).toBeGreaterThan(0);
   });
+
+  it.each(['EPERM', 'EACCES', 'EROFS'])(
+    'uses the fallback on %s and reads both monthly files without duplicating old records',
+    async (code) => {
+      const now = new Date('2026-12-02T02:03:04Z');
+      const opts = { baseDir: tmpDir, now };
+      await recordUsage(llmInput, opts);
+      const file = path.join(tmpDir, '2026-12.jsonl');
+      const previous = await fs.readFile(file, 'utf8');
+      const open = vi
+        .spyOn(fs, 'open')
+        .mockRejectedValueOnce(Object.assign(new Error('cannot append'), { code }));
+      try {
+        await recordUsage({ ...llmInput, source: 'second' }, opts);
+      } finally {
+        open.mockRestore();
+      }
+      expect(await fs.readFile(file, 'utf8')).toBe(previous);
+      expect(
+        (await readUsageRecords({ baseDir: tmpDir, months: ['2026-12'] })).map((r) => r.source),
+      ).toEqual(['scene-content', 'second']);
+      expect(await readUsageRecords({ baseDir: tmpDir, months: ['2026-11'] })).toHaveLength(0);
+    },
+  );
 
   it('defaults kind to llm when omitted', async () => {
     const { kind: _omit, ...noKind } = llmInput;

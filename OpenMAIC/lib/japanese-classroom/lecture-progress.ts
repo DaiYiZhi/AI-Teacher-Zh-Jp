@@ -1,5 +1,13 @@
 import type { LectureCourse, LectureDrill, LectureSlide } from './lecture-course';
-import { enrichment, periods, period, practicePage, question, ruleDrill } from './lecture-practice';
+import {
+  productionInstead,
+  enrichment,
+  periods,
+  period,
+  practicePage,
+  question,
+  ruleDrill,
+} from './lecture-practice';
 
 export type Mark = 'correct' | 'wrong' | 'self' | 'again' | 'group' | 'shown';
 export interface Attempt {
@@ -21,7 +29,9 @@ export function emptyLog(): PracticeLog {
 export function lessonVersion(c: LectureCourse) {
   const source = JSON.stringify([
     c.program,
-    c.grammar.points.map((g) => [g.id, g.examples]),
+    c.grammar.points.map((g) =>
+      g.comparisons?.length ? [g.id, g.examples, g.comparisons] : [g.id, g.examples],
+    ),
     c.dialogue.lines.map((l) => l.ja),
     c.vocab.clusters.map((g) => g.items.map((w) => w.word)),
   ]);
@@ -34,7 +44,7 @@ export function needsReview(a?: Attempt) {
 }
 export function retryFor(c: LectureCourse, d: LectureDrill): LectureDrill {
   const authored = c.program?.retries[d.itemId];
-  if (authored && !d.open && !d.listening)
+  if (authored && (!authored.choices || authored.choiceNotes) && !d.open && !d.listening)
     return { ...authored, id: 'retry-' + d.id, round: 'retry' };
   const g = c.grammar.points.find((p) => p.id === d.itemId);
   const card = c.vocab.clusters.flatMap((a) => a.items).find((a) => a.id === d.itemId);
@@ -57,6 +67,7 @@ export function retryFor(c: LectureCourse, d: LectureDrill): LectureDrill {
     next = ruleDrill(g, c.grammar.points, kinds.find((k) => !d.id.startsWith(k))!, c.neighbors);
     const sentence = g.examples.at(-1)!;
     next = { ...next, prompt: { ja: sentence.ja, zh: '根据这句话，' + next.prompt.zh } };
+    if (c.aiEnhanced) next = productionInstead(g, { ...next, round: 'retry' });
   } else if (card && !d.open) {
     next = {
       ...d,

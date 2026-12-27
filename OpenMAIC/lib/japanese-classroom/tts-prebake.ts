@@ -291,9 +291,7 @@ export async function clearPersistedPrebakeForTasks(
       await window.caches.delete(classroomKey(PREBAKE_CACHE_STORAGE_NAME));
       return;
     }
-    await Promise.all(
-      tasks.map((t) => cache.delete(cacheStorageUrl(voiceSignature, t.lookupKey))),
-    );
+    await Promise.all(tasks.map((t) => cache.delete(cacheStorageUrl(voiceSignature, t.lookupKey))));
   } catch {
     /* ignore */
   }
@@ -337,9 +335,7 @@ export async function hydrateCoursePrebakeCache(
 /**
  * Count how many fixed TTS clips belong to each stage of a `LectureCourse`.
  */
-export function countLecturePrebakeByStage(
-  course: LectureCourse,
-): Record<PrebakeStage, number> {
+export function countLecturePrebakeByStage(course: LectureCourse): Record<PrebakeStage, number> {
   return {
     inflections: collectLecturePrebakeTasks(course, {
       inflections: true,
@@ -458,7 +454,10 @@ export function collectLecturePrebakeTasks(
   // 3. Grammar Representative Examples & Summary Golden Sentences
   if (stages.grammar) {
     for (const pt of course.grammar.points) {
-      for (const ex of pt.examples) {
+      for (const ex of [
+        ...pt.examples,
+        ...(pt.comparisons ?? []).flatMap((p) => [p.left, p.right]),
+      ]) {
         if (ex.ja?.trim()) {
           pushSpokenLine(
             { lang: 'ja', text: ex.ja, noMerge: true },

@@ -6,8 +6,16 @@ import { hasBillableTokens, type NormalizedUsage } from '@/lib/usage/normalize';
 const log = createLogger('UsageStorage');
 
 /** Base directory for usage logs; lands in the openmaic-data volume in Docker. */
-function usageDir(baseDir?: string): string {
-  return baseDir ?? path.join(process.cwd(), 'data', 'usage');
+function usageDirs(baseDir?: string): [string, string] {
+  // Explicit storage roots (including test fixtures) must stay self-contained.
+  if (baseDir) return [baseDir, path.join(baseDir, 'fallback')];
+  const data = path.join(process.cwd(), 'data');
+  return [path.join(data, 'usage'), path.join(data, 'usage-local')];
+}
+
+async function openLog(dir: string, now: Date) {
+  await fs.mkdir(dir, { recursive: true });
+  return fs.open(monthlyFile(dir, now), 'a');
 }
 
 /** Current month's jsonl file name, e.g. usage/2026-06.jsonl. */
@@ -127,9 +135,18 @@ export async function recordUsage(
       ...(input.unit ? { unit: input.unit } : {}),
     };
 
-    const dir = usageDir(opts.baseDir);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.appendFile(monthlyFile(dir, now), JSON.stringify(record) + '\n', 'utf-8');
+    const [dir, fallback] = usageDirs(opts.baseDir);
+    // A previous elevated Windows launch may own the directory or just the old
+    // monthly file. Only retry a failed open, never a possibly partial write.
+    const file = await openLog(dir, now).catch((e: NodeJS.ErrnoException) => {
+      if (!['EPERM', 'EACCES', 'EROFS'].includes(e.code ?? '')) throw e;
+      return openLog(fallback, now);
+    });
+    try {
+      await file.appendFile(JSON.stringify(record) + '\n', 'utf8');
+    } finally {
+      await file.close();
+    }
   } catch (err) {
     log.warn('Failed to record usage (ignored):', err);
   }
@@ -176,7 +193,11 @@ interface ReadOptions {
  * 'llm'; any legacy cost fields are simply ignored.
  */
 export async function readUsageRecords(opts: ReadOptions = {}): Promise<UsageRecord[]> {
-  const dir = usageDir(opts.baseDir);
+  const logs = await Promise.all(usageDirs(opts.baseDir).map((dir) => readDirectory(dir, opts)));
+  return logs.flat().sort((a, b) => a.createdAt - b.createdAt);
+}
+
+async function readDirectory(dir: string, opts: ReadOptions): Promise<UsageRecord[]> {
   let files: string[];
   try {
     files = (await fs.readdir(dir)).filter((f) => f.endsWith('.jsonl'));

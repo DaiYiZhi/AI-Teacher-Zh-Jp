@@ -2818,3 +2818,228 @@
   color: #143d30;
   padding: 9px 14px;
 }
+
+.contrastExamples,
+.choiceNotes {
+  --text: #193e34;
+  --muted-copy: #436056;
+  --surface: #f5f8f5;
+  --rule: #cddfd5;
+  --ok: #126a43;
+  --accent-ink: #954d16;
+  color: var(--text);
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.contrastExamples[data-dark='true'],
+.choiceNotes[data-dark='true'] {
+  --text: #f5fff8;
+  --muted-copy: #d4ebe0;
+  --surface: #122f25;
+  --rule: #416452;
+  --ok: #89e8b5;
+  --accent-ink: #ffcd8c;
+}
+.comparisonLine,
+.whyDifferent,
+.choiceNotes li {
+  padding: 13px 17px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1.65;
+}
+.comparisonLine {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 16px;
+  align-items: center;
+}
+.comparisonLine > b {
+  font:
+    700 1.15em/1 ui-monospace,
+    monospace;
+  color: var(--ok);
+}
+.comparisonLine p {
+  font-size: 1.35em;
+  font-weight: 650;
+  margin: 0 0 5px;
+}
+.comparisonLine mark {
+  background: transparent;
+  border-bottom: 3px solid currentColor;
+  color: var(--accent-ink);
+}
+.whyDifferent strong,
+.choiceNotes li[data-correct='true'] strong {
+  color: var(--ok);
+}
+.contrastExamples[data-dark='true'] {
+  font-size: clamp(18px, 1.65vw, 26px);
+  gap: 16px;
+}
+.contrastExamples[data-dark='true'] .comparisonLine {
+  padding: clamp(15px, 2vw, 26px);
+}
+.choiceNotes li > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.choiceNotes p {
+  margin: 3px 0 0;
+  color: var(--muted-copy);
+}
+.choiceNotes strong {
+  font-size: 0.86em;
+  color: var(--accent-ink);
+}
+.choiceNotes li[data-correct='true'] {
+  border-inline-start: 4px solid var(--ok);
+}
+.choiceNotes li[data-focused='true'],
+.contrastExamples [data-focused='true'] {
+  box-shadow: 0 0 0 2px var(--ok);
+}
+.choiceNotes li {
+  scroll-margin-block: 22vh;
+}
+
+.answerGuide {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: #f5fff8;
+}
+.solutionLabel,
+.reviewActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.solutionLabel b,
+.variation small {
+  color: #a6e6c4;
+  font-size: 14px;
+}
+.solutionLabel span {
+  overflow-wrap: anywhere;
+}
+.answerGuide .solutionJa {
+  font-size: clamp(22px, 2.1vw, 32px);
+  font-weight: 650;
+  line-height: 1.9;
+  margin: 0;
+}
+.answerGuide .reviewActions button,
+.phraseList button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #163c31;
+  border: 1px solid #619780;
+  color: #ebfff4;
+  border-radius: 8px;
+  font-size: 14px;
+  padding: 7px 11px;
+}
+.answerGuide button[aria-pressed='true'],
+.answerGuide button:hover:not(:disabled) {
+  background: #a7edc7;
+  color: #0a3222;
+}
+.answerGuide small {
+  color: #b8d8ca;
+}
+.detailPanel,
+.moreChoices {
+  min-width: 0;
+  border-top: 1px solid #829b905e;
+  padding-top: 8px;
+}
+.detailPanel summary,
+.moreChoices summary {
+  font-size: 15px;
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.detailPanel[open] summary {
+  margin-bottom: 10px;
+}
+.detailPanel .reviewActions {
+  margin-top: 10px;
+}
+.phraseList {
+  display: grid;
+  gap: 7px;
+  margin-block: 8px;
+}
+.phraseList > div {
+  background: #0e2c23a6;
+  border-radius: 9px;
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(160px, 2fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+}
+.phraseList b,
+.variation p[lang='ja'] {
+  color: #ffe2b4;
+  font-size: 1.13em;
+}
+.variation {
+  padding: 10px 14px;
+  border-left: 3px solid #83caa6;
+  margin-top: 12px;
+  background: #14382b;
+}
+@media (max-width: 620px) {
+  .phraseList > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .phraseList span:not([class]) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .phraseList button {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .answerGuide .reviewActions button,
+  .phraseList button {
+    font-size: 13px;
+    padding: 7px;
+  }
+  .answerGuide .reviewActions {
+    gap: 6px;
+  }
+}
+
+.inlineSolution p[lang='ja'] {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.9;
+}
+.inlineAudio {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+@media print {
+  .inlineAudio {
+    display: none;
+  }
+}

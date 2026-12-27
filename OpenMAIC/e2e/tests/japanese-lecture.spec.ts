@@ -238,9 +238,29 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
     itemId: 'gr-n4-235',
     term: 'んです',
     round: 'guided',
-    prompt: { ja: '飛行機に乗りたい（　）。', zh: '向机场工作人员解释你的来意。' },
+    prompt: {
+      ja: '飛行機に乗りたい（　）。',
+      zh: '工作人员问你为什么来这里。用礼貌体，并明确带出说明背景的语气。',
+    },
     accept: ['んです'],
-    choices: ['なんです', 'んです', 'なんだです'],
+    choices: ['です', 'んです', 'んだ'],
+    choiceNotes: [
+      {
+        choice: 'んだ',
+        zh: '有说明语气，但句末是简体，适合和朋友说。',
+        ja: '説明ですが、普通体です。',
+      },
+      {
+        choice: 'んです',
+        zh: 'たい 直接接说明形式，又以礼貌体结句。',
+        ja: '事情を丁寧に説明します。',
+      },
+      {
+        choice: 'です',
+        zh: '礼貌地表达愿望，没有明确标出解释背景的语气。',
+        ja: '希望を丁寧に述べるだけです。',
+      },
+    ],
     japaneseChoices: true,
     explanation: 'たい 后面直接接んです。',
   };
@@ -251,9 +271,32 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
     calls++;
     const course = {
       ...base,
+      grammar: {
+        ...base.grammar,
+        points: base.grammar.points.map((p: { id: string }) =>
+          p.id !== 'gr-n4-235'
+            ? p
+            : {
+                ...p,
+                comparisons: [
+                  {
+                    left: { ja: '明日は休みです。', zh: '直接告诉对方明天放假。', focus: 'です' },
+                    right: {
+                      ja: '明日は休みなんです。',
+                      zh: '把放假当作说明情况的背景。',
+                      focus: 'なんです',
+                    },
+                    differenceZh: '名词作谓语，说明时要保留「な」。',
+                    differenceJa: '名詞には「な」が必要です。',
+                  },
+                ],
+              },
+        ),
+      },
       aiEnhanced: true,
       program: {
-        version: 1,
+        version: 2,
+        review: { approved: 1, rewritten: 0, omitted: 0, pairs: 1 },
         groups: [{ label: '语法与复测', planned: 2, accepted: 1 }],
         tasks: { [id]: modelTask },
         retries: {},
@@ -290,16 +333,110 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
   await page.getByPlaceholder(/例如，改成机场/).fill('机场求助');
   await button(page, '生成 AI 课程').click();
   await button(page, '进入本讲').click();
+  await page.getByLabel('板书目录').selectOption('compare-gr-n4-235-0');
+  await expect(page.locator('mark')).toHaveCount(2);
+  await expect(page.getByText(/说明时要保留/)).toBeVisible();
   await page.getByLabel('板书目录').selectOption('work-' + id);
   await expect(page.getByText(modelTask.prompt.zh, { exact: true })).toBeVisible();
+  await expect(page.getByRole('list', { name: '逐项讲评' })).toHaveCount(0);
   await page.locator('[data-task] [data-selected]').first().click();
   await button(page, '提交答案').click();
+  await expect(page.getByRole('list', { name: '逐项讲评' })).toHaveCount(0);
+  await page.getByText('查看各选项的区别').click();
+  const rows = page.getByRole('list', { name: '逐项讲评' }).getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('礼貌地表达愿望');
+  await expect(rows.nth(0)).toContainText('你的选择');
+  await expect(rows.nth(1)).toContainText('符合题意');
+  await expect(rows.nth(2)).toContainText('简体');
   expect(received).toHaveLength(0);
   await button(page, 'AI 点评并追问').click();
   await expect(page.getByText('先说想做什么，再解释困难。')).toBeVisible();
   await page.getByLabel('追问作答').fill('七時です。');
   await button(page, '检查新回答并继续追问').click();
   await expect(page.getByText('AI 讲评 · 第 2 次')).toBeVisible();
-  expect(received).toEqual(['なんです', '七時です。']);
+  expect(received).toEqual(['です', '七時です。']);
   expect(calls).toBe(1);
+});
+
+test('reference supports reading aids, independent speech and optional single-sentence explanation', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  const sounds: string[] = [];
+  await page.route('**/api/pronunciation/local/reference', (r) => {
+    sounds.push(
+      r
+        .request()
+        .postDataBuffer()
+        ?.toString('utf8')
+        .match(/name="referenceText"\r\n\r\n([^\r]+)/)?.[1] ?? '',
+    );
+    return r.fulfill({ body: wav, contentType: 'audio/wav' });
+  });
+  await page.route('**/api/japanese-classroom/ja-kana', (r) => {
+    const t = r.request().postDataJSON().text as string;
+    const tokens = t
+      .split(/(機械|動)/u)
+      .filter(Boolean)
+      .map((text) => ({
+        text,
+        kana: text === '機械' ? 'きかい' : text === '動' ? 'うご' : undefined,
+      }));
+    return r.fulfill({ json: { tokens } });
+  });
+  let count = 0;
+  await page.route('**/api/japanese-classroom/lecture-ask', (r) => {
+    const data = r.request().postDataJSON();
+    expect(data.explainReference).toBe(true);
+    expect(data.sentence).toBe('この機械が動かないんです。');
+    expect(data.answer).toBeUndefined();
+    count++;
+    return r.fulfill({
+      json: {
+        result: {
+          translation: '这台机器不动了。',
+          kana: 'このきかいがうごかないんです。',
+          chunks: [
+            { ja: 'この機械が', zh: '指出出问题的机器。' },
+            { ja: '動かないんです', zh: '否定普通形接说明语气。' },
+          ],
+          pointZh: '句尾带出背景。',
+          pointJa: '事情を説明します。',
+          variation: { ja: 'この時計が動かないんです。', zh: '把机器换成钟表。' },
+        },
+      },
+    });
+  });
+  const voices = page.waitForResponse(
+    (r) => r.url().endsWith('/voices') && r.request().method() === 'POST',
+  );
+  await page.goto(lesson);
+  await voices;
+  const jump = page.getByLabel('板书目录');
+  await expect(button(page, '下一页')).toBeEnabled();
+  const id = 'work-talk-0-gr-n4-235';
+  await jump.selectOption(id);
+  const feedback = page.locator('[data-task] [role=status]');
+  await expect(feedback).toHaveCount(0);
+  await button(page, '已口述，对照示范').click();
+  await expect(feedback.locator('rt').filter({ hasText: 'きかい' }).first()).toBeVisible();
+  await button(page, '假名').click();
+  await expect(feedback.locator('rt')).toHaveCount(0);
+  await button(page, '假名').click();
+  await button(page, '听示范').click();
+  await expect.poll(() => sounds.join('')).toContain('この機械が動かないんです');
+  await expect(button(page, '听示范')).toBeVisible();
+  await expect(jump).toHaveValue(id);
+  expect(count).toBe(0);
+  await button(page, 'AI 深入讲解').click();
+  await expect(feedback.getByText('指出出问题的机器。')).toBeVisible();
+  await expect(feedback.getByText('把机器换成钟表。')).toBeVisible();
+  await button(page, '听拆解').click();
+  await expect.poll(() => sounds.join('')).toContain('指出出问题');
+  await button(page, '停止播放').click();
+  await expect(jump).toHaveValue(id);
+  await button(page, '能独立表达').click();
+  await expect(feedback.getByText('已自评')).toBeVisible();
+  expect(count).toBe(1);
 });

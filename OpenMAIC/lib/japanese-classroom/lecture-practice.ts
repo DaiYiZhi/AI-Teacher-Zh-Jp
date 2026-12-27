@@ -625,6 +625,24 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
   for (const g of points) {
     const board = base.find((s) => s.kind === 'grammar_board' && s.board.id === g.id)!;
     out.push(board);
+    for (const [i, pair] of (g.comparisons ?? []).entries()) {
+      out.push({
+        id: 'compare-' + g.id + '-' + i,
+        kind: 'paired_examples',
+        step: 'grammar',
+        title: g.title + ' · 易混点对比 ' + (i + 1),
+        phaseLabel: '同一场景 · 换个说法',
+        pair,
+        cues: [
+          ...[pair.left, pair.right].map((e, focusIndex) =>
+            cue([ja(e.ja, e.zh)], [ja(e.ja, e.zh), zh(e.zh)], { focusIndex, pauseKind: 'repeat' }),
+          ),
+          cue([ja(pair.differenceJa, pair.differenceZh)], [zh(pair.differenceZh)], {
+            focusIndex: 2,
+          }),
+        ],
+      });
+    }
     const d = extra(g, 0) ?? ruleDrill(g, points, 'meaning', c.neighbors);
     add(d, 'grammar', 'guided', '第一轮 · 理解用法');
     add(
@@ -633,7 +651,8 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
       'guided',
       '第二轮 · 接续与形式',
     );
-    const [original, contrast] = g.examples;
+    const pair = g.comparisons?.[0];
+    const [original, contrast] = pair ? [pair.left, pair.right] : g.examples;
     const targets = [original, contrast].filter(Boolean);
     if (contrast) {
       const example = targets[(g.order + c.part) % 2];
@@ -653,6 +672,19 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
               example.ja + ' ' + example.zh + ' ' + g.usageNoteZh,
             ),
             choices: variants,
+            choiceNotes: pair
+              ? targets.map((t) => ({
+                  choice: t.zh,
+                  zh:
+                    example.ja === t.ja
+                      ? '录音里说的是「' + t.ja + '」。' + pair.differenceZh
+                      : '这一项对应「' + t.ja + '」。留意它和录音中「' + example.ja + '」的差异。',
+                  ja:
+                    example.ja === t.ja
+                      ? '音声は「' + t.ja + '」です。' + pair.differenceJa
+                      : 'こちらは「' + t.ja + '」の意味です。音声と形が違います。',
+                }))
+              : undefined,
             audioOnly: example.ja,
           },
           'grammar',
@@ -869,15 +901,81 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
   }
   add(exit, 'summary', 'exit', '独立表达 · 新情境');
   out.push(base.at(-1)!);
-  if (!c.program) return out;
-  return out.map((slide) => {
+  if (!c.aiEnhanced && !c.program) return out;
+  const active = out.map((slide) => {
     const d = question(slide);
     if (!d || !d.round || slide.kind !== 'quiz_board') return slide;
     const authored = c.program?.tasks[d.id];
+    const candidate = authored ?? d;
+    if (
+      c.aiEnhanced &&
+      candidate.itemKind === 'grammar' &&
+      candidate.category === 'connection' &&
+      candidate.choices &&
+      !candidate.choiceNotes
+    ) {
+      if (candidate.audioOnly) {
+        const line = candidate.audioOnly;
+        const alternative = {
+          ...candidate,
+          choices: undefined,
+          open: true,
+          accept: [line],
+          prompt: { ja: '', zh: '先听整句，复述后解释这里用了哪一种语法形式。' },
+        };
+        return {
+          ...practicePage(alternative, slide.step, d.round, '听辨 · 复述并指出接续'),
+          id: slide.id,
+        };
+      }
+      const point = c.grammar.points.find((g) => g.id === d.itemId);
+      if (point) {
+        const fallback = productionInstead(point, d);
+        return { ...practicePage(fallback, slide.step, d.round, slide.title), id: slide.id };
+      }
+    }
     if (!authored) return slide;
     const replacement = practicePage(authored, slide.step, d.round, slide.title);
     return { ...replacement, id: slide.id };
   });
+  return !c.aiEnhanced ? active : active.map((s) => completeDebrief(c, s));
+}
+
+// A rejected AI task must not silently reintroduce the easy glossary distractors.
+export function productionInstead(g: LectureGrammarBoard, d: LectureDrill): LectureDrill {
+  const first = g.examples[0];
+  if (d.round === 'exit' || d.round === 'retry') {
+    const sample = d.round === 'exit' ? g.examples.at(-1)! : first;
+    const target = g.title
+      .replace(/（[^）]*）/gu, '')
+      .split(/[〜～・／/]/u)
+      .map((t) => t.trim())
+      .filter((t) => t && sample.ja.split(t).length === 2)
+      .sort((a, b) => b.length - a.length)[0];
+    const answer = target ?? sample.ja.replace(/[。！？]+$/u, '');
+    const prompt = target ? sample.ja.replace(target, '（　）') : '（　）';
+    return {
+      ...d,
+      choices: undefined,
+      japaneseChoices: undefined,
+      prompt: { ja: prompt, zh: '不看选项，按本课原句补写。' + sample.zh },
+      accept: [answer],
+      explanation: sample.ja + ' ' + g.usageNoteZh,
+    };
+  }
+  const instructions =
+    d.round === 'mixed'
+      ? '自己用这个句型说一个新例子，解释换成近似表达后哪里不同。'
+      : d.id.startsWith('structure-') || d.id.startsWith('variant-1-')
+        ? '保持意思不变，换一种语体再说一遍，并解释接续变化。'
+        : '先不看讲义，说明说话人的意图，再用这个句型造句。';
+  return {
+    ...openGrammar(g, 'fallback', instructions),
+    id: d.id,
+    round: d.round,
+    referenceLabel: '课本例句',
+    prompt: { ja: d.round === 'mixed' ? g.title : first.ja, zh: instructions },
+  };
 }
 
 export function secondsForAnswer(d: LectureDrill) {
@@ -992,4 +1090,78 @@ export function enrichment(c: LectureCourse, stage: number) {
       '拓展 · 换个条件再试 ' + (i + 1),
     ),
   );
+}
+
+// The remaining multiple-choice activities use facts from the actual lesson:
+// dictionary pairs, the position in the sentence, or the cited dialogue turn.
+function completeDebrief(c: LectureCourse, s: LectureSlide): LectureSlide {
+  const d = question(s);
+  if (!d?.choices || d.choiceNotes?.length) return s;
+  const words = c.vocab.clusters.flatMap((group) => group.items);
+  const notes = d.choices.flatMap((choice) => {
+    const ok = choice === d.accept[0];
+    if (d.starMeta) {
+      const pos = d.starMeta.orderedChunks.indexOf(choice) + 1;
+      const star = d.starMeta.starIndex + 1;
+      return [
+        {
+          choice,
+          zh: '「' + choice + '」在原句第 ' + pos + ' 格，星号在第 ' + star + ' 格。',
+          ja: 'この部分は' + pos + '番目に入ります。星は' + star + '番目です。',
+        },
+      ];
+    }
+    if (d.listening && d.focusLine !== undefined) {
+      const target = c.dialogue.lines[d.focusLine];
+      const other = c.dialogue.lines.find((l) => l.zh === choice);
+      if (!target) return [];
+      const matched = other && other !== target;
+      return [
+        {
+          choice,
+          zh: ok
+            ? '依据「' + target.ja + '」。' + d.explanation
+            : matched
+              ? '这是' + other.speaker + '在另一句说的。这里要听的是「' + target.ja + '」。'
+              : '这与录音里「' + target.ja + '」的内容不符。对照「' + d.accept[0] + '」。',
+          ja: ok
+            ? '根拠は「' + target.ja + '」です。'
+            : matched
+              ? 'これは別の発言です。「' + target.ja + '」を確認しましょう。'
+              : '音声では「' + target.ja + '」と言っています。',
+        },
+      ];
+    }
+    const w = words.find((v) => (d.japaneseChoices ? v.word === choice : v.meaningZh === choice));
+    if (!w) return [];
+    return [
+      {
+        choice,
+        zh:
+          '「' +
+          w.word +
+          '」表示「' +
+          w.meaningZh +
+          '」，常见搭配「' +
+          w.collocation.ja +
+          '」。' +
+          (ok ? '与本题要表达的意思一致。' : '本题要表达的是「' + d.term + '」。'),
+        ja:
+          '使い方の例は「' +
+          w.collocation.ja +
+          '」です。' +
+          (ok ? 'ここで使います。' : 'ここでは「' + d.term + '」を使います。'),
+      },
+    ];
+  });
+  if (notes.length !== d.choices.length) return s;
+  const drill = { ...d, choiceNotes: notes };
+  if (s.kind === 'quiz_board') return { ...s, drill, cues: quizCues(drill, '練習', s.badgeLabel) };
+  if (s.kind === 'dialogue_blind')
+    return {
+      ...s,
+      check: drill,
+      cues: [...s.cues.slice(0, -2), ...quizCues(drill, '聞き取り', '听辨')],
+    };
+  return s;
 }

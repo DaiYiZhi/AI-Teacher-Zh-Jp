@@ -1,3 +1,4 @@
+import { briefReason, referenceSentence, type AnswerGuide } from './answer-guide';
 import type { LectureDrill, LectureInflectionRow, LectureVocabCard } from './lecture-course';
 import {
   buildInflectionSpeechLines,
@@ -127,24 +128,52 @@ export function vocabularyCue(v: LectureVocabCard, focusIndex: number) {
   );
 }
 
+// One decision and one example per question. Per-option notes are a written
+// reference; they are never appended to the spoken lesson.
+export function answerCue(
+  drill: LectureDrill,
+  guide: AnswerGuide | undefined = drill.answerGuide,
+): LectureCue {
+  const sentence = referenceSentence(drill);
+  const index = drill.choices?.indexOf(drill.accept[0]) ?? -1;
+  const chosen = drill.choiceNotes?.find((note) => note.choice === drill.accept[0]);
+  const zhReason = guide?.pointZh || briefReason(drill, sentence) || chosen?.zh || '';
+  const jaReason = guide?.pointJa || drill.reasonJa || chosen?.ja;
+  const jp: JapaneseLine[] = [];
+  const bilingual: LectureLine[] = [];
+  if (index >= 0) {
+    jp.push(ja('正解は' + (index + 1) + '番です。', '选第 ' + (index + 1) + ' 项。'));
+    bilingual.push(zh('选第 ' + (index + 1) + ' 项。'));
+  }
+  if (sentence) {
+    const line = ja(
+      sentence.length === 1 ? '「' + sentence + '」です。' : sentence,
+      guide?.translation || zhReason || drill.explanation,
+      300,
+    );
+    jp.push(line);
+    bilingual.push(line);
+  }
+  if (zhReason && zhReason !== sentence) bilingual.push(zh(zhReason));
+  if (jaReason && jaReason !== sentence && !(sentence.length > 4 && jaReason.includes(sentence)))
+    jp.push(ja(jaReason, zhReason || drill.explanation));
+  if (!jp.length) jp.push(ja('黒板の答えを確認しましょう。', '请核对板书上的答案。'));
+  if (!bilingual.length) bilingual.push(zh(drill.explanation));
+  return cue(jp, bilingual, { revealAnswer: true });
+}
+
 export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string): LectureCue[] {
-  const answer = drill.accept[0];
-  const number = drill.choices ? drill.choices.indexOf(answer) + 1 : 0;
+  return [questionCue(drill, labelJa, labelZh), answerCue(drill)];
+}
+function questionCue(drill: LectureDrill, labelJa: string, labelZh: string): LectureCue {
   const question = [ja(labelJa + 'です。', labelZh + '。')];
   if (drill.audioOnly) {
     const line = ja(drill.audioOnly, null);
-    return [
-      cue([line], [line], {
-        blindLabel: '听原声 · 先作答，再看文字',
-        pauseKind: 'think',
-        revealAnswer: false,
-      }),
-      cue(
-        [ja('もう一度確認しましょう。', '再核对一次。'), ja(drill.audioOnly, drill.explanation)],
-        [zh('再听一次。'), ja(drill.audioOnly, drill.explanation), zh(drill.explanation)],
-        { revealAnswer: true },
-      ),
-    ];
+    return cue([line], [line], {
+      blindLabel: '听原声 · 先作答，再看文字',
+      pauseKind: 'think',
+      revealAnswer: false,
+    });
   }
   if (
     drill.open ||
@@ -165,39 +194,11 @@ export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string):
           : drill.choices
             ? ja('質問を読んで、答えを選んでください。', '读题，选出答案。')
             : ja('答えを書いてください。', '请写出答案。');
-    const response = drill.open
-      ? [
-          ja('一つの例を聞いて、自分の答えと比べてみましょう。', '听一种说法，对照你的答案。'),
-          ja(answer, drill.explanation),
-        ]
-      : number > 0
-        ? [
-            ja(
-              '答えは' + number + '番です。理由も確認しましょう。',
-              '选第 ' + number + ' 项。再看看理由。',
-            ),
-          ]
-        : [ja('答えは「' + answer + '」です。', '答案是「' + answer + '」。')];
-    return [
-      cue([task], drill.partner ? [task] : [zh(drill.prompt.zh)], {
-        pauseKind: 'think',
-        revealAnswer: false,
-        voiceRole: drill.partner ? 'B' : undefined,
-      }),
-      cue(
-        response,
-        drill.open
-          ? [zh('对照一种可能的说法。'), ja(answer, drill.explanation), zh(drill.explanation)]
-          : [
-              zh(
-                '答案是' +
-                  (number > 0 ? '第' + number + '项。' : answer + '。') +
-                  drill.explanation,
-              ),
-            ],
-        { revealAnswer: true },
-      ),
-    ];
+    return cue([task], drill.partner ? [task] : [zh(drill.prompt.zh)], {
+      pauseKind: 'think',
+      revealAnswer: false,
+      voiceRole: drill.partner ? 'B' : undefined,
+    });
   }
   if (drill.category === 'kana') {
     question.push(
@@ -250,33 +251,8 @@ export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string):
     }
   }
 
-  const reveal = [ja('時間です。', '时间到。')];
-  if (drill.choices && !drill.japaneseChoices) {
-    reveal.push(
-      ja(
-        `正解は、${number}番です。黒板の解説を確認してください。`,
-        `正确答案是第 ${number} 项。请看黑板上的解析。`,
-      ),
-    );
-  } else if (number > 0) {
-    reveal.push(
-      ja(
-        `正解は、${number}番、「${answer}」です。もう一度確認しましょう。`,
-        `正确答案是第 ${number} 项「${answer}」。再确认一遍。`,
-      ),
-    );
-  } else {
-    reveal.push(ja(`正解は、「${answer}」です。`, `正确答案是「${answer}」。`));
-  }
-  return [
-    cue(question, [zh(labelZh + '。' + drill.prompt.zh + '请看大屏思考一下。')], {
-      pauseKind: 'think',
-      revealAnswer: false,
-    }),
-    cue(
-      reveal,
-      [zh(`揭晓答案，${number > 0 ? `选第 ${number} 项，` : ''}${answer}。${drill.explanation}`)],
-      { revealAnswer: true },
-    ),
-  ];
+  return cue(question, [zh(labelZh + '。' + drill.prompt.zh + '请看大屏思考一下。')], {
+    pauseKind: 'think',
+    revealAnswer: false,
+  });
 }

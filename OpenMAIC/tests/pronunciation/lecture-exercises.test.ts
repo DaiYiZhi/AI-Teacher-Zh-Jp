@@ -149,11 +149,10 @@ describe('lecture model output', () => {
         { ...gap, itemId: 'invented', accept: ['another'] },
         meaning,
         {
-          n: taskFor('なんです', 'scenario'),
+          n: taskFor('なんです', 'grammar'),
           ja: '今日は休みなんです。',
-          zh: '今天休息。',
-          question: '对方在解释什么？',
-          wrong: ['明天休息。', '今天上班。', '昨天休息。'],
+          zh: '礼貌地向对方解释今天为什么不去公司。',
+          wrong: ['です', 'だ', 'なんだ'],
           why: '说话人在向对方补充今天的情况。',
         },
         {

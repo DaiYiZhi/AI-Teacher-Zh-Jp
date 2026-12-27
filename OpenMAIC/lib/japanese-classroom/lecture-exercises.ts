@@ -303,6 +303,26 @@ function candidates(unit: WorkspaceUnitFile, part: number, shuffle: ReturnType<t
   return shuffle(bank);
 }
 
+// Reserve items for gaps left by rejected AI questions. Only reuse the exact
+// unit and part, and never borrow the answer choices of a reading question.
+export function reserveForPaper(paper: LecturePaper, units: Map<string, WorkspaceUnitFile>) {
+  const seen = new Set<string>();
+  const bank: LectureQuestion[] = [];
+  for (const q of paper.questions) {
+    const id = q.unitId + ':' + q.part;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const unit = units.get(q.unitId);
+    if (!unit) continue;
+    bank.push(
+      ...candidates(unit, q.part, sampler(paper.config.variant + q.part)).filter(
+        (r) => !r.itemId.startsWith('gr-') && !r.testsReading,
+      ),
+    );
+  }
+  return bank;
+}
+
 export function buildLecturePaper(
   config: LectureConfig,
   index: WorkspaceUnitSummary[],

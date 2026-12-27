@@ -1,3 +1,4 @@
+import { InlineAnswer, type AnswerVoice, ChoiceBreakdown } from './grammar-feedback';
 import type { Dispatch, SetStateAction } from 'react';
 import {
   BookOpen,
@@ -19,6 +20,7 @@ import {
 import styles from './lecture.module.css';
 
 export function LectureExam({
+  voice,
   paper,
   draft,
   setDraft,
@@ -35,6 +37,7 @@ export function LectureExam({
   submitExam,
   shared,
 }: {
+  voice: AnswerVoice;
   paper: LecturePaper;
   draft: LectureConfig;
   setDraft: (value: LectureConfig) => void;
@@ -302,10 +305,10 @@ export function LectureExam({
                             !keyVisible &&
                             !correct[i] &&
                             (value.trim() ? '答错　' : '未答　')}
-                          {q.choices && q.choices.indexOf(q.accept[0]) + 1 + ' · '}
-                          {q.accept.join(' / ')}
+                          {q.choices && '第 ' + (q.choices.indexOf(q.accept[0]) + 1) + ' 项'}
                         </strong>
-                        <p>{q.explanation}</p>
+                        <InlineAnswer item={q} voice={voice} tag={'exam-' + i} />
+                        <ChoiceBreakdown item={q} answer={keyVisible ? undefined : value} />
                         <small>
                           {current(q) ? '本讲考点' : `前课滚动复习 · ${q.unitId} 第 ${q.part} 讲`}
                           {q.ai && ' · AI 编写'}

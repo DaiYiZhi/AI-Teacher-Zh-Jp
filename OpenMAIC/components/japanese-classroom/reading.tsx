@@ -120,16 +120,19 @@ function dictionary(text: string) {
   return pending;
 }
 
-export function JapaneseText({ text, kana }: { text: string; kana?: string }) {
+export function JapaneseText({ text, kana, fragment=false }: { text: string; kana?: string;fragment?:boolean }) {
   const {
     settings: { ruby, romaji, spacing },
     available,
   } = useContext(Reading);
   const source = useMemo(() => readingSource(text), [text]);
   const enabled = (ruby || romaji || spacing) && /[\p{Script=Han}ぁ-ゖァ-ヶ]/u.test(source.text);
+  // When an explanation quotes a particle out of context, it loses the
+  // preceding noun the tokenizer uses to distinguish へ (e) from へ (he).
+  const particle=fragment&&/^(?:へ(?:の|と|は|も)?|は|では|には|とは|からは|までは)$/u.test(source.text);
   const [parsed, setParsed] = useState<{ source: string; tokens: ReadingToken[] }>();
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled||particle) return;
     let active = true;
     void dictionary(source.text).then((tokens) => {
       if (active && tokens) setParsed({ source: source.text, tokens });
@@ -137,13 +140,13 @@ export function JapaneseText({ text, kana }: { text: string; kana?: string }) {
     return () => {
       active = false;
     };
-  }, [source, enabled]);
+  }, [source, enabled,particle]);
   const words = useMemo(
     () =>
       enabled
-        ? readingWords(source, kana, parsed?.source === source.text ? parsed.tokens : undefined)
+        ? readingWords(source, kana, particle?Array.from(source.text,text=>({text,particle:true})):parsed?.source === source.text ? parsed.tokens : undefined)
         : [],
-    [enabled, source, kana, parsed],
+    [enabled, source, kana, parsed,particle],
   );
   if (!enabled) return <>{available.includes('ruby') ? source.text : text}</>;
   return (

@@ -1,3 +1,10 @@
+import { detailSchema, detailPrompt, validDetail } from '@/lib/japanese-classroom/answer-guide';
+import {
+  PREP_HEARTBEAT_MS,
+  PREP_LIMIT_MS,
+  PREP_TIMEOUT_MESSAGE,
+} from '@/lib/japanese-classroom/lecture-deadline';
+import { type ModelWriter } from '@/lib/japanese-classroom/grammar-review';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
@@ -29,7 +36,12 @@ import {
   lectureScriptPrompt,
   type LectureCourse,
 } from '@/lib/japanese-classroom/lecture-course';
-import { lecturePrompt, lectureResponse, planLectureAI } from '@/lib/japanese-classroom/lecture-ai';
+import {
+  lecturePrompt,
+  lectureResponse,
+  planLectureAI,
+  reviewPaper,
+} from '@/lib/japanese-classroom/lecture-ai';
 import {
   lectureCache,
   lectureCatalog,
@@ -49,7 +61,8 @@ import {
   sessionContext,
 } from '@/lib/japanese-classroom/lesson';
 
-export const maxDuration = 300;
+// Keep the route budget above the 30-minute generation deadline plus response delivery.
+export const maxDuration = 1860;
 
 const planInput = z.object({ outline });
 const lessonInput = planInput.extend({
@@ -233,6 +246,20 @@ async function buildSlimTurnPromptInput(data: z.infer<typeof turnInput>) {
   };
 }
 
+function modelWriter(req: NextRequest, body: unknown): ModelWriter {
+  return async ({ system, input }) => {
+    const result = await teach(
+      req,
+      body,
+      'scene-content',
+      system,
+      input,
+      z.object({ items: z.array(z.unknown()).min(1).max(30) }),
+    );
+    if (!result.ok) throw new Error('当前批次未生成');
+    return (await result.json()).result.items;
+  };
+}
 async function makeLecture(req: NextRequest, body: unknown) {
   const { engine, ...config } = lectureConfig
     .extend({ engine: z.enum(['ai', 'local']) })
@@ -259,8 +286,23 @@ async function makeLecture(req: NextRequest, body: unknown) {
     if (response.ok) {
       const generated: LecturePaper = (await response.json()).result;
       if (generated.aiCount) {
-        const stored = await cache.save(generated);
-        return stored ? result(stored) : result(generated, '本次试卷未能保存，请打印留存。');
+        const reviewed = await reviewPaper(
+          generated,
+          paper,
+          units,
+          modelWriter(req, body),
+          req.signal,
+        );
+        if (!reviewed.paper.aiCount) return result(paper, 'AI 试题未通过独立审题，已改用本地卷。');
+        const stored = await cache.save(reviewed.paper);
+        return stored
+          ? result(
+              stored,
+              reviewed.rejected
+                ? '已剔除未经核实的语法选项，实际保留 ' + stored.questions.length + ' 题。'
+                : '',
+            )
+          : result(reviewed.paper, '本次试卷未能保存，请打印留存。');
       }
     }
     return result(paper, 'AI 返回的题目未通过范围或格式检查，已改用本地卷。');
@@ -300,7 +342,7 @@ async function makeLectureScript(req: NextRequest, body: unknown, report: PrepSt
   }
 
   const previous = await cache.read();
-  if (!force && !focus && previous && (!fullPrep || previous.program?.version === 1)) {
+  if (!force && !focus && previous && (!fullPrep || previous.program?.version === 2)) {
     return send(previous, '已载入这讲保存的 AI 课程。');
   }
   report('正在读取课次目标，设计主线和对话');
@@ -356,18 +398,7 @@ async function makeLectureScript(req: NextRequest, body: unknown, report: PrepSt
           enriched,
           generated.design,
           focus,
-          async ({ system, input }) => {
-            const result = await teach(
-              req,
-              body,
-              'scene-content',
-              system,
-              input,
-              z.object({ items: z.array(z.unknown()).min(1).max(30) }),
-            );
-            if (!result.ok) throw new Error('当前批次未生成');
-            return (await result.json()).result.items;
-          },
+          modelWriter(req, body),
           req.signal,
           report,
         );
@@ -418,6 +449,40 @@ async function makeLectureScript(req: NextRequest, body: unknown, report: PrepSt
 }
 
 async function answerLectureQuestion(req: NextRequest, body: unknown) {
+  if (
+    body &&
+    typeof body === 'object' &&
+    'explainReference' in body &&
+    body.explainReference === true
+  ) {
+    const data = z
+      .object({
+        unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+        part: z.number().int().min(1).max(30),
+        sentence: z.string().trim().min(1).max(400),
+        task: z.string().trim().max(190),
+        prompt: z.string().max(750),
+      })
+      .parse(body);
+    const catalog = await lectureCatalog();
+    if (!catalog) return apiError('NOT_FOUND', 404, '找不到日语课库。');
+    const { course } = await loadLectureCourse(catalog.root, catalog.units, data.unitId, data.part);
+    return teach(
+      req,
+      body,
+      'chat-adapter',
+      detailPrompt,
+      {
+        ...data,
+        level: course.level,
+        grammar: course.grammar.points.map((g) => [g.title, g.structure, g.pitfallZh]),
+      },
+      detailSchema,
+      (g) => validDetail(g, data.sentence) && !!g.variation,
+      '请确保词块按顺序完整复原给定原句，并给出一句有变化的例句。',
+    );
+  }
+
   if (body && typeof body === 'object' && 'review' in body && body.review === true) {
     const data = z
       .object({
@@ -515,10 +580,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
         const encoder = new TextEncoder();
         let closed = false;
         const abort = new AbortController();
+        const deadline = AbortSignal.timeout(PREP_LIMIT_MS);
         const child = new NextRequest(req.url, {
           headers: req.headers,
           method: 'POST',
-          signal: AbortSignal.any([req.signal, abort.signal]),
+          signal: AbortSignal.any([req.signal, abort.signal, deadline]),
         });
         return new Response(
           new ReadableStream<Uint8Array>({
@@ -527,14 +593,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
                 if (!closed && !req.signal.aborted)
                   controller.enqueue(encoder.encode(JSON.stringify(value) + '\n'));
               };
-              const pulse = setInterval(() => push({ heartbeat: true }), 12000);
+              const pulse = setInterval(() => push({ heartbeat: true }), PREP_HEARTBEAT_MS);
               try {
                 const result = await makeLectureScript(child, body, (progress) =>
                   push({ progress }),
                 );
+                child.signal.throwIfAborted();
                 push(await result.json());
               } catch {
-                push({ error: '本次备课中断，已保留原有讲义。' });
+                push({
+                  error: deadline.aborted ? PREP_TIMEOUT_MESSAGE : '本次备课中断，已保留原有讲义。',
+                });
               } finally {
                 clearInterval(pulse);
                 if (!closed) controller.close();

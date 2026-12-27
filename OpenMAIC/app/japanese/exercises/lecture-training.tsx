@@ -1,5 +1,6 @@
 'use client';
 
+import { AnswerPanel, type ReferenceAudio } from './answer-panel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { classroomKey } from '@/lib/classroom-path';
 import { JapaneseText } from '@/components/japanese-classroom/reading';
@@ -361,6 +362,8 @@ export function TrainingQuestion({
   run,
   stop,
   advance,
+  course,
+  audio,
   show = false,
   suspended = false,
   allowVoice = true,
@@ -370,6 +373,8 @@ export function TrainingQuestion({
   run: Training;
   stop: () => void;
   advance: () => void;
+  course: LectureCourse;
+  audio: ReferenceAudio;
   show?: boolean;
   suspended?: boolean;
   allowVoice?: boolean;
@@ -489,7 +494,11 @@ export function TrainingQuestion({
             >
               <b>{i + 1}</b>
               <span>
-                {d.japaneseChoices && !isExit && !d.testsReading ? <JapaneseText text={v} /> : v}
+                {d.japaneseChoices && !isExit && !d.testsReading ? (
+                  <JapaneseText fragment text={v} />
+                ) : (
+                  v
+                )}
               </span>
             </button>
           ))}
@@ -529,10 +538,14 @@ export function TrainingQuestion({
                       ? '已自评'
                       : '对照示范'}
           </strong>
-          <p>
-            {d.referenceLabel ?? (d.open ? '参考表达' : '参考答案')}　{d.accept.join(' / ')}
-          </p>
-          <p>{d.explanation}</p>
+          <AnswerPanel
+            course={course}
+            drill={d}
+            answer={answer}
+            audio={audio}
+            version={run.version}
+            stop={stop}
+          />
           {d.open && <small>核对意思、接续和场合，等价表达也可以。自评不计作机器评分。</small>}
         </div>
       )}

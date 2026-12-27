@@ -18,6 +18,7 @@ const exercise = z.object({
   japaneseChoices: z.boolean().optional(),
   prompt: pair,
   choices: z.array(text(260)).min(2).max(5).optional(),
+  choiceNotes: z.array(z.object({ choice: text(260), zh: text(260), ja: text(260) })).max(5).optional(),
   accept: z.array(text(260)).min(1).max(8),
   explanation: text(600),
   itemId: text(80).optional(),

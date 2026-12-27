@@ -116,6 +116,37 @@ describe('AI classroom authoring', () => {
       buildLectureSlides(result).filter((s) => question(s)?.round === 'speaking'),
     ).toHaveLength(12);
   });
+  it('explains a cached reference without sending the learner answer and retries a missing phrase', async () => {
+    call.mockReset();
+    const guide = {
+      translation: '在车站等家人。',
+      kana: 'えきでかぞくをまちます。',
+      chunks: [
+        { ja: '駅で', zh: '动作发生地点。' },
+        { ja: '家族を', zh: '等候的对象。' },
+        { ja: '待ちます', zh: '礼貌地说等候。' },
+      ],
+      pointZh: '动作地点用「で」。',
+      pointJa: '場所には「で」を使います。',
+      variation: { ja: '学校で家族を待ちます。', zh: '把车站换成学校。' },
+    };
+    call
+      .mockResolvedValueOnce({ text: JSON.stringify({ ...guide, chunks: guide.chunks.slice(1) }) })
+      .mockResolvedValueOnce({ text: JSON.stringify(guide) });
+    const response = await make('lecture-ask', {
+      unitId: 'N5-04',
+      part: 1,
+      task: 'で',
+      prompt: '在车站等家人。',
+      sentence: '駅で家族を待ちます。',
+      explainReference: true,
+      answer: 'PRIVATE',
+    });
+    expect((await response.json()).result).toEqual(guide);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[0][0].prompt).not.toContain('PRIVATE');
+    call.mockReset();
+  });
   it('returns a new model-authored question for the actual submitted answer', async () => {
     call.mockReset();
     call.mockResolvedValueOnce({
@@ -155,8 +186,59 @@ describe('AI classroom authoring', () => {
     };
     try {
       const drafts = [] as number[][];
+      const reviewedTwice = new Set<number>();
       call.mockImplementation(async ({ prompt }: { prompt: string }) => {
         const data = JSON.parse(prompt);
+        if (data.phase === 'compare') {
+          return {
+            text: JSON.stringify({
+              items: [
+                {
+                  id: 'gr-n4-235',
+                  comparisons: [
+                    {
+                      left: { ja: '今日は仕事です。', zh: '陈述今天有工作。', focus: 'です' },
+                      right: {
+                        ja: '今日は仕事なんです。',
+                        zh: '解释不能赴约的原因。',
+                        focus: 'なんです',
+                      },
+                      differenceZh: '名词说明原因要接「なんです」，直接陈述用「です」。',
+                      differenceJa: '事情を説明するときは「なんです」を使います。',
+                    },
+                  ],
+                },
+              ],
+            }),
+          };
+        }
+        if (data.phase === 'grammar-review') {
+          expect(data.questions.every((q: { accept?: string[] }) => !q.accept)).toBe(true);
+          const items = data.questions.map((q: { n: number; options: { choice: string }[] }) => ({
+            n: q.n,
+            fair: q.n !== gap.n + 1 || reviewedTwice.has(q.n),
+            repair: q.n === gap.n + 1 ? '两个选项在现有条件下均可成立。' : undefined,
+            options: q.options.map(({ choice }) => ({
+              choice,
+              fits: choice === 'んです' || choice === 'から',
+              plausible: true,
+              zh:
+                choice === 'のが'
+                  ? '名词化后用主格，后面还需要评价谓语。'
+                  : choice === 'みたいな'
+                    ? '这是修饰名词的连体形式，后面需要名词。'
+                    : '用普通形承接，符合本句说明理由的语境。',
+              ja:
+                choice === 'のが'
+                  ? '主語を示すので述語が必要です。'
+                  : choice === 'みたいな'
+                    ? '次に名詞が必要な形です。'
+                    : '普通形に付いて理由を伝えます。',
+            })),
+          }));
+          data.questions.forEach(({ n }: { n: number }) => reviewedTwice.add(n));
+          return { text: JSON.stringify({ items }) };
+        }
         if (!data.slots) {
           expect(data.objectives).toContain('P6');
           expect(data.focus).toBe('机场求助');
@@ -182,7 +264,11 @@ describe('AI classroom authoring', () => {
           (slot: { n: number; kind: string; target: string; reason?: string }) => {
             const { n, kind, target } = slot;
             const why = '请根据真实语境核对用法。';
-            const zh = '第' + n + '位旅客想了解下一步该怎么做。';
+            const zh =
+              '第' +
+              n +
+              '位旅客想了解下一步该怎么做。' +
+              (slot.reason ? '请向工作人员礼貌解释情况。' : '');
             if (kind === 'listen')
               return { n, zh, why, line: 3, quote: '赤です', key: '红色', wrong: ['蓝色', '白色'] };
             if (kind === 'role')
@@ -223,11 +309,15 @@ describe('AI classroom authoring', () => {
       const c = events.at(-1).result.course as LectureCourse;
       expect(c.program?.design?.goalZh).toContain('机场');
       expect(orderedWords(c)[0].id).toBe(design.core[0]);
-      expect(drafts.at(-1)).toEqual([gap.n]);
+      expect(drafts.at(-1)).toEqual([gap.n, gap.n + 1]);
       const slides = buildLectureSlides(c),
         qs = slides.map(question);
       const changed = qs.find((d) => d?.id === gap.drill.id)!;
       expect(changed.ai).toBe(true);
+      expect(changed.choiceNotes).toHaveLength(changed.choices!.length);
+      expect(slides.some((s) => s.kind === 'paired_examples')).toBe(true);
+      expect(c.program?.review?.approved).toBe(10);
+      expect(c.program?.review?.rewritten).toBe(2);
       expect(changed.prompt.ja).toContain('（　）');
       expect(retryFor(c, changed).ai).toBe(true);
       expect(qs.filter((d) => d?.ai && d.round === 'speaking')).toHaveLength(12);

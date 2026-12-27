@@ -1,5 +1,6 @@
 'use client';
 
+import { withLectureDeadline } from './lecture-deadline';
 import { teacherModelHeaders } from '@/lib/pronunciation/feedback';
 import { classroomPath, isSharedClassroom } from '@/lib/classroom-path';
 import type { PronunciationAssessmentResult } from '@/lib/pronunciation/types';
@@ -39,45 +40,53 @@ export async function askTeacher<T>(
 
   const isLectureAi =
     action === 'lecture' || action === 'lecture-script' || action === 'lecture-ask';
-  const res = await fetch(classroomPath(`/api/japanese-classroom/${action}`), {
-    method: 'POST',
-    headers: localPaper
-      ? { 'Content-Type': 'application/json' }
-      : {
-          ...teacherModelHeaders(),
-          ...(isLectureAi && { 'x-teacher-engine': 'ai' }),
-        },
-    body: JSON.stringify(payload),
-    signal,
-  });
-  if (res.body && res.headers.get('content-type')?.includes('application/x-ndjson')) {
-    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = '';
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        buffer += value ?? '';
-        const rows = buffer.split('\n');
-        buffer = done ? '' : (rows.pop() ?? '');
-        for (const row of rows) {
-          if (!row.trim()) continue;
-          const packet = JSON.parse(row);
-          if (packet.progress) opts?.onProgress?.(packet.progress);
-          if (packet.error) throw new Error(packet.error);
-          if (packet.result) return packet.result as T;
+  async function send(signal: AbortSignal, activity: () => void): Promise<T> {
+    const res = await fetch(classroomPath(`/api/japanese-classroom/${action}`), {
+      method: 'POST',
+      headers: localPaper
+        ? { 'Content-Type': 'application/json' }
+        : {
+            ...teacherModelHeaders(),
+            ...(isLectureAi && { 'x-teacher-engine': 'ai' }),
+          },
+      body: JSON.stringify(payload),
+      signal,
+    });
+    if (res.body && res.headers.get('content-type')?.includes('application/x-ndjson')) {
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (value) activity();
+          buffer += value ?? '';
+          const rows = buffer.split('\n');
+          buffer = done ? '' : (rows.pop() ?? '');
+          for (const row of rows) {
+            if (!row.trim()) continue;
+            const packet = JSON.parse(row);
+            if (packet.progress) opts?.onProgress?.(packet.progress);
+            if (packet.error) throw new Error(packet.error);
+            if (packet.result) return packet.result as T;
+          }
+          if (done) throw new Error('备课连接提前结束，原讲义仍可用。');
         }
-        if (done) throw new Error('备课连接提前结束，原讲义仍可用。');
+      } finally {
+        reader.releaseLock();
       }
-    } finally {
-      reader.releaseLock();
     }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || '教学模型未能完成请求，请重试。');
+    if (opts?.onTiming && data.timing && typeof data.timing === 'object') {
+      opts.onTiming(data.timing as TeacherTimingMeta);
+    }
+    return data.result;
   }
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || '教学模型未能完成请求，请重试。');
-  if (opts?.onTiming && data.timing && typeof data.timing === 'object') {
-    opts.onTiming(data.timing as TeacherTimingMeta);
+  if (!localPaper && (action === 'lecture-script' || action === 'lecture')) {
+    const streaming = action === 'lecture-script' && !!(input as { stream?: boolean })?.stream;
+    return withLectureDeadline(signal, streaming, send);
   }
-  return data.result;
+  return send(signal, () => {});
 }
 
 export type ClassroomAsrLanguage = 'zhja' | 'ja' | 'zh' | 'en';

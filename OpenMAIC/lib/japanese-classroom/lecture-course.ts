@@ -1,3 +1,5 @@
+import type { AnswerGuide } from './answer-guide';
+import { parseContrasts, type ExampleContrast } from './grammar-review';
 import { sharedReading, listeningProbes } from './lecture-scenes';
 import { teachingModels } from './lecture-variations';
 import { assembleLecture, ruleDrill } from './lecture-practice';
@@ -49,6 +51,8 @@ export interface LectureInflectionRow {
 export interface LectureDrill extends Exercise {
   ai?: boolean;
   instructionJa?: string;
+  answerGuide?: AnswerGuide;
+  reasonJa?: string;
 
   id: string;
   itemId: string;
@@ -101,6 +105,7 @@ export interface LectureKanjiCard {
 }
 
 export interface LectureGrammarBoard {
+  comparisons?: ExampleContrast[];
   id: string;
   order: number;
   title: string;
@@ -140,7 +145,8 @@ export interface TeachingDesign {
   core: string[];
 }
 export interface LectureProgram {
-  version: 1;
+  version: 1 | 2;
+  review?: { approved: number; rewritten: number; omitted: number; pairs: number };
   design?: TeachingDesign;
   tasks: Record<string, LectureDrill>;
   retries: Record<string, LectureDrill>;
@@ -1486,6 +1492,7 @@ export const aiDialogueResponse = z.object({
     .array(
       z.object({
         id: z.string().trim(),
+        comparisons: z.array(z.unknown()).max(4).optional().catch(undefined),
         teacherTipZh: z.string().trim().min(2).max(420),
         examples: z
           .array(
@@ -1613,6 +1620,15 @@ export type LectureSlide =
       kind: 'kanji_board';
       title: string;
       cards: LectureKanjiCard[];
+      cues: LectureCue[];
+    }
+  | {
+      id: string;
+      step: LectureStepId;
+      phaseLabel: string;
+      title: string;
+      kind: 'paired_examples';
+      pair: ExampleContrast;
       cues: LectureCue[];
     }
   | {
@@ -1946,6 +1962,7 @@ export function enrichLectureCourseWithAi(
           ...pt.examples.slice(1),
         ],
       }),
+      comparisons: parseContrasts(tip?.comparisons, pt.title),
       usageNoteZh: nextUsageZh,
       aiTipJa: nextTipJa,
       aiTipTranslationZh:
