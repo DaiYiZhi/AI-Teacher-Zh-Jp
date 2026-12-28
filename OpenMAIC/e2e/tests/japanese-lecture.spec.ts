@@ -315,10 +315,12 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
   await page.route('**/api/japanese-classroom/lecture-ask', async (route) => {
     const body = route.request().postDataJSON();
     expect(body.review).toBe(true);
+    expect(body.teachingMode).toBe('ja_only');
     received.push(body.answer);
     await route.fulfill({
       json: {
         result: {
+          responseJa: 'まず、したいことを言いましょう。',
           responseZh: '先说想做什么，再解释困难。',
           exampleJa: '飛行機に乗りたいんです。',
           exampleZh: '我想坐飞机。',
@@ -351,6 +353,7 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
   await expect(rows.nth(2)).toContainText('简体');
   expect(received).toHaveLength(0);
   await button(page, 'AI 点评并追问').click();
+  await expect(page.getByLabel('まず、したいことを言いましょう。', { exact: true })).toBeVisible();
   await expect(page.getByText('先说想做什么，再解释困难。')).toBeVisible();
   await page.getByLabel('追问作答').fill('七時です。');
   await button(page, '检查新回答并继续追问').click();
@@ -364,7 +367,16 @@ test('reference supports reading aids, independent speech and optional single-se
 }) => {
   const wav = localSegment();
   const sounds: string[] = [];
+  const languages: string[] = [];
+  const modes: string[] = [];
   await page.route('**/api/pronunciation/local/reference', (r) => {
+    languages.push(
+      r
+        .request()
+        .postDataBuffer()
+        ?.toString('utf8')
+        .match(/name="language"\r\n\r\n([^\r]+)/)?.[1] ?? '',
+    );
     sounds.push(
       r
         .request()
@@ -389,6 +401,7 @@ test('reference supports reading aids, independent speech and optional single-se
   await page.route('**/api/japanese-classroom/lecture-ask', (r) => {
     const data = r.request().postDataJSON();
     expect(data.explainReference).toBe(true);
+    modes.push(data.teachingMode);
     expect(data.sentence).toBe('この機械が動かないんです。');
     expect(data.answer).toBeUndefined();
     count++;
@@ -398,12 +411,20 @@ test('reference supports reading aids, independent speech and optional single-se
           translation: '这台机器不动了。',
           kana: 'このきかいがうごかないんです。',
           chunks: [
-            { ja: 'この機械が', zh: '指出出问题的机器。' },
-            { ja: '動かないんです', zh: '否定普通形接说明语气。' },
+            { ja: 'この機械が', noteJa: 'どの機械かを示します。', zh: '指出出问题的机器。' },
+            {
+              ja: '動かないんです',
+              noteJa: '動かない理由を伝えます。',
+              zh: '否定普通形接说明语气。',
+            },
           ],
           pointZh: '句尾带出背景。',
           pointJa: '事情を説明します。',
-          variation: { ja: 'この時計が動かないんです。', zh: '把机器换成钟表。' },
+          variation: {
+            ja: 'この時計が動かないんです。',
+            noteJa: '時計に変えました。',
+            zh: '把机器换成钟表。',
+          },
         },
       },
     });
@@ -429,16 +450,48 @@ test('reference supports reading aids, independent speech and optional single-se
   await expect(button(page, '听示范')).toBeVisible();
   await expect(jump).toHaveValue(id);
   expect(count).toBe(0);
+  await button(page, '课堂设置').click();
+  await expect(button(page, '全日语授课')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('显示中文对照').uncheck();
+  await page.keyboard.press('Escape');
   await button(page, 'AI 深入讲解').click();
+  await expect(feedback.getByLabel('事情を説明します。', { exact: true })).toBeVisible();
+  await expect(feedback.getByLabel('どの機械かを示します。', { exact: true })).toBeVisible();
+  await expect(feedback.getByText('指出出问题的机器。')).toHaveCount(0);
+  await expect(button(page, '听中文讲解')).toHaveCount(0);
+  await button(page, '听日语讲解').click();
+  await expect.poll(() => sounds.join('')).toContain('事情を説明');
+  await expect(button(page, '听日语讲解')).toBeVisible();
+  await button(page, '听拆解').click();
+  await expect.poll(() => sounds.join('')).toContain('時計に変えました');
+  await expect(button(page, '听拆解')).toBeVisible({ timeout: 15000 });
+  expect([...new Set(languages)]).toEqual(['ja']);
+  await button(page, '课堂设置').click();
+  await page.getByLabel('显示中文对照').check();
+  await page.keyboard.press('Escape');
   await expect(feedback.getByText('指出出问题的机器。')).toBeVisible();
+  await button(page, '听拆解').click();
+  await expect(button(page, '停止播放')).toBeVisible();
+  await button(page, '停止播放').click();
+  expect(languages).not.toContain('zh');
+  await button(page, '课堂设置').click();
+  await button(page, '中日双语').click();
+  await page.keyboard.press('Escape');
+  await button(page, 'AI 深入讲解').click();
   await expect(feedback.getByText('把机器换成钟表。')).toBeVisible();
   await button(page, '听拆解').click();
   await expect.poll(() => sounds.join('')).toContain('指出出问题');
+  expect(languages).toContain('zh');
   await button(page, '停止播放').click();
+  await button(page, '课堂设置').click();
+  await button(page, '全日语授课').click();
+  await page.keyboard.press('Escape');
+  await expect(feedback.getByLabel('事情を説明します。', { exact: true })).toBeVisible();
+  expect(modes).toEqual(['ja_only', 'bilingual']);
   await expect(jump).toHaveValue(id);
   await button(page, '能独立表达').click();
   await expect(feedback.getByText('已自评')).toBeVisible();
-  expect(count).toBe(1);
+  expect(count).toBe(2);
 });
 
 test('fullscreen pins captions while tall boards scroll, during speech and after pausing', async ({

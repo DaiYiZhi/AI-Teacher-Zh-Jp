@@ -340,7 +340,12 @@ function InlineDrillCard({
             {isCorrect ? '基本功过关 · ' : '需留意 · 标准答案：'}
           </strong>
           <InlineAnswer item={drill} tag={'solution-' + drill.id} voice={voice} />
-          <ChoiceBreakdown item={drill} answer={answer} />
+          <ChoiceBreakdown
+            item={drill}
+            answer={answer}
+            japanese={voice.teachingMode === 'ja_only'}
+            showTranslation={voice.showTranslation}
+          />
         </div>
       )}
     </div>
@@ -1331,7 +1336,12 @@ export function LectureDesk({
     }
   }
 
-  const answerVoice: AnswerVoice = { active: speakingTag, play: playLines };
+  const answerVoice: AnswerVoice = {
+    active: speakingTag,
+    play: playLines,
+    teachingMode: voicePrefs.teachingMode,
+    showTranslation: voicePrefs.showLiveTranslation !== false,
+  };
   const practiceBank = useMemo(() => {
     if (!course.aiEnhanced) return course.fundamentals;
     const reviewed = Object.values(course.program?.tasks ?? {}).filter(

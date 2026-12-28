@@ -1,4 +1,4 @@
-import { briefReason, referenceSentence, type AnswerGuide } from './answer-guide';
+import { briefReason, japaneseReason, referenceSentence, type AnswerGuide } from './answer-guide';
 import type { LectureDrill, LectureInflectionRow, LectureVocabCard } from './lecture-course';
 import {
   buildInflectionSpeechLines,
@@ -66,6 +66,32 @@ export function lecturePlayback(cue: LectureCue, japanese: boolean) {
       : { ja: '', zh: line.text };
   });
   return { speech, captions };
+}
+
+// No Chinese speech may cross the manual player boundary in Japanese mode.
+// Translations remain attached to their Japanese segments for the caption toggle.
+export function referencePlayback(lines: LectureLine[], japanese: boolean) {
+  return lecturePlayback(
+    cue(
+      lines.filter((line) => line.lang === 'ja'),
+      lines,
+    ),
+    japanese,
+  );
+}
+
+export function guideBreakdown(guide: AnswerGuide, japanese: boolean): LectureLine[] {
+  const lines: LectureLine[] = [];
+  function addPart(part: AnswerGuide['chunks'][number]) {
+    lines.push(ja(part.ja, part.zh, 250));
+    if (!japanese) lines.push(zh(part.zh));
+    else if (part.noteJa) lines.push(ja(part.noteJa, part.zh));
+  }
+  guide.chunks.forEach(addPart);
+  if (japanese) lines.push(ja(guide.pointJa, guide.pointZh));
+  else lines.push(zh(guide.pointZh));
+  if (guide.variation) addPart(guide.variation);
+  return lines;
 }
 
 export function inflectionCue(row: LectureInflectionRow, focusIndex: number) {
@@ -138,7 +164,7 @@ export function answerCue(
   const index = drill.choices?.indexOf(drill.accept[0]) ?? -1;
   const chosen = drill.choiceNotes?.find((note) => note.choice === drill.accept[0]);
   const zhReason = guide?.pointZh || briefReason(drill, sentence) || chosen?.zh || '';
-  const jaReason = guide?.pointJa || drill.reasonJa || chosen?.ja;
+  const jaReason = japaneseReason(drill, guide);
   const jp: JapaneseLine[] = [];
   const bilingual: LectureLine[] = [];
   if (index >= 0) {

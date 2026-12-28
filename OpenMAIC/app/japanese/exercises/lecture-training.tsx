@@ -539,6 +539,7 @@ export function TrainingQuestion({
                       : '对照示范'}
           </strong>
           <AnswerPanel
+            key={audio.teachingMode}
             course={course}
             drill={d}
             answer={answer}
@@ -550,7 +551,16 @@ export function TrainingQuestion({
         </div>
       )}
       {shown && answer.trim() && !presenting && (
-        <LectureCoach drill={d} answer={answer} unitId={run.unitId} part={run.part} stop={stop} />
+        <LectureCoach
+          key={audio.teachingMode}
+          teachingMode={audio.teachingMode}
+          showTranslation={audio.showTranslation}
+          drill={d}
+          answer={answer}
+          unitId={run.unitId}
+          part={run.part}
+          stop={stop}
+        />
       )}
       <div className={styles.taskActions}>
         {prior && !presenting && (prior.mark === 'shown' || prior.mark === 'group') && (

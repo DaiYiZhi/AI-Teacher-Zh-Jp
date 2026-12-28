@@ -23,7 +23,11 @@ import {
   type ClassroomVoicePrefs,
   type LocalVoicesCatalog,
 } from '@/lib/japanese-classroom/voice';
-import { cue, lecturePlayback, type LectureLine } from '@/lib/japanese-classroom/lecture-narration';
+import {
+  referencePlayback,
+  lecturePlayback,
+  type LectureLine,
+} from '@/lib/japanese-classroom/lecture-narration';
 import { TrainingNav, TrainingQuestion, TrainingResult, type Training } from './lecture-training';
 import {
   question,
@@ -464,7 +468,7 @@ export function BigScreenStage({
     if (id === clip || suspended) return;
     const ctl = new AbortController();
     manual.current = ctl;
-    const { speech, captions } = lecturePlayback(cue([], lines), false);
+    const { speech, captions } = referencePlayback(lines, isJaOnly);
     setClip(id);
     setAudioError('');
     try {
@@ -931,7 +935,13 @@ export function BigScreenStage({
             key={drill.id + run.style}
             drill={drill}
             course={course}
-            audio={{ play: playClip, active: clip, error: audioError }}
+            audio={{
+              play: playClip,
+              active: clip,
+              error: audioError,
+              teachingMode: voicePrefs.teachingMode,
+              showTranslation: voicePrefs.showLiveTranslation !== false,
+            }}
             show={timed && timedReveal === drill.id}
             run={run}
             stop={stopAutoPlay}

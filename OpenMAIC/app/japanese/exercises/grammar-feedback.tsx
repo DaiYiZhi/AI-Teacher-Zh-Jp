@@ -1,5 +1,9 @@
-import { referenceSentence, briefReason } from '@/lib/japanese-classroom/answer-guide';
-import type { SpeechLine } from '@/lib/japanese-classroom/voice';
+import {
+  referenceSentence,
+  briefReason,
+  japaneseReason,
+} from '@/lib/japanese-classroom/answer-guide';
+import type { SpeechLine, TeachingMode } from '@/lib/japanese-classroom/voice';
 import type { Exercise } from '@/lib/japanese-classroom/lesson';
 import { orderedReasons, type ExampleContrast } from '@/lib/japanese-classroom/grammar-review';
 import { JapaneseText } from '@/components/japanese-classroom/reading';
@@ -57,11 +61,15 @@ export function AnnotatedExplanation({ text }: { text: string }) {
 }
 
 export function ChoiceBreakdown({
+  japanese = false,
+  showTranslation = true,
   item,
   answer,
   focus,
   dark = false,
 }: {
+  japanese?: boolean;
+  showTranslation?: boolean;
   item: Exercise;
   answer?: string;
   focus?: number;
@@ -83,9 +91,16 @@ export function ChoiceBreakdown({
               <strong>{r.correct ? '符合题意' : '不适用'}</strong>
               {answer === r.choice && <small>你的选择</small>}
             </div>
-            <p>
-              <AnnotatedExplanation text={r.zh} />
-            </p>
+            {japanese && (
+              <p lang="ja">
+                <JapaneseText text={r.ja} />
+              </p>
+            )}
+            {(!japanese || showTranslation) && (
+              <p className={japanese ? styles.guideTranslation : undefined}>
+                <AnnotatedExplanation text={r.zh} />
+              </p>
+            )}
           </li>
         ))}
       </ol>
@@ -94,6 +109,8 @@ export function ChoiceBreakdown({
 }
 
 export interface AnswerVoice {
+  teachingMode: TeachingMode;
+  showTranslation: boolean;
   active: string | null;
   play: (id: string, lines: SpeechLine[]) => void;
 }
@@ -108,6 +125,15 @@ export function InlineAnswer({
 }) {
   const sentence = referenceSentence(item);
   const reason = briefReason(item, sentence);
+  const japanese = voice.teachingMode === 'ja_only';
+  const reasonJa = japaneseReason(item);
+  const notes: SpeechLine[] = japanese
+    ? reasonJa
+      ? [{ lang: 'ja', text: reasonJa }]
+      : []
+    : reason
+      ? [{ lang: 'zh', text: reason }]
+      : [];
   const isJapanese =
     item.japaneseChoices ||
     item.testsReading ||
@@ -130,8 +156,13 @@ export function InlineAnswer({
           <JapaneseText text={sentence} kana={item.testsReading ? item.accept[0] : undefined} />
         </p>
       )}
-      {reason && (
-        <p>
+      {japanese && reasonJa && (
+        <p lang="ja">
+          <JapaneseText text={reasonJa} />
+        </p>
+      )}
+      {reason && (!japanese || voice.showTranslation) && (
+        <p className={japanese ? styles.guideTranslation : undefined}>
           <AnnotatedExplanation text={reason} />
         </p>
       )}
@@ -141,12 +172,13 @@ export function InlineAnswer({
             {voice.active === tag ? '停止播放' : '听示范'}
           </button>
         )}
-        {reason && (
-          <button
-            type="button"
-            onClick={() => voice.play(tag + '-explain', [...sample, { lang: 'zh', text: reason }])}
-          >
-            {voice.active === tag + '-explain' ? '停止播放' : '听中文讲解'}
+        {notes.length > 0 && (
+          <button type="button" onClick={() => voice.play(tag + '-explain', [...sample, ...notes])}>
+            {voice.active === tag + '-explain'
+              ? '停止播放'
+              : japanese
+                ? '听日语讲解'
+                : '听中文讲解'}
           </button>
         )}
       </div>

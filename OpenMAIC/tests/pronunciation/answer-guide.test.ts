@@ -1,3 +1,4 @@
+import { guideBreakdown, referencePlayback, zh } from '@/lib/japanese-classroom/lecture-narration';
 import { describe, it, expect } from 'vitest';
 import {
   briefReason,
@@ -67,5 +68,40 @@ describe('answer presentation', () => {
     });
     expect(cue.jaOnlyText).toContain(guide.pointJa);
     expect(cue.bilingual.at(-1)?.text).toBe(guide.pointZh);
+  });
+});
+
+describe('teaching mode in reference explanations', () => {
+  it('requires Japanese explanations for every phrase and variant in immersion mode', () => {
+    const sentence = '明日の朝、公園へ行きます。';
+    expect(validDetail(guide, sentence, 'ja_only')).toBe(false);
+    expect(validDetail(guide, sentence, 'bilingual')).toBe(true);
+    const annotated = detailSchema.parse({
+      ...guide,
+      chunks: guide.chunks.map((chunk) => ({ ...chunk, noteJa: 'ここは文の一部です。' })),
+      variation: { ...guide.variation, noteJa: '行き先を変えました。' },
+    });
+    expect(validDetail(annotated, sentence, 'ja_only')).toBe(true);
+    const mixed = detailSchema.parse({
+      ...annotated,
+      chunks: annotated.chunks.map((chunk) => ({ ...chunk, noteJa: '这是中文讲解。' })),
+    });
+    expect(validDetail(mixed, sentence, 'ja_only')).toBe(false);
+  });
+  it('retains Chinese as a caption only, even for mixed or legacy playback lines', () => {
+    const annotated = detailSchema.parse({
+      ...guide,
+      chunks: guide.chunks.map((chunk) => ({ ...chunk, noteJa: 'ここに注目しましょう。' })),
+      variation: { ...guide.variation, noteJa: '行き先を変えました。' },
+    });
+    const jp = referencePlayback([...guideBreakdown(annotated, true), zh('这条不应朗读。')], true);
+    expect(jp.speech.every((l) => l.lang === 'ja')).toBe(true);
+    expect(jp.speech.map((l) => l.text)).toContain('行き先を変えました。');
+    expect(jp.speech.map((l) => l.text)).toContain(guide.pointJa);
+    expect(jp.captions.some((c) => c.zh === guide.pointZh)).toBe(true);
+    const old = referencePlayback(guideBreakdown(guide, true), true);
+    expect(old.speech.every((l) => l.lang === 'ja')).toBe(true);
+    const bilingual = referencePlayback(guideBreakdown(guide, false), false);
+    expect(bilingual.speech.map((l) => l.text)).toContain(guide.pointZh);
   });
 });

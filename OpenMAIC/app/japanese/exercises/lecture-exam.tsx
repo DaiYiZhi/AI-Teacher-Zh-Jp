@@ -308,7 +308,12 @@ export function LectureExam({
                           {q.choices && '第 ' + (q.choices.indexOf(q.accept[0]) + 1) + ' 项'}
                         </strong>
                         <InlineAnswer item={q} voice={voice} tag={'exam-' + i} />
-                        <ChoiceBreakdown item={q} answer={keyVisible ? undefined : value} />
+                        <ChoiceBreakdown
+                          item={q}
+                          answer={keyVisible ? undefined : value}
+                          japanese={voice.teachingMode === 'ja_only'}
+                          showTranslation={voice.showTranslation}
+                        />
                         <small>
                           {current(q) ? '本讲考点' : `前课滚动复习 · ${q.unitId} 第 ${q.part} 讲`}
                           {q.ai && ' · AI 编写'}

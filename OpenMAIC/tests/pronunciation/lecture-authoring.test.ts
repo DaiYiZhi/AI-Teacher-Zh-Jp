@@ -147,6 +147,44 @@ describe('AI classroom authoring', () => {
     expect(call.mock.calls[0][0].prompt).not.toContain('PRIVATE');
     call.mockReset();
   });
+  it('asks for a Japanese guide and retries a Chinese-only phrase breakdown', async () => {
+    call.mockReset();
+    const base = {
+      translation: '我去车站。',
+      pointZh: '说明方向。',
+      pointJa: '行き先を表します。',
+      chunks: [
+        { ja: '駅へ', zh: '前往车站。' },
+        { ja: '行きます', zh: '礼貌体。' },
+      ],
+      variation: { ja: '学校へ行きます。', zh: '改去学校。' },
+    };
+    const fixed = {
+      ...base,
+      chunks: [
+        { ...base.chunks[0], noteJa: '「へ」は方向を表します。' },
+        { ...base.chunks[1], noteJa: '丁寧な言い方です。' },
+      ],
+      variation: { ...base.variation, noteJa: '行き先が学校に変わりました。' },
+    };
+    call
+      .mockResolvedValueOnce({ text: JSON.stringify(base) })
+      .mockResolvedValueOnce({ text: JSON.stringify(fixed) });
+    const response = await make('lecture-ask', {
+      unitId: 'N5-04',
+      part: 2,
+      task: 'へ',
+      sentence: '駅へ行きます。',
+      prompt: '说明去向',
+      explainReference: true,
+      teachingMode: 'ja_only',
+    });
+    expect(call.mock.calls).toHaveLength(2);
+    expect(JSON.parse(call.mock.calls[0][0].prompt).teachingMode).toBe('ja_only');
+    expect(call.mock.calls[0][0].system).toContain('日本語だけ');
+    expect((await response.json()).result).toEqual(fixed);
+    call.mockReset();
+  });
   it('returns a new model-authored question for the actual submitted answer', async () => {
     call.mockReset();
     call.mockResolvedValueOnce({

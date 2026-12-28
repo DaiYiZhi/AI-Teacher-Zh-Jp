@@ -6,7 +6,10 @@ import { askTeacher } from '@/lib/japanese-classroom/client';
 import { JapaneseText } from '@/components/japanese-classroom/reading';
 import styles from './lecture.module.css';
 
+import type { TeachingMode } from '@/lib/japanese-classroom/voice';
+
 type Feedback = {
+  responseJa?: string;
   responseZh: string;
   exampleJa: string;
   exampleZh: string;
@@ -15,18 +18,24 @@ type Feedback = {
 };
 
 export function LectureCoach({
+  teachingMode,
+  showTranslation,
   drill,
   answer,
   part,
   unitId,
   stop,
 }: {
+  teachingMode: TeachingMode;
+  showTranslation: boolean;
   drill: LectureDrill;
   answer: string;
   part: number;
   unitId: string;
   stop: () => void;
 }) {
+  const japanese = teachingMode === 'ja_only';
+  const showZh = !japanese || showTranslation;
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Feedback>();
@@ -46,6 +55,7 @@ export function LectureCoach({
         'lecture-ask',
         {
           review: true,
+          teachingMode,
           unitId,
           part,
           task: drill.term,
@@ -54,7 +64,7 @@ export function LectureCoach({
           sentence: review ? review.nextJa : (drill.partner?.ja ?? drill.prompt.ja),
           reference: review ? undefined : drill.accept[0],
           answer: review ? draft.trim() : answer,
-          context: review?.responseZh,
+          context: japanese ? review?.responseJa : review?.responseZh,
         },
         AbortSignal.any([ctl.signal, AbortSignal.timeout(60000)]),
       );
@@ -76,17 +86,27 @@ export function LectureCoach({
       {review && (
         <div aria-live="polite">
           <strong>AI 讲评 · 第 {round} 次</strong>
-          <p>{review.responseZh}</p>
+          {japanese && review.responseJa && (
+            <p lang="ja">
+              <JapaneseText text={review.responseJa} />
+            </p>
+          )}
+          {showZh && (
+            <p className={japanese ? styles.guideTranslation : undefined}>{review.responseZh}</p>
+          )}
           <p lang="ja">
             <JapaneseText text={review.exampleJa} />
           </p>
-          <p>{review.exampleZh}</p>
+          {showZh && (
+            <p className={japanese ? styles.guideTranslation : undefined}>{review.exampleZh}</p>
+          )}
           <p>
-            <b>换个条件</b>　{review.nextZh}
+            <b>换个条件</b>　{!japanese && review.nextZh}
           </p>
           <p lang="ja">
             <JapaneseText text={review.nextJa} />
           </p>
+          {japanese && showZh && <p className={styles.guideTranslation}>{review.nextZh}</p>}
           <textarea
             rows={2}
             maxLength={450}
