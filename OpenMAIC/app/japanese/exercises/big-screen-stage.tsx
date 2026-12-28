@@ -124,11 +124,15 @@ export function BigScreenStage({
     japanese: boolean;
     text: { ja: string; zh: string };
     silent: boolean;
+    feedback?: boolean;
   } | null>(null);
   const resume = useRef({ cue: 0, segment: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const subtitlesRef = useRef<HTMLDivElement>(null);
+  const expanded = isFullscreen || projectorWide;
   const manual = useRef<AbortController | null>(null);
   const reviewed = useRef(false);
   const [clip, setClip] = useState('');
@@ -172,6 +176,7 @@ export function BigScreenStage({
     reviewed.current = false;
     setCaption(null);
     setTimedReveal('');
+    boardRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     const stage = stageRef.current;
     if (stage) {
       stage.scrollTop = 0;
@@ -183,7 +188,7 @@ export function BigScreenStage({
   }, [activeSlide, isJaOnly]);
 
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => setIsFullscreen(document.fullscreenElement === stageRef.current);
     document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
@@ -193,13 +198,28 @@ export function BigScreenStage({
   }, []);
 
   useEffect(() => {
-    if (!playing || focusIdx === undefined) return;
-    const row = stageRef.current?.querySelector<HTMLElement>('[data-focused="true"]');
-    if (!row) return;
+    // A new caption starts at its first line even after reading a long translation.
+    subtitlesRef.current?.scrollTo(0, 0);
+  }, [currentCaption, activeSlide]);
+
+  useEffect(() => {
+    if (!playing || (focusIdx === undefined && !(expanded && currentCaption?.feedback))) return;
+    const board = boardRef.current;
+    const row = board?.querySelector<HTMLElement>(
+      currentCaption?.feedback ? '[data-task] [role="status"]' : '[data-focused="true"]',
+    );
+    if (!board || !row) return;
     const area = row.getBoundingClientRect();
-    if (area.bottom > window.innerHeight * 0.83 || area.top < 0)
+    if (expanded) {
+      const bounds = board.getBoundingClientRect();
+      if (area.top < bounds.top || area.bottom > bounds.bottom) {
+        const offset = Math.max(0, (bounds.height - area.height) / 2);
+        board.scrollBy({ top: area.top - bounds.top - offset, behavior: 'smooth' });
+      }
+    } else if (area.bottom > window.innerHeight * 0.83 || area.top < 0) {
       row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [focusIdx, playing, activeSlide]);
+    }
+  }, [focusIdx, playing, activeSlide, expanded, currentCaption?.feedback]);
   const stopAutoPlay = useCallback(() => {
     manual.current?.abort();
     manual.current = null;
@@ -265,7 +285,13 @@ export function BigScreenStage({
             resume.current = { cue: cIdx, segment: index };
             setFocusIdx(cue.focusIndex);
 
-            setCaption({ slide, japanese: jaOnlyNow, text: captions[index], silent });
+            setCaption({
+              slide,
+              japanese: jaOnlyNow,
+              text: captions[index],
+              silent,
+              feedback: cue.revealAnswer,
+            });
           }
 
           try {
@@ -383,8 +409,13 @@ export function BigScreenStage({
 
   // Presenter clicker / classroom keyboard shortcuts (Space, Left/Right, PageUp/PageDown, Enter, F)
   useEffect(() => {
-    if (suspended || run.paused) return;
+    if (suspended) return;
     function onKey(e: KeyboardEvent) {
+      if (projectorWide && e.key === 'Escape') {
+        onToggleProjectorWide();
+        return;
+      }
+      if (run.paused) return;
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       if (
         e.target instanceof HTMLElement &&
@@ -422,6 +453,8 @@ export function BigScreenStage({
     slideIdx,
     stopAutoPlay,
     toggleFullscreen,
+    projectorWide,
+    onToggleProjectorWide,
     suspended,
     run.paused,
   ]);
@@ -476,91 +509,94 @@ export function BigScreenStage({
   const progressPct = slides.length > 1 ? Math.round(((slideIdx + 1) / slides.length) * 100) : 100;
 
   return (
-    <div
-      ref={stageRef}
-      className={styles.projectorWrap}
-      data-fullscreen={isFullscreen || projectorWide}
-    >
-      {/* Top Director Control Bar */}
-      <div className={styles.directorBar}>
-        <div className={styles.directorMainControls}>
-          <button
-            type="button"
-            className={styles.directorPlayBtn}
-            data-playing={playing}
-            disabled={suspended || !run.ready || run.paused}
-            onClick={() => (playing ? stopAutoPlay() : setPlaying(true))}
-          >
-            {playing ? <Pause size={18} /> : <Play size={18} />}
-            {playing ? '暂停授课' : slideIdx > 0 || currentCaption ? '继续授课' : '开始授课'}
-          </button>
-
-          <button
-            type="button"
-            disabled={!run.ready || slideIdx <= 0}
-            onClick={() => jumpToSlide(slideIdx - 1)}
-            title="上一页板书 (← / PageUp)"
-          >
-            <ChevronLeft size={17} /> 上一页
-          </button>
-
-          <span className={styles.slideCounter}>
-            {slideIdx + 1} / {slides.length}
-          </span>
-
-          <button
-            type="button"
-            disabled={!run.ready || slideIdx >= slides.length - 1}
-            onClick={() => jumpToSlide(slideIdx + 1)}
-            title="下一页板书 (→ / PageDown)"
-          >
-            下一页 <ChevronRight size={17} />
-          </button>
-
-          {slideIdx > 0 && !playing && (
-            <button type="button" onClick={() => jumpToSlide(0)} title="回到第 1 页开堂板书">
-              <RotateCcw size={15} /> 回到首页
-            </button>
-          )}
-        </div>
-
-        <div className={styles.directorRightControls}>
-          {isFullscreen && <ReadingControls />}
-
-          <label className={styles.paceSelectWrap} title="按句长和语速调整跟读时间，答题等待提交">
-            <Timer size={14} />
-            <select
-              value={pace}
-              onChange={(e) => setPace(e.target.value as ClassroomPacePreset)}
-              aria-label="课堂跟读与思考留白节奏"
+    <div ref={stageRef} className={styles.projectorWrap} data-fullscreen={expanded}>
+      <div className={styles.projectorControls}>
+        <div className={styles.directorBar}>
+          <div className={styles.directorMainControls}>
+            <button
+              type="button"
+              className={styles.directorPlayBtn}
+              data-playing={playing}
+              disabled={suspended || !run.ready || run.paused}
+              onClick={() => (playing ? stopAutoPlay() : setPlaying(true))}
             >
-              {Object.entries(PACE_CONFIG).map(([k, cfg]) => (
-                <option key={k} value={k}>
-                  {cfg.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              {playing ? <Pause size={18} /> : <Play size={18} />}
+              {playing ? '暂停授课' : slideIdx > 0 || currentCaption ? '继续授课' : '开始授课'}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void toggleFullscreen()}
-            title="教室投影大屏全屏 (快捷键 F)"
-          >
-            {isFullscreen || projectorWide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            {isFullscreen ? '退出全屏' : projectorWide ? '退出宽屏' : '全屏'}
-          </button>
+            <button
+              type="button"
+              disabled={!run.ready || slideIdx <= 0}
+              onClick={() => jumpToSlide(slideIdx - 1)}
+              title="上一页板书 (← / PageUp)"
+            >
+              <ChevronLeft size={17} /> 上一页
+            </button>
+
+            <span className={styles.slideCounter}>
+              {slideIdx + 1} / {slides.length}
+            </span>
+
+            <button
+              type="button"
+              disabled={!run.ready || slideIdx >= slides.length - 1}
+              onClick={() => jumpToSlide(slideIdx + 1)}
+              title="下一页板书 (→ / PageDown)"
+            >
+              下一页 <ChevronRight size={17} />
+            </button>
+
+            {slideIdx > 0 && !playing && (
+              <button type="button" onClick={() => jumpToSlide(0)} title="回到第 1 页开堂板书">
+                <RotateCcw size={15} /> 回到首页
+              </button>
+            )}
+          </div>
+
+          <div className={styles.directorRightControls}>
+            {expanded && <ReadingControls />}
+
+            <label className={styles.paceSelectWrap} title="按句长和语速调整跟读时间，答题等待提交">
+              <Timer size={14} />
+              <select
+                value={pace}
+                onChange={(e) => setPace(e.target.value as ClassroomPacePreset)}
+                aria-label="课堂跟读与思考留白节奏"
+              >
+                {Object.entries(PACE_CONFIG).map(([k, cfg]) => (
+                  <option key={k} value={k}>
+                    {cfg.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              title="教室投影大屏全屏 (快捷键 F)"
+            >
+              {isFullscreen || projectorWide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              {isFullscreen ? '退出全屏' : projectorWide ? '退出宽屏' : '全屏'}
+            </button>
+          </div>
         </div>
-      </div>
 
-      <TrainingNav run={run} stop={stopAutoPlay} />
+        <TrainingNav run={run} stop={stopAutoPlay} />
+      </div>
       {/* Progress Scrubber Bar */}
       <div className={styles.slideProgressTrack} role="progressbar" aria-valuenow={progressPct}>
         <div className={styles.slideProgressFill} style={{ width: `${progressPct}%` }} />
       </div>
 
       {/* Main Classroom Blackboard Slide Canvas */}
-      <div className={styles.blackboardCanvas}>
+      <div
+        ref={boardRef}
+        className={styles.blackboardCanvas}
+        role="region"
+        aria-label="课堂板书"
+        tabIndex={expanded ? 0 : undefined}
+      >
         <div className={styles.slideTopMeta}>
           <span className={styles.slidePhasePill}>{activeSlide.phaseLabel}</span>
           <span className={styles.slideUnitMeta}>
@@ -980,6 +1016,7 @@ export function BigScreenStage({
         )}
 
         <div
+          ref={subtitlesRef}
           className={styles.podiumSubtitles}
           role="status"
           aria-label="课堂字幕"

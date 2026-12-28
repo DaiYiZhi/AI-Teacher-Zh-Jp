@@ -440,3 +440,93 @@ test('reference supports reading aids, independent speech and optional single-se
   await expect(feedback.getByText('已自评')).toBeVisible();
   expect(count).toBe(1);
 });
+
+test('fullscreen pins captions while tall boards scroll, during speech and after pausing', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const wav = localSegment();
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ body: wav, contentType: 'audio/wav' }),
+  );
+  const voices = page.waitForResponse(
+    (r) => r.url().endsWith('/voices') && r.request().method() === 'POST',
+  );
+  await page.goto(lesson);
+  await voices;
+  await expect(button(page, '全屏')).toBeEnabled();
+  await page.getByLabel('板书目录').selectOption('slide-grammar-gr-n4-235');
+  await button(page, '全屏').click();
+  await expect(button(page, '退出全屏')).toBeVisible();
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  const board = page.getByRole('region', { name: '课堂板书' });
+  const caption = page.getByRole('status', { name: '课堂字幕' });
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  const checkLayout = async () => {
+    const b = await board.boundingBox();
+    const c = await caption.boundingBox();
+    expect(b!.y + b!.height).toBeLessThanOrEqual(c!.y);
+    expect(
+      await caption.evaluate((el) =>
+        Math.round(el.closest('footer')!.getBoundingClientRect().bottom),
+      ),
+    ).toEqual(720);
+    expect(await page.evaluate(() => document.fullscreenElement?.scrollTop)).toBe(0);
+  };
+  await checkLayout();
+  await board.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect.poll(() => board.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await checkLayout();
+  await button(page, '继续授课').click();
+  await expect(caption).toContainText('接续方式', { timeout: 10000 });
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  await board.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(board.locator('[data-focused="true"]').first()).toBeInViewport({
+    ratio: 0.95,
+    timeout: 10000,
+  });
+  await expect.poll(() => board.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  await button(page, '暂停授课').click();
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  await checkLayout();
+  await button(page, '下一页').click();
+  await expect.poll(() => board.evaluate((el) => el.scrollTop)).toBe(0);
+  await checkLayout();
+  await button(page, '退出全屏').click();
+  await expect(button(page, '全屏')).toBeVisible();
+});
+
+test('fallback projection on short screens keeps subtitles below expanded answer details', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = async () => {
+      throw new Error('not available');
+    };
+  });
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  await page.getByLabel('板书目录').selectOption('work-talk-0-gr-n4-235');
+  await button(page, '全屏').click();
+  await expect(button(page, '退出宽屏')).toBeVisible();
+  await button(page, '已口述，对照示范').click();
+  await page.getByText('句子拆解与用法', { exact: true }).click();
+  const board = page.getByRole('region', { name: '课堂板书' });
+  const caption = page.getByRole('status', { name: '课堂字幕' });
+  await board.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(button(page, '能独立表达')).toBeInViewport();
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  expect(await board.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(caption).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Escape');
+  await expect(button(page, '全屏')).toBeVisible();
+});
