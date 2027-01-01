@@ -23,6 +23,8 @@ import re
 from collections import defaultdict
 from typing import Any
 
+from n0_onboarding_data import build_n0_onboarding
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data" / "jlpt_bundle"
 CURR_DIR = ROOT / "curriculum"
@@ -1250,6 +1252,41 @@ def main() -> None:
     all_modules: dict[str, list[dict]] = {}
     full_item_index: dict[str, dict] = {}
     level_summaries: dict[str, dict] = {}
+
+    n0_dir = CURR_DIR / "N0"
+    n0_dir.mkdir(parents=True, exist_ok=True)
+    for old in n0_dir.glob("N0-*.json"):
+        old.unlink()
+    n0_units, n0_mods, n0_item_idx, n0_readme = build_n0_onboarding()
+    (n0_dir / "README.md").write_text(n0_readme, encoding="utf-8")
+    all_modules["N0"] = n0_mods
+    full_item_index.update(n0_item_idx)
+    level_summaries["N0"] = {
+        "modules": len(n0_mods),
+        "units": len(n0_units),
+        "vocab": sum(u["counts"]["vocab"] for u in n0_units),
+        "grammar": sum(u["counts"]["grammar"] for u in n0_units),
+        "kanji": sum(u["counts"]["kanji"] for u in n0_units),
+    }
+    for u in n0_units:
+        rel_file = f"curriculum/N0/{u['unit_id']}.json"
+        (ROOT / rel_file).write_text(
+            json.dumps(u, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        index_units.append({
+            "unit_id": u["unit_id"],
+            "level": "N0",
+            "order": u["order"],
+            "module_id": u["module_id"],
+            "module_order": u["module_order"],
+            "module_title": u["module_title"],
+            "theme": u["theme"],
+            "title": u["title"],
+            "featured_grammar": u["featured_grammar"],
+            "file": rel_file,
+            "counts": u["counts"],
+        })
 
     n5_dir = CURR_DIR / "N5"
     n5_dir.mkdir(parents=True, exist_ok=True)

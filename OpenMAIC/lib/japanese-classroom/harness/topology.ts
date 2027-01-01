@@ -103,6 +103,42 @@ function splitParagraphs(jaText: string, zhText: string): WrittenBoardPayload['p
   return [{ ja: jaText.trim(), zh: zhText.trim() }];
 }
 
+export function buildBeginnerOnboardingWarmupBoard(
+  partition: UnitPartitionPlan,
+  discourse: AnchorDiscourse,
+): WrittenBoardPayload {
+  const ob = partition.onboarding;
+  const paragraphs: WrittenBoardPayload['paragraphs'] = (ob?.warmupExamples?.length
+    ? ob.warmupExamples.map((ex) => ({
+        ja: cleanJaText(ex.ja),
+        zh: ex.zh,
+        ...(ex.focusNoteZh ? { focusNoteZh: ex.focusNoteZh } : {}),
+      }))
+    : partition.grammarTargets.map((g) => ({
+        ja: cleanJaText(g.exampleJa),
+        zh: g.exampleZh,
+        focusNoteZh: g.meaningZh,
+      }))
+  ).slice(0, 4);
+
+  return {
+    badgeZh: '零基础导学 · 本讲干嘛用',
+    title: `入门积木导学：${partition.grammarTargets.map((g) => g.title).join('・')}`,
+    paragraphs: paragraphs.length
+      ? paragraphs
+      : [
+          {
+            ja: cleanJaText(discourse.lines[0]?.ja || 'まず今日の表現を確認しましょう。'),
+            zh: discourse.lines[0]?.zh || '先确认今天的核心表达。',
+          },
+        ],
+    registerTipZh: ob
+      ? `${ob.whyLearnZh} ${ob.mentalModelZh}（本课仅用：${ob.unlockedScopeZh}，无需背未学变形表）`
+      : '先弄懂这句表达用来解决什么生活需求，再开口跟着读顺。',
+    registerTipJa: 'まず、今日の大切な表現を声に出して読んでみましょう。',
+  };
+}
+
 export function buildWarmupDiscourseBoard(
   partition: UnitPartitionPlan,
   discourse: AnchorDiscourse,
@@ -261,7 +297,9 @@ export function buildArchetypeTopologyPlan(params: {
   const { archetype, registerMode } = partition;
   const isAdvanced = archetype === 'discourse_pragmatics';
   const isBridge = archetype === 'register_bridge';
-  const replaceInflectionWarmupWithDiscourse = isBridge || isAdvanced;
+  const isBeginnerNoTable =
+    archetype === 'beginner_onboarding' && !partition.onboarding?.showFullInflectionBoard;
+  const replaceInflectionWarmupWithDiscourse = isBeginnerNoTable || isBridge || isAdvanced;
 
   const extraContrastRows: CourseTopologyPayload['extraContrastRows'] =
     partition.contrastCompanions.map((c) => ({
@@ -275,9 +313,11 @@ export function buildArchetypeTopologyPlan(params: {
       example_zh: c.exampleZh,
     }));
 
-  const warmupDiscourseBoard = replaceInflectionWarmupWithDiscourse
-    ? buildWarmupDiscourseBoard(partition, discourse)
-    : undefined;
+  const warmupDiscourseBoard = isBeginnerNoTable
+    ? buildBeginnerOnboardingWarmupBoard(partition, discourse)
+    : replaceInflectionWarmupWithDiscourse
+      ? buildWarmupDiscourseBoard(partition, discourse)
+      : undefined;
   const writtenBoard = buildWrittenBoardFromDiscourse(partition, discourse);
 
   const fallbackGrammar = partition.grammarTargets[0] ?? {
@@ -367,7 +407,11 @@ export function buildArchetypeTopologyPlan(params: {
     id: 'blk-warmup',
     period: 0,
     step: 'warmup',
-    phaseLabel: replaceInflectionWarmupWithDiscourse ? '0 · 语体语篇导入' : '0 · 变形唤醒',
+    phaseLabel: isBeginnerNoTable
+      ? '0 · 零基础积木导学'
+      : replaceInflectionWarmupWithDiscourse
+        ? '0 · 语体语篇导入'
+        : '0 · 变形唤醒',
     kind: replaceInflectionWarmupWithDiscourse ? 'register_warmup' : 'inflection_warmup',
     drillIds: [diagDrill1.id, diagDrill2.id],
   });
@@ -1034,9 +1078,11 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
         id: 'slide-warmup-discourse',
         step: 'warmup',
         phaseLabel:
-          topology.archetype === 'discourse_pragmatics'
-            ? '0 · 语篇立场导入'
-            : '0 · 语体对比导入',
+          topology.archetype === 'beginner_onboarding'
+            ? '0 · 零基础积木导学'
+            : topology.archetype === 'discourse_pragmatics'
+              ? '0 · 语篇立场导入'
+              : '0 · 语体对比导入',
         board: topology.warmupDiscourseBoard,
       }),
     );

@@ -146,7 +146,7 @@ export interface TeachingDesign {
   closeZh: string;
   core: string[];
 }
-import type { CourseTopologyPayload, HarnessSummary } from './harness/schema';
+import type { CourseTopologyPayload, HarnessSummary, WrittenBoardPayload } from './harness/schema';
 import { buildArchetypeLectureSlides } from './harness/topology';
 export type { CourseTopologyPayload, HarnessSummary } from './harness/schema';
 export interface LectureProgram {
@@ -177,6 +177,7 @@ export interface LectureCourse {
     overviewZh: string;
     prerequisitesZh: string;
     warmupFocusZh: string;
+    onboardingBoard?: WrittenBoardPayload;
     inflectionTable: LectureInflectionRow[];
     drills: LectureDrill[];
   };
@@ -838,12 +839,29 @@ export function buildLectureCourse(
     ...extraVocab.filter((e) => !rawVocabSlice.some((v) => v.word === e.word)),
   ];
 
+  const hideFourFormBoard = unit.level === 'N0' && !unit.onboarding?.show_full_inflection_board;
+  const unlockedForms = new Set(unit.onboarding?.unlocked_forms ?? []);
+  const onboardingBoard: WrittenBoardPayload | undefined =
+    hideFourFormBoard && unit.onboarding
+      ? {
+          badgeZh: '零基础导学 · 本讲干嘛用',
+          title: `入门积木导学：${grammarSlice.map((g) => g.title).join('・')}`,
+          paragraphs: unit.onboarding.warmup_examples.slice(0, 4).map((ex) => ({
+            ja: ex.ja,
+            zh: ex.zh,
+            ...(ex.focus_note_zh ? { focusNoteZh: ex.focus_note_zh } : {}),
+          })),
+          registerTipZh: `${unit.onboarding.why_learn_zh} ${unit.onboarding.mental_model_zh}（本课仅用：${unit.onboarding.unlocked_scope_zh}）`,
+          registerTipJa: 'まず、今日の大切な表現を声に出して読んでみましょう。',
+        }
+      : undefined;
+
   // Build rich vocab cards
   const vocabCards: LectureVocabCard[] = fullVocab.map((v) => {
     const rawMeaningZh = cleanMeaning(v.meaning_zh, v.meanings_en);
     const { meaningZh, collocation: coll } = sanitizeVocabEntry(v, rawMeaningZh);
     const posBadgeZh = inferPosBadge(v);
-    const forms = inferForms(v);
+    const forms = hideFourFormBoard ? undefined : inferForms(v);
     const cleanForms = forms
       ? {
           polite: stripParenForms(forms.polite),
@@ -889,29 +907,33 @@ export function buildLectureCourse(
       : `这节课先辨认「${grammarSlice.map((g) => g.title).join('、')}」的用法，再换条件表达，最后独立完成一个新任务。`;
 
   const inflectableRows: LectureInflectionRow[] = [];
-  for (const v of fullVocab) {
-    const forms = inferForms(v);
-    if (forms && v.word && v.reading) {
-      inflectableRows.push({
-        id: v.id,
-        word: v.word,
-        reading: v.reading,
-        meaningZh: cleanMeaning(v.meaning_zh, v.meanings_en),
-        badgeZh: inferPosBadge(v),
-        forms: {
-          polite: stripParenForms(forms.polite),
-          te: stripParenForms(forms.te),
-          ta: stripParenForms(forms.ta),
-          nai: stripParenForms(forms.nai),
-        },
-        kanaForms: deriveKanaForms(v.word, v.reading, forms),
-      });
+  if (!hideFourFormBoard) {
+    for (const v of fullVocab) {
+      const forms = inferForms(v);
+      if (forms && v.word && v.reading) {
+        inflectableRows.push({
+          id: v.id,
+          word: v.word,
+          reading: v.reading,
+          meaningZh: cleanMeaning(v.meaning_zh, v.meanings_en),
+          badgeZh: inferPosBadge(v),
+          forms: {
+            polite: stripParenForms(forms.polite),
+            te: stripParenForms(forms.te),
+            ta: stripParenForms(forms.ta),
+            nai: stripParenForms(forms.nai),
+          },
+          kanaForms: deriveKanaForms(v.word, v.reading, forms),
+        });
+      }
     }
   }
   const inflectionTable = [...inflectableRows];
-  for (const fb of FALLBACK_FOUNDATION_VERBS) {
-    if (inflectionTable.length >= 5) break;
-    if (!inflectionTable.some((r) => r.word === fb.word)) inflectionTable.push(fb);
+  if (!hideFourFormBoard) {
+    for (const fb of FALLBACK_FOUNDATION_VERBS) {
+      if (inflectionTable.length >= 5) break;
+      if (!inflectionTable.some((r) => r.word === fb.word)) inflectionTable.push(fb);
+    }
   }
 
   const formTargets: { key: keyof WorkspaceVocabForms; label: string; tip: string }[] = [
@@ -925,27 +947,202 @@ export function buildLectureCourse(
     { key: 'polite', label: 'ます形', tip: '一类把う段变い段加ます，二类直接去る加ます。' },
   ];
 
-  const warmupDrills: LectureDrill[] = inflectionTable.slice(0, 4).map((row, idx) => {
-    const targetForm = formTargets[idx % formTargets.length];
-    const ansKanji = row.forms[targetForm.key];
-    const ansKana = row.kanaForms[targetForm.key];
-    const accept = [...new Set([ansKanji, ansKana].filter(Boolean))];
-    return {
-      id: `wu-${row.id}-${targetForm.key}`,
-      itemId: row.id.startsWith('base-') ? (vocabCards[0]?.id ?? unit.unit_id) : row.id,
-      itemKind: 'vocab',
-      term: row.word,
-      reading: row.reading,
-      meaningZh: row.meaningZh,
-      category: 'inflection',
-      prompt: {
-        ja: `${row.word}（${row.reading}）`,
-        zh: `【变形热身】${row.badgeZh}（${row.meaningZh}）→ 写出它的「${targetForm.label}」（汉字或纯假名均可）。`,
-      },
-      accept,
-      explanation: `「${row.word}」的${targetForm.label}是「${ansKanji}」（读作「${ansKana}」）。${targetForm.tip}`,
-    };
-  });
+  const onboardingVerbRows: LectureInflectionRow[] = hideFourFormBoard
+    ? fullVocab
+        .map((v) => {
+          const forms = inferForms(v);
+          if (!forms || !v.word || !v.reading || !v.pos.some((p) => p.startsWith('v'))) return null;
+          return {
+            id: v.id,
+            word: v.word,
+            reading: v.reading,
+            meaningZh: cleanMeaning(v.meaning_zh, v.meanings_en),
+            badgeZh: inferPosBadge(v),
+            forms: {
+              polite: stripParenForms(forms.polite),
+              te: stripParenForms(forms.te),
+              ta: stripParenForms(forms.ta),
+              nai: stripParenForms(forms.nai),
+            },
+            kanaForms: deriveKanaForms(v.word, v.reading, forms),
+          } satisfies LectureInflectionRow;
+        })
+        .filter((r): r is LectureInflectionRow => Boolean(r))
+    : [];
+
+  const buildOnboardingScopedDrills = (prefix: string, limit: number): LectureDrill[] => {
+    const isWarmup = prefix === 'wu';
+    if (unlockedForms.has('te')) {
+      return onboardingVerbRows.slice(0, limit).map((row) => ({
+        id: `${prefix}-${row.id}-te`,
+        itemId: row.id,
+        itemKind: 'vocab',
+        term: row.word,
+        reading: row.reading,
+        meaningZh: row.meaningZh,
+        category: 'inflection',
+        prompt: isWarmup
+          ? {
+              ja: `${row.forms.polite}（${row.kanaForms.polite}）`,
+              zh: `【て形热身】把礼貌体「${row.forms.polite}」（${row.meaningZh}）变成连接件「て形」：`,
+            }
+          : {
+              ja: `${row.word}（${row.reading}）`,
+              zh: `将原形「${row.word}」（${row.meaningZh}）变形为【て形】：`,
+            },
+        accept: [...new Set([row.forms.te, row.kanaForms.te].filter(Boolean))],
+        explanation: `「${row.word}」的て形是「${row.forms.te}」（读作「${row.kanaForms.te}」）。う・つ・る→って，む・ぶ・ぬ→んで，く→いて，ぐ→いで，す→して；二类去る+て；三类 して/きて。`,
+      }));
+    }
+    if (unlockedForms.has('nai')) {
+      return onboardingVerbRows.slice(0, limit).map((row) => ({
+        id: `${prefix}-${row.id}-nai`,
+        itemId: row.id,
+        itemKind: 'vocab',
+        term: row.word,
+        reading: row.reading,
+        meaningZh: row.meaningZh,
+        category: 'inflection',
+        prompt: isWarmup
+          ? {
+              ja: `${row.forms.polite}（${row.kanaForms.polite}）`,
+              zh: `【ない形热身】把礼貌体「${row.forms.polite}」（${row.meaningZh}）变成普通否定「ない形」：`,
+            }
+          : {
+              ja: `${row.word}（${row.reading}）`,
+              zh: `将原形「${row.word}」（${row.meaningZh}）变形为【ない形】：`,
+            },
+        accept: [...new Set([row.forms.nai, row.kanaForms.nai].filter(Boolean))],
+        explanation: `「${row.word}」的ない形是「${row.forms.nai}」（读作「${row.kanaForms.nai}」）。一类う段→あ段+ない（注意う→わ），二类去る+ない，来る→こない，ある→ない。`,
+      }));
+    }
+    if (unlockedForms.has('dictionary')) {
+      return onboardingVerbRows.slice(0, limit).map((row) => ({
+        id: `${prefix}-${row.id}-dict`,
+        itemId: row.id,
+        itemKind: 'vocab',
+        term: row.word,
+        reading: row.reading,
+        meaningZh: row.meaningZh,
+        category: 'inflection',
+        prompt: isWarmup
+          ? {
+              ja: `${row.forms.polite}（${row.kanaForms.polite}）`,
+              zh: `【原形逆推】把礼貌体「${row.forms.polite}」（${row.meaningZh}）还原成「辞书形（原形）」。`,
+            }
+          : {
+              ja: `${row.word}（${row.reading}）`,
+              zh: `将原形「${row.word}」（${row.meaningZh}）变成礼貌体【ます形】：`,
+            },
+        accept: isWarmup
+          ? [...new Set([row.word, row.reading].filter(Boolean))]
+          : [...new Set([row.forms.polite, row.kanaForms.polite].filter(Boolean))],
+        explanation: isWarmup
+          ? `「${row.forms.polite}」的原形（辞书形）是「${row.word}」（读作「${row.reading}」）。`
+          : `「${row.word}」的礼貌体ます形是「${row.forms.polite}」（读作「${row.kanaForms.polite}」）。`,
+      }));
+    }
+    if (unlockedForms.has('masu_tenses')) {
+      return onboardingVerbRows.slice(0, limit).map((row, idx) => {
+        const stem = row.forms.polite.endsWith('ます') ? row.forms.polite.slice(0, -2) : row.forms.polite;
+        const kanaStem = row.kanaForms.polite.endsWith('ます')
+          ? row.kanaForms.polite.slice(0, -2)
+          : row.kanaForms.polite;
+        const mode = isWarmup
+          ? idx % 2 === 0
+            ? ['ません', '现在礼貌否定']
+            : ['ました', '过去礼貌肯定']
+          : idx % 2 === 0
+            ? ['ました', '过去礼貌肯定']
+            : ['ませんでした', '过去礼貌否定'];
+        const ans = stem + mode[0];
+        const ansKana = kanaStem + mode[0];
+        return {
+          id: `${prefix}-${row.id}-masu-${idx}`,
+          itemId: row.id,
+          itemKind: 'vocab',
+          term: row.word,
+          reading: row.reading,
+          meaningZh: row.meaningZh,
+          category: 'inflection',
+          prompt: {
+            ja: `${row.forms.polite}（${row.kanaForms.polite}）`,
+            zh: isWarmup
+              ? `【句尾开关】把「${row.forms.polite}」（${row.meaningZh}）改成【${mode[1]}】（只换句尾插头）。`
+              : `将「${row.forms.polite}」切换为【${mode[1]}】：`,
+          },
+          accept: [...new Set([ans, ansKana].filter(Boolean))],
+          explanation: `词干「${stem}」不变，句尾换成「${mode[0]}」→「${ans}」（${ansKana}）。`,
+        };
+      });
+    }
+    // N0-01..N0-05: Zero verb conjugation! Warmup checks meaning; fundamentals checks Japanese recall.
+    const pool = isWarmup
+      ? vocabCards.slice(0, limit)
+      : [...vocabCards.slice(2), ...vocabCards.slice(0, 2)].slice(0, limit);
+    return pool.map((card, idx) => {
+      if (!isWarmup) {
+        return {
+          id: `${prefix}-n0-${idx}-${card.id}`,
+          itemId: card.id,
+          itemKind: 'vocab',
+          term: card.word,
+          reading: card.reading,
+          meaningZh: card.meaningZh,
+          category: 'kana',
+          prompt: {
+            ja: 'どの言葉ですか。',
+            zh: `【入门拼写巩固】根据中文「${card.meaningZh}」（搭配：${card.collocation.zh}），写出对应的日语或平假名：`,
+          },
+          accept: [...new Set([card.reading, card.word].filter(Boolean))],
+          explanation: `「${card.word}」（读作 ${card.reading}）意思是“${card.meaningZh}”。常用搭配：「${card.collocation.ja}」（${card.collocation.zh}）。`,
+        };
+      }
+      const others = shuffle(
+        vocabCards.filter((o) => o.id !== card.id && o.meaningZh !== card.meaningZh).map((o) => o.meaningZh),
+      ).slice(0, 3);
+      return {
+        id: `${prefix}-n0-${idx}-${card.id}`,
+        itemId: card.id,
+        itemKind: 'vocab',
+        term: card.word,
+        reading: card.reading,
+        meaningZh: card.meaningZh,
+        category: 'kana',
+        prompt: {
+          ja: card.collocation.ja || card.word,
+          zh: `【入门拼读热身】看假名读短语：「${card.word}」的意思是什么？`,
+        },
+        choices: others.length >= 2 ? shuffle([card.meaningZh, ...others]) : undefined,
+        accept: [card.meaningZh],
+        explanation: `「${card.word}」（读作 ${card.reading}）意思是“${card.meaningZh}”。常用搭配：「${card.collocation.ja}」（${card.collocation.zh}）。`,
+      };
+    });
+  };
+
+  const warmupDrills: LectureDrill[] = hideFourFormBoard
+    ? buildOnboardingScopedDrills('wu', 4)
+    : inflectionTable.slice(0, 4).map((row, idx) => {
+        const targetForm = formTargets[idx % formTargets.length];
+        const ansKanji = row.forms[targetForm.key];
+        const ansKana = row.kanaForms[targetForm.key];
+        const accept = [...new Set([ansKanji, ansKana].filter(Boolean))];
+        return {
+          id: `wu-${row.id}-${targetForm.key}`,
+          itemId: row.id.startsWith('base-') ? (vocabCards[0]?.id ?? unit.unit_id) : row.id,
+          itemKind: 'vocab',
+          term: row.word,
+          reading: row.reading,
+          meaningZh: row.meaningZh,
+          category: 'inflection',
+          prompt: {
+            ja: `${row.word}（${row.reading}）`,
+            zh: `【变形热身】${row.badgeZh}（${row.meaningZh}）→ 写出它的「${targetForm.label}」（汉字或纯假名均可）。`,
+          },
+          accept,
+          explanation: `「${row.word}」的${targetForm.label}是「${ansKanji}」（读作「${ansKana}」）。${targetForm.tip}`,
+        };
+      });
 
   // Step 1: Group vocab clusters, match lesson kanji, and build vocab fundamentals checkpoints
   const clusterOrder = [
@@ -1211,8 +1408,25 @@ export function buildLectureCourse(
   });
 
   // Step 3: Dual-voice Dialogue + Blind-Listening Comprehension Check
+  const sampleDlg = unit.sample_dialogues?.[String(part)];
   const builtDialogue =
-    handcraftedDialogue(unit.unit_id, part) ?? sharedReading(unit, part, grammarSlice);
+    handcraftedDialogue(unit.unit_id, part) ??
+    (sampleDlg
+      ? {
+          title: sampleDlg.title,
+          sceneZh: sampleDlg.scene_zh,
+          lines: sampleDlg.lines.map((l) => ({
+            speaker: l.speaker,
+            role: l.role,
+            ja: l.ja,
+            kana: l.kana,
+            zh: l.zh,
+            grammarNote: l.grammar_note,
+            patternBadge: l.pattern_badge,
+            itemId: l.item_id,
+          })),
+        }
+      : sharedReading(unit, part, grammarSlice));
   const listeningChecks = buildDialogueListeningChecks(
     unit.unit_id,
     part,
@@ -1252,26 +1466,28 @@ export function buildLectureCourse(
     };
   });
 
-  const inflectionDrills: LectureDrill[] = inflectionTable.slice(0, 5).map((row, idx) => {
-    const targetForm = formTargets[(idx + 1) % formTargets.length];
-    const ansKanji = row.forms[targetForm.key];
-    const ansKana = row.kanaForms[targetForm.key];
-    return {
-      id: `fd-inf-${idx}-${row.id}`,
-      itemId: row.id.startsWith('base-') ? (vocabCards[0]?.id ?? unit.unit_id) : row.id,
-      itemKind: 'vocab',
-      term: row.word,
-      reading: row.reading,
-      meaningZh: row.meaningZh,
-      category: 'inflection',
-      prompt: {
-        ja: `${row.word}（${row.reading}）`,
-        zh: `将「${row.word}」（${row.badgeZh} · ${row.meaningZh}）变形为【${targetForm.label}】：`,
-      },
-      accept: [...new Set([ansKanji, ansKana].filter(Boolean))],
-      explanation: `标准答案：「${ansKanji}」（假名：「${ansKana}」）。${targetForm.tip}`,
-    };
-  });
+  const inflectionDrills: LectureDrill[] = hideFourFormBoard
+    ? buildOnboardingScopedDrills('fd-inf', 5)
+    : inflectionTable.slice(0, 5).map((row, idx) => {
+        const targetForm = formTargets[(idx + 1) % formTargets.length];
+        const ansKanji = row.forms[targetForm.key];
+        const ansKana = row.kanaForms[targetForm.key];
+        return {
+          id: `fd-inf-${idx}-${row.id}`,
+          itemId: row.id.startsWith('base-') ? (vocabCards[0]?.id ?? unit.unit_id) : row.id,
+          itemKind: 'vocab',
+          term: row.word,
+          reading: row.reading,
+          meaningZh: row.meaningZh,
+          category: 'inflection',
+          prompt: {
+            ja: `${row.word}（${row.reading}）`,
+            zh: `将「${row.word}」（${row.badgeZh} · ${row.meaningZh}）变形为【${targetForm.label}】：`,
+          },
+          accept: [...new Set([ansKanji, ansKana].filter(Boolean))],
+          explanation: `标准答案：「${ansKanji}」（假名：「${ansKana}」）。${targetForm.tip}`,
+        };
+      });
 
   for (const point of grammarBoards) point.examples = teachingModels(point);
   const connectionDrills: LectureDrill[] = [
@@ -1380,8 +1596,10 @@ export function buildLectureCourse(
         `围绕「${unit.theme}」系统掌握核心词汇词性、句型四词类接续与真实对话应用。`,
       prerequisitesZh: unit.module?.prerequisites_zh || '基础假名拼读与动词・形容词・名词词类识别',
       warmupFocusZh:
+        unit.onboarding?.mental_model_zh ||
         unit.module?.warmup_focus_zh ||
         '先在下方完成动词/形容词核心活用热身，把变形手感打开再进入新语法。',
+      ...(onboardingBoard ? { onboardingBoard } : {}),
       inflectionTable,
       drills: warmupDrills,
     },
@@ -1432,7 +1650,7 @@ export function buildLectureCourse(
 
 // Schemas & prompts for AI Deep Prep (`lecture-script`) and In-Class Raise Hand Q&A (`lecture-ask`)
 export const lectureScriptInput = z.object({
-  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  unitId: z.string().regex(/^N[0-5]-\d{2}$/),
   part: z.number().int().min(1).max(30),
   engine: z.enum(['local', 'ai']).default('local'),
   force: z.boolean().optional(),
@@ -1553,7 +1771,7 @@ export const lectureScriptPrompt =
   '只返回纯 JSON：{"title":"课文标题","sceneZh":"一句话交代人物与场景","lines":[{"speaker":"林","role":"A","ja":"自然日语台词","kana":"纯平假名读音","zh":"自然中文翻译","grammarNote":"助词或变形接续要点","patternBadge":"句型简称或留空"}],"grammarTips":[{"id":"语法ID","examples":[{"ja":"日语例句","zh":"对应翻译"}],"teacherTipZh":"中文主讲点拨","teacherTipJa":"100%純日本語のワンポイント解説","teacherTipTranslationZh":"日语点拨的准确中文译文"}],"vocabCollocations":[{"id":"词汇ID","ja":"自然な短い連語","kana":"かな","zh":"短块中文意思"}]}。';
 
 export const lectureAskInput = z.object({
-  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  unitId: z.string().regex(/^N[0-5]-\d{2}$/),
   part: z.number().int().min(1).max(30),
   step: z.enum(['warmup', 'vocab', 'grammar', 'dialogue', 'drills', 'summary']),
   teachingMode: z.enum(['ja_only', 'bilingual']).optional(),
@@ -2164,34 +2382,58 @@ export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
     ],
   });
 
-  // 2. Step 0: Inflection Warmup Board + 2 Countdown Warmup Quizzes
-  const infRows = course.warmup.inflectionTable.slice(0, 5);
-  slides.push({
-    id: 'slide-inflection-board',
-    step: 'warmup',
-    phaseLabel: '0 · 变形唤醒',
-    kind: 'inflection_board',
-    title: '前置动词・形容词核心活用盘',
-    focusTipZh: course.warmup.warmupFocusZh,
-    rows: infRows,
-    cues: [
-      cue(
-        [
-          ja(
-            'まず、今日の文型で使う動詞と形容詞の形を練習しましょう。',
-            '首先练习今天句型中要用的动词和形容词变形。',
-          ),
-          ja('私のあとについて、声に出して読んでください。', '请跟着我大声朗读。'),
-        ],
-        [
-          zh('进入新语法前，我们先复习本讲要用到的基础变形。'),
-          zh(course.warmup.warmupFocusZh),
-          zh('请跟着大屏逐行朗读。'),
-        ],
-      ),
-      ...infRows.map(inflectionCue),
-    ],
-  });
+  // 2. Step 0: Inflection Warmup Board (or Beginner Onboarding Board for N0-01..N0-09) + 2 Countdown Warmup Quizzes
+  if (course.warmup.inflectionTable.length === 0 && course.warmup.onboardingBoard) {
+    const ob = course.warmup.onboardingBoard;
+    const jaTip = ob.registerTipJa || 'まず、今日の大切な表現を声に出して読んでみましょう。';
+    slides.push({
+      id: 'slide-onboarding-board',
+      step: 'warmup',
+      phaseLabel: '0 · 零基础积木导学',
+      kind: 'discourse_board',
+      title: ob.title,
+      badgeZh: ob.badgeZh,
+      paragraphs: ob.paragraphs,
+      registerTipZh: ob.registerTipZh,
+      cues: [
+        cue([ja(jaTip, ob.registerTipZh)], [zh(ob.registerTipZh)]),
+        ...ob.paragraphs.map((p, idx) =>
+          cue([ja(p.ja, p.zh)], [ja(p.ja, p.zh, 260), zh(p.focusNoteZh || p.zh)], {
+            focusIndex: idx,
+            pauseKind: 'repeat',
+          }),
+        ),
+      ],
+    });
+  } else {
+    const infRows = course.warmup.inflectionTable.slice(0, 5);
+    slides.push({
+      id: 'slide-inflection-board',
+      step: 'warmup',
+      phaseLabel: '0 · 变形唤醒',
+      kind: 'inflection_board',
+      title: '前置动词・形容词核心活用盘',
+      focusTipZh: course.warmup.warmupFocusZh,
+      rows: infRows,
+      cues: [
+        cue(
+          [
+            ja(
+              'まず、今日の文型で使う動詞と形容詞の形を練習しましょう。',
+              '首先练习今天句型中要用的动词和形容词变形。',
+            ),
+            ja('私のあとについて、声に出して読んでください。', '请跟着我大声朗读。'),
+          ],
+          [
+            zh('进入新语法前，我们先复习本讲要用到的基础变形。'),
+            zh(course.warmup.warmupFocusZh),
+            zh('请跟着大屏逐行朗读。'),
+          ],
+        ),
+        ...infRows.map(inflectionCue),
+      ],
+    });
+  }
 
   course.warmup.drills.slice(0, 2).forEach((d, idx) => {
     slides.push({

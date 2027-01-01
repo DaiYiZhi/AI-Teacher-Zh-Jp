@@ -1,0 +1,645 @@
+{
+  "unit_id": "N0-01",
+  "level": "N0",
+  "order": 1,
+  "module_id": "N0-M01",
+  "module_order": 1,
+  "module_title": "第 1 章 · 从假名到真词与第一句日语（零动词变形）",
+  "theme": "特殊拍拼读与生存寒暄",
+  "title": "从五十音到真词：浊音・长音・促音・拨音与第一批万能寒暄",
+  "featured_grammar": [
+    "すみません",
+    "～を おねがいします",
+    "～を ください",
+    "もういちど"
+  ],
+  "module": {
+    "id": "N0-M01",
+    "order": 1,
+    "title": "第 1 章 · 从假名到真词与第一句日语（零动词变形）",
+    "overview_zh": "把五十音变成耳朵听得出、嘴巴说得顺的真词，并用零变形的「A は B です」搭出第一批完整日语判断句。",
+    "prerequisites_zh": "只需会认平假名与片假名，不需要懂任何动词变形",
+    "warmup_focus_zh": "先跟着大白话动机和纯日语短句把节奏拍子读准，不背术语表。",
+    "key_distinctions_zh": "牢记特殊拍各占一拍（长音・促音・拨音），主题助词「は」写作は读作わ，礼貌否定整块记成「じゃありません」。"
+  },
+  "onboarding": {
+    "stage_index": 1,
+    "why_learn_zh": "刚背完五十音直接学语法很容易嘴瓢、听不懂别人。这一课先用真正出门用得上的点单和打招呼短句，把“拍子”练准。",
+    "mental_model_zh": "日语像节拍器：每个假名一拍，长音（ー/重复元音）、促音（小 っ 憋气停顿）和拨音（ん）也各占完整一拍。",
+    "unlocked_forms": [
+      "polite_desu"
+    ],
+    "unlocked_scope_zh": "纯整块生存寒暄与「～を お願いします」（不讲任何动词变形规则）",
+    "forbidden_patterns_zh": [
+      "禁止讲解动词分类、ます形/て形/た形/ない形变形规则",
+      "禁止在例句中拆解 お願いします 的敬语来源",
+      "禁止出现未解释的 N4 及以上词汇"
+    ],
+    "pronunciation_focus_zh": "清浊音（で/て、ご/こ、が/か）、长音（コーヒー、ありがとう）、促音（ちょっと、きっぷ）与拨音（すみません、にほん）",
+    "show_full_inflection_board": false,
+    "warmup_examples": [
+      {
+        "ja": "すみません、ちょっと いいですか。",
+        "zh": "不好意思，现在方便打扰一下吗？",
+        "focus_note_zh": "「ん」占一拍，小「っ」憋气停一拍，再接「と」。"
+      },
+      {
+        "ja": "コーヒーを おねがいします。",
+        "zh": "麻烦给我一杯咖啡。",
+        "focus_note_zh": "「コー」「ヒー」各拉满两拍；点单直接套「东西＋をおねがいします」。"
+      },
+      {
+        "ja": "ありがとうございます。",
+        "zh": "非常感谢。",
+        "focus_note_zh": "长音「とう」连成两拍，浊音「ざ」声带轻振。"
+      }
+    ]
+  },
+  "sample_dialogues": {
+    "1": {
+      "title": "咖啡馆第一次开口点单",
+      "scene_zh": "在东京一家小咖啡馆，林用刚刚练准拍子的寒暄和「をおねがいします」完成第一次点单。",
+      "lines": [
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "すみません。",
+          "kana": "すみません。",
+          "zh": "不好意思，打扰一下。",
+          "grammar_note": "叫店员先说「すみません」，注意拨音ん。",
+          "pattern_badge": "すみません",
+          "item_id": "gr-n0-1"
+        },
+        {
+          "speaker": "てんいん",
+          "role": "B",
+          "ja": "はい、こんにちは。",
+          "kana": "はい、こんにちは。",
+          "zh": "您好，欢迎。",
+          "grammar_note": "「こんにちは」最后的「は」读作 wa。",
+          "pattern_badge": "こんにちは"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "コーヒーを おねがいします。",
+          "kana": "こーひーを おねがいします。",
+          "zh": "麻烦给我一杯咖啡。",
+          "grammar_note": "「コーヒー」两个长音拉满，助词「を」读作 o。",
+          "pattern_badge": "～をおねがいします",
+          "item_id": "gr-n0-2"
+        },
+        {
+          "speaker": "てんいん",
+          "role": "B",
+          "ja": "はい、コーヒーですね。ありがとうございます。",
+          "kana": "はい、こーひーですね。ありがとうございます。",
+          "zh": "好的，一杯咖啡对吧，谢谢您。",
+          "grammar_note": "先整块听懂「ありがとうございます」。",
+          "pattern_badge": "ありがとうございます"
+        }
+      ]
+    },
+    "2": {
+      "title": "没听清时的救命礼貌回应",
+      "scene_zh": "店员问话太快，林先用救命句请对方慢点再说一遍，再要了面包和水。",
+      "lines": [
+        {
+          "speaker": "てんいん",
+          "role": "B",
+          "ja": "パンも いかがですか。",
+          "kana": "ぱんも いかがですか。",
+          "zh": "要再来点面包吗？",
+          "grammar_note": "听不懂整句没关系，抓住熟悉的词「パン」。"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "すみません、もういちど ゆっくり おねがいします。",
+          "kana": "すみません、もういちど ゆっくり おねがいします。",
+          "zh": "不好意思，麻烦您慢一点再说一遍。",
+          "grammar_note": "「もう」拉长、「ゆっくり」停一拍。",
+          "pattern_badge": "もういちど",
+          "item_id": "gr-n0-4"
+        },
+        {
+          "speaker": "てんいん",
+          "role": "B",
+          "ja": "パンは どうですか。",
+          "kana": "ぱんは どうですか。",
+          "zh": "面包怎么样？",
+          "grammar_note": "对方放慢重复确认。"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、パンと みずを ください。",
+          "kana": "はい、ぱんと みずを ください。",
+          "zh": "好的，请给我面包和水。",
+          "grammar_note": "直接用「～をください」提出需求。",
+          "pattern_badge": "～をください",
+          "item_id": "gr-n0-3"
+        },
+        {
+          "speaker": "てんいん",
+          "role": "B",
+          "ja": "はい、ありがとうございます。",
+          "kana": "はい、ありがとうございます。",
+          "zh": "好的，谢谢。",
+          "grammar_note": "礼貌收尾。"
+        }
+      ]
+    }
+  },
+  "contrasts": {
+    "focus_zh": "日语像节拍器：每个假名一拍，长音（ー/重复元音）、促音（小 っ 憋气停顿）和拨音（ん）也各占完整一拍。",
+    "rows": [
+      {
+        "id": "gr-n0-1",
+        "pattern": "すみません",
+        "structure": "单独使用，或 すみません + 要说的话",
+        "meaning_zh": "不好意思；打扰一下；谢谢",
+        "nuance_zh": "发音时「ん」要完整留出一拍，不要吞成鼻化短尾。",
+        "caution_zh": "不要对着陌生人直喊「あなた」来叫住对方，先说「すみません」最自然。",
+        "example_jp": "すみません、みずを ください。",
+        "example_zh": "不好意思，请给我水。"
+      },
+      {
+        "id": "gr-n0-2",
+        "pattern": "～を おねがいします",
+        "structure": "名詞 + を おねがいします",
+        "meaning_zh": "麻烦给我……；请帮我……",
+        "nuance_zh": "这里的助词写作「を」，现代日语里直接读作「o」。",
+        "caution_zh": "初学时不要急着拆开「お願い」和「します」，先整块用顺。",
+        "example_jp": "おちゃを おねがいします。",
+        "example_zh": "麻烦给我茶。"
+      },
+      {
+        "id": "gr-n0-3",
+        "pattern": "～を ください",
+        "structure": "名詞 + を ください",
+        "meaning_zh": "请给我……",
+        "nuance_zh": "前面接名词时中间保留「を（读 o）」；不要接动词原形。",
+        "caution_zh": "不要说「パンくださいです」，「ください」本身已经是完整的礼貌句尾。",
+        "example_jp": "パンを ください。",
+        "example_zh": "请给我面包。"
+      },
+      {
+        "id": "gr-n0-4",
+        "pattern": "もういちど",
+        "structure": "もういちど + ゆっくり おねがいします",
+        "meaning_zh": "再一次；麻烦慢一点",
+        "nuance_zh": "「もう」有长音要拉满两拍，「ゆっくり」的小「っ」停顿一拍。",
+        "caution_zh": "不要把「もういちど」读成短短的「もいちど」，长音会让听者更好辨认。",
+        "example_jp": "すみません、もういちど おねがいします。",
+        "example_zh": "不好意思，麻烦再说一遍。"
+      }
+    ]
+  },
+  "counts": {
+    "vocab": 16,
+    "grammar": 4,
+    "kanji": 0
+  },
+  "grammar": [
+    {
+      "id": "gr-n0-1",
+      "title": "すみません",
+      "theme": "生存寒暄",
+      "structure": "单独使用，或 すみません + 要说的话",
+      "connection_matrix": [
+        {
+          "pos": "搭话叫人",
+          "rule": "すみません（先吸引店员或路人注意）"
+        },
+        {
+          "pos": "轻微道歉",
+          "rule": "すみません（踩到脚、迟到等小事）"
+        }
+      ],
+      "meaning_zh": "不好意思；打扰一下；谢谢",
+      "explanation_zh": "这一课先把「すみません」当成出门万能敲门砖：叫店员、问路、借过、轻声道谢或道歉都能用，不需要先学语法变化。",
+      "usage_note_zh": "发音时「ん」要完整留出一拍，不要吞成鼻化短尾。",
+      "example_jp": "すみません、みずを ください。",
+      "example_zh": "不好意思，请给我水。",
+      "common_mistake_zh": "不要对着陌生人直喊「あなた」来叫住对方，先说「すみません」最自然。",
+      "memory_tip_zh": "把它记成“先敲门，再说话”的开场开关。"
+    },
+    {
+      "id": "gr-n0-2",
+      "title": "～を おねがいします",
+      "theme": "点单与请求",
+      "structure": "名詞 + を おねがいします",
+      "connection_matrix": [
+        {
+          "pos": "名词点单",
+          "rule": "コーヒー + を おねがいします"
+        },
+        {
+          "pos": "确认帮助",
+          "rule": "もういちど + おねがいします（不用を）"
+        }
+      ],
+      "meaning_zh": "麻烦给我……；请帮我……",
+      "explanation_zh": "在咖啡馆、车站或教室里，只要把想要的物品名词放前面，后面整块接上「を おねがいします」，零动词变形就能完成礼貌点单。",
+      "usage_note_zh": "这里的助词写作「を」，现代日语里直接读作「o」。",
+      "example_jp": "おちゃを おねがいします。",
+      "example_zh": "麻烦给我茶。",
+      "common_mistake_zh": "初学时不要急着拆开「お願い」和「します」，先整块用顺。",
+      "memory_tip_zh": "脑海里先想“我要的东西”，再贴上「を おねがいします」这套包装袋。"
+    },
+    {
+      "id": "gr-n0-3",
+      "title": "～を ください",
+      "theme": "点单与请求",
+      "structure": "名詞 + を ください",
+      "connection_matrix": [
+        {
+          "pos": "拿取物品",
+          "rule": "きっぷ + を ください（给我票）"
+        },
+        {
+          "pos": "对比语气",
+          "rule": "比「おねがいします」更简短直接"
+        }
+      ],
+      "meaning_zh": "请给我……",
+      "explanation_zh": "同样是向别人要东西，「～を ください」更干脆常用，适合买票、拿菜单、请店员递东西。",
+      "usage_note_zh": "前面接名词时中间保留「を（读 o）」；不要接动词原形。",
+      "example_jp": "パンを ください。",
+      "example_zh": "请给我面包。",
+      "common_mistake_zh": "不要说「パンくださいです」，「ください」本身已经是完整的礼貌句尾。",
+      "memory_tip_zh": "点单二选一：东西在眼前直接拿常用「をください」，拜托别人办理更客气用「をおねがいします」。"
+    },
+    {
+      "id": "gr-n0-4",
+      "title": "もういちど",
+      "theme": "课堂救命句",
+      "structure": "もういちど + ゆっくり おねがいします",
+      "connection_matrix": [
+        {
+          "pos": "听不清时",
+          "rule": "もういちど おねがいします"
+        },
+        {
+          "pos": "想听慢点",
+          "rule": "ゆっくり おねがいします"
+        }
+      ],
+      "meaning_zh": "再一次；麻烦慢一点",
+      "explanation_zh": "小白上日语课最怕听不清就硬点头。这一句是你的随身急救包，随时请老师或对方慢点再说一遍。",
+      "usage_note_zh": "「もう」有长音要拉满两拍，「ゆっくり」的小「っ」停顿一拍。",
+      "example_jp": "すみません、もういちど おねがいします。",
+      "example_zh": "不好意思，麻烦再说一遍。",
+      "common_mistake_zh": "不要把「もういちど」读成短短的「もいちど」，长音会让听者更好辨认。",
+      "memory_tip_zh": "把「ゆっくり」记成给对方语速踩刹车的按钮。"
+    }
+  ],
+  "vocab": [
+    {
+      "id": "n0-v-001",
+      "word": "こんにちは",
+      "reading": "こんにちは",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "は读作wa",
+        "拨音ん占一拍"
+      ],
+      "meaning_zh": "你好（白天）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "こんにちは",
+        "kana": "こんにちは",
+        "zh": "白天打招呼"
+      }
+    },
+    {
+      "id": "n0-v-002",
+      "word": "おはよう",
+      "reading": "おはよう",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "长音よう"
+      ],
+      "meaning_zh": "早上好（亲近）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "おはよう ございます",
+        "kana": "おはよう ございます",
+        "zh": "早上好（礼貌）"
+      }
+    },
+    {
+      "id": "n0-v-003",
+      "word": "こんばんは",
+      "reading": "こんばんは",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "は读作wa",
+        "拨音ん"
+      ],
+      "meaning_zh": "晚上好",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "こんばんは",
+        "kana": "こんばんは",
+        "zh": "晚上打招呼"
+      }
+    },
+    {
+      "id": "n0-v-004",
+      "word": "ありがとう",
+      "reading": "ありがとう",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "长音とう",
+        "浊音ざ"
+      ],
+      "meaning_zh": "谢谢",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ありがとう ございます",
+        "kana": "ありがとう ございます",
+        "zh": "非常感谢"
+      }
+    },
+    {
+      "id": "n0-v-005",
+      "word": "すみません",
+      "reading": "すみません",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "拨音ん"
+      ],
+      "meaning_zh": "不好意思；打扰一下",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "すみません",
+        "kana": "すみません",
+        "zh": "搭话或轻道歉"
+      }
+    },
+    {
+      "id": "n0-v-006",
+      "word": "はじめまして",
+      "reading": "はじめまして",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "寒暄",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "浊音じ"
+      ],
+      "meaning_zh": "初次见面",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "はじめまして",
+        "kana": "はじめまして",
+        "zh": "第一次见面"
+      }
+    },
+    {
+      "id": "n0-v-007",
+      "word": "はい",
+      "reading": "はい",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "应答",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "是的；好的",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "はい、そうです",
+        "kana": "はい、そうです",
+        "zh": "是的，没错"
+      }
+    },
+    {
+      "id": "n0-v-008",
+      "word": "いいえ",
+      "reading": "いいえ",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "应答",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "长音いい"
+      ],
+      "meaning_zh": "不；不是",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "いいえ、だいじょうぶです",
+        "kana": "いいえ、だいじょうぶです",
+        "zh": "不用了，没关系"
+      }
+    },
+    {
+      "id": "n0-v-009",
+      "word": "コーヒー",
+      "reading": "こーひー",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "双长音ー"
+      ],
+      "meaning_zh": "咖啡（片假名长音）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "コーヒーを おねがいします",
+        "kana": "こーひーを おねがいします",
+        "zh": "麻烦给我咖啡",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-010",
+      "word": "おちゃ",
+      "reading": "おちゃ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "拗音ちゃ合为一拍"
+      ],
+      "meaning_zh": "茶",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "おちゃを ください",
+        "kana": "おちゃを ください",
+        "zh": "请给我茶",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-011",
+      "word": "みず",
+      "reading": "みず",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "浊音ず"
+      ],
+      "meaning_zh": "水",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "みずを ください",
+        "kana": "みずを ください",
+        "zh": "请给我水",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-012",
+      "word": "パン",
+      "reading": "ぱん",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "半浊音ぱ",
+        "拨音ん"
+      ],
+      "meaning_zh": "面包（片假名拨音）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "パンを ください",
+        "kana": "ぱんを ください",
+        "zh": "请给我面包",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-013",
+      "word": "きっぷ",
+      "reading": "きっぷ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "促音っ停顿一拍"
+      ],
+      "meaning_zh": "车票",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "きっぷを ください",
+        "kana": "きっぷを ください",
+        "zh": "请给我票",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-014",
+      "word": "ちょっと",
+      "reading": "ちょっと",
+      "pitch": "",
+      "pos": [
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "促音っ",
+        "拗音ちょ"
+      ],
+      "meaning_zh": "稍微；一下",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ちょっと いいですか",
+        "kana": "ちょっと いいですか",
+        "zh": "方便一下吗"
+      }
+    },
+    {
+      "id": "n0-v-015",
+      "word": "ゆっくり",
+      "reading": "ゆっくり",
+      "pitch": "",
+      "pos": [
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "促音っ"
+      ],
+      "meaning_zh": "慢慢地",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ゆっくり おねがいします",
+        "kana": "ゆっくり おねがいします",
+        "zh": "请慢一点"
+      }
+    },
+    {
+      "id": "n0-v-016",
+      "word": "もういちど",
+      "reading": "もういちど",
+      "pitch": "",
+      "pos": [
+        "exp"
+      ],
+      "pos_badge_zh": "常用语",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "长音もう"
+      ],
+      "meaning_zh": "再一次",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "もういちど おねがいします",
+        "kana": "もういちど おねがいします",
+        "zh": "请再说一遍"
+      }
+    }
+  ],
+  "kanji": []
+}

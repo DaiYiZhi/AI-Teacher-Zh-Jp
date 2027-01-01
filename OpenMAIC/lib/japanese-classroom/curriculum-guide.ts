@@ -5,7 +5,7 @@ import { phases, plan, type Lesson, type Phase } from './lesson';
 export class CurriculumGuideError extends Error {}
 
 const header = z.object({
-  lesson_id: z.string().regex(/^N[1-5]-L\d{2}$/),
+  lesson_id: z.string().regex(/^N[0-5]-L\d{2}$/),
   title: z.string().trim().min(1).max(180),
   lesson_count: z.number().int().min(1).max(64),
   pronunciation: z.object({ pass_threshold: z.number().int().min(50).max(100) }),
@@ -30,7 +30,7 @@ function plain(line: string) {
 export function parseCurriculumGuide(source: string) {
   const text = normalizeGuide(source);
   const front = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
-  if (!front || !/^lesson_id:\s*["']?N[1-5]-L\d{2}/m.test(front[1])) return;
+  if (!front || !/^lesson_id:\s*["']?N[0-5]-L\d{2}/m.test(front[1])) return;
   let metadata;
   try {
     metadata = header.parse(load(front[1], { schema: JSON_SCHEMA }));

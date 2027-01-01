@@ -18,6 +18,7 @@ import type {
 
 export function selectCourseArchetype(level: string): CourseArchetype {
   const upper = level.trim().toUpperCase();
+  if (upper === 'N0') return 'beginner_onboarding';
   if (upper === 'N5' || upper === 'N4') return 'transactional_survival';
   if (upper === 'N3') return 'register_bridge';
   return 'discourse_pragmatics';
@@ -314,6 +315,25 @@ export function buildUnitPartitionPlan(
     spiralAnchors,
     registerMode,
     contrastCompanions,
+    ...(unit.onboarding
+      ? {
+          onboarding: {
+            stageIndex: unit.onboarding.stage_index,
+            whyLearnZh: unit.onboarding.why_learn_zh,
+            mentalModelZh: unit.onboarding.mental_model_zh,
+            unlockedForms: unit.onboarding.unlocked_forms,
+            unlockedScopeZh: unit.onboarding.unlocked_scope_zh,
+            forbiddenPatternsZh: unit.onboarding.forbidden_patterns_zh,
+            pronunciationFocusZh: unit.onboarding.pronunciation_focus_zh,
+            showFullInflectionBoard: Boolean(unit.onboarding.show_full_inflection_board),
+            warmupExamples: unit.onboarding.warmup_examples.map((ex) => ({
+              ja: ex.ja,
+              zh: ex.zh,
+              ...(ex.focus_note_zh ? { focusNoteZh: ex.focus_note_zh } : {}),
+            })),
+          },
+        }
+      : {}),
     posBalance: posCounts,
   };
 }

@@ -376,9 +376,10 @@ describe('Japanese AI Course Generation & Verification Harness', () => {
     }
 
     const audit = auditCatalogPartitions(root);
-    expect(audit.totalUnits).toBe(260);
-    expect(audit.totalParts).toBeGreaterThanOrEqual(520);
+    expect(audit.totalUnits).toBe(270);
+    expect(audit.totalParts).toBeGreaterThanOrEqual(540);
     expect(audit.totalZeroVerbPartsInMultiVerbUnits).toBe(0);
+    expect(selectCourseArchetype('N0')).toBe('beginner_onboarding');
     expect(selectCourseArchetype('N5')).toBe('transactional_survival');
     expect(selectCourseArchetype('N3')).toBe('register_bridge');
     expect(selectCourseArchetype('N1')).toBe('discourse_pragmatics');
@@ -956,5 +957,47 @@ describe('Japanese AI Course Generation & Verification Harness', () => {
       dataDir: tempDir,
     });
     expect(buildLectureSlides(n4Res.course).some((s) => s.kind === 'inflection_board')).toBe(true);
+  });
+
+  it('runs beginner_onboarding archetype end-to-end for N0-02 (no 4-form table) and N0-10 (unlocks full table)', async () => {
+    const n002Calls: { stageName: string; input: Record<string, unknown> }[] = [];
+    const n002Unit = readUnit('N0/N0-02');
+    const n002Base = buildLectureCourse(n002Unit, 1, catalog);
+    const n002Res = await runJapaneseLessonHarness({
+      unit: n002Unit,
+      part: 1,
+      catalog,
+      baseCourse: n002Base,
+      curriculumRoot: root,
+      caller: buildGenericArchetypeCaller(n002Calls),
+      signal: new AbortController().signal,
+      dataDir: tempDir,
+    });
+    expect(n002Res.course.program?.topology?.archetype).toBe('beginner_onboarding');
+    const n002Slides = buildLectureSlides(n002Res.course);
+    expect(n002Slides.some((s) => s.kind === 'inflection_board')).toBe(false);
+    expect(n002Slides.some((s) => s.kind === 'discourse_board' && s.phaseLabel.includes('零基础积木导学'))).toBe(true);
+    const loadedTutor = await loadWorkspaceUnit('N0-02', 1, 'shared');
+    expect(loadedTutor).not.toBeNull();
+    const tutorParsed = lessonSchema.safeParse(loadedTutor!.instantLesson);
+    expect(tutorParsed.success).toBe(true);
+    expect(loadedTutor!.outlineText).toContain('零基础导入边界');
+
+    const n010Calls: { stageName: string; input: Record<string, unknown> }[] = [];
+    const n010Unit = readUnit('N0/N0-10');
+    const n010Base = buildLectureCourse(n010Unit, 1, catalog);
+    const n010Res = await runJapaneseLessonHarness({
+      unit: n010Unit,
+      part: 1,
+      catalog,
+      baseCourse: n010Base,
+      curriculumRoot: root,
+      caller: buildGenericArchetypeCaller(n010Calls),
+      signal: new AbortController().signal,
+      dataDir: tempDir,
+    });
+    expect(n010Res.course.program?.topology?.archetype).toBe('beginner_onboarding');
+    const n010Slides = buildLectureSlides(n010Res.course);
+    expect(n010Slides.some((s) => s.kind === 'inflection_board')).toBe(true);
   });
 });

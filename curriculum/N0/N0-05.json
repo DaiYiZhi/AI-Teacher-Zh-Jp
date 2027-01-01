@@ -1,0 +1,748 @@
+{
+  "unit_id": "N0-05",
+  "level": "N0",
+  "order": 5,
+  "module_id": "N0-M03",
+  "module_order": 3,
+  "module_title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+  "theme": "SOV 语序与格助词",
+  "title": "日语语序大反转：主宾谓倒装与 を・へ・で 助词积木（统一用ます形）",
+  "featured_grammar": [
+    "名詞＋を＋動詞ます",
+    "場所＋へ・に＋いきます・きます",
+    "場所＋で＋動作",
+    "手段＋で＋動作"
+  ],
+  "module": {
+    "id": "N0-M03",
+    "order": 3,
+    "title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+    "overview_zh": "用积木思维攻克日语“动作放最后”的核心语序，先靠一套万能安全的句尾插头「ます / ません / ました / ませんでした」自由表达动作与时间。",
+    "prerequisites_zh": "熟悉判断句、形容词和「あります / います」",
+    "warmup_focus_zh": "先选好动词放到句尾，再给前面每个名词贴上正确的格助词标签（を / へ / で / に）。",
+    "key_distinctions_zh": "靶子用「を(o)」，方向用「へ(e) / に」，动作发生的舞台和工具用「で」，具体钟点用「に」。"
+  },
+  "onboarding": {
+    "stage_index": 5,
+    "why_learn_zh": "中文说“我在家吃面包”，日语却要把“吃”甩到最后变成“我 在家 面包 吃”。这一课专门打通这个倒装习惯，同时只用最安全礼貌的「～ます」，完全不教变形。",
+    "mental_model_zh": "把名词和助词打包成小磁铁块（どこで / なにを / どこへ），前面的块可以灵活调顺序，唯独动词「～ます」永远稳坐最后。",
+    "unlocked_forms": [
+      "polite_desu",
+      "adj_basic",
+      "existence",
+      "masu_present"
+    ],
+    "unlocked_scope_zh": "现在肯定礼貌动词「～ます」＋ 格助词「を / へ・に / で」（不拆变形规则）",
+    "forbidden_patterns_zh": [
+      "禁止讲解五段/一段分类及辞书形、て形、た形、ない形",
+      "禁止强行使用「ません/ました」之外的时态（留到 N0-06）"
+    ],
+    "pronunciation_focus_zh": "助词「を」读作 o、「へ」读作 e；句尾「ます」的 す 轻收",
+    "show_full_inflection_board": false,
+    "warmup_examples": [
+      {
+        "ja": "わたしは パンを たべます。",
+        "zh": "我吃面包。",
+        "focus_note_zh": "动词「たべます」放最后；动作靶子「パン」后面贴「を（读 o）」。"
+      },
+      {
+        "ja": "でんしゃで えきへ いきます。",
+        "zh": "坐电车去车站。",
+        "focus_note_zh": "交通工具贴「で」，前往的方向贴「へ（读 e）」。"
+      },
+      {
+        "ja": "カフェで コーヒーを のみます。",
+        "zh": "在咖啡馆喝咖啡。",
+        "focus_note_zh": "有动态动作的舞台用「で」，和静态存在「に」分开。"
+      }
+    ]
+  },
+  "sample_dialogues": {
+    "1": {
+      "title": "今天怎么去学校",
+      "scene_zh": "两人聊天确认今天出行方式和目的地，练顺「で」与「へ」。",
+      "lines": [
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "さとうさんは 今日、学校へ 行きますか。",
+          "kana": "さとうさんは きょう、がっこうへ いきますか。",
+          "zh": "佐藤同学今天去学校吗？",
+          "grammar_note": "方向用「へ（读 e）」，动词放句尾。",
+          "pattern_badge": "へ+いきます",
+          "item_id": "gr-n0-18"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "はい、電車で 行きます。リンさんは？",
+          "kana": "はい、でんしゃで いきます。りんさんは？",
+          "zh": "是的，坐电车去。林同学呢？",
+          "grammar_note": "交通工具用「で」。",
+          "pattern_badge": "手段+で",
+          "item_id": "gr-n0-20"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "わたしは バスで 行きます。",
+          "kana": "わたしは ばすで いきます。",
+          "zh": "我坐公交车去。",
+          "grammar_note": "替换工具积木。",
+          "pattern_badge": "手段+で",
+          "item_id": "gr-n0-20"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "じゃあ、学校で 勉強します。",
+          "kana": "じゃあ、がっこうで べんきょうします。",
+          "zh": "那在学校学习。",
+          "grammar_note": "动态动作场所用「で」。",
+          "pattern_badge": "场所+で",
+          "item_id": "gr-n0-19"
+        }
+      ]
+    },
+    "2": {
+      "title": "在咖啡馆看书喝东西",
+      "scene_zh": "放学后林在咖啡馆吃喝看书，练习「で」和「を」的搭配语序。",
+      "lines": [
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "リンさんは カフェで コーヒーを 飲みますか。",
+          "kana": "りんさんは かふぇで こーひーを のみますか。",
+          "zh": "林同学在咖啡馆喝咖啡吗？",
+          "grammar_note": "先舞台「カフェで」，再靶子「コーヒーを」，最后动作。",
+          "pattern_badge": "で / を",
+          "item_id": "gr-n0-17"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、カフェで お茶を 飲みます。パンも 食べます。",
+          "kana": "はい、かふぇで おちゃを のみます。ぱんも たべます。",
+          "zh": "是的，我在咖啡馆喝茶，也吃面包。",
+          "grammar_note": "动词始终放在每句最后。",
+          "pattern_badge": "を+ます",
+          "item_id": "gr-n0-17"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "本も 読みますか。",
+          "kana": "ほんも よみますか。",
+          "zh": "也看书吗？",
+          "grammar_note": "「も」替换「を」表示“也”。"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、日本語の 本を 読みます。それから 家へ 帰ります。",
+          "kana": "はい、にほんごの ほんを よみます。それから いえへ かえります。",
+          "zh": "是的，读日语书，然后回家。",
+          "grammar_note": "「家へ 帰ります」用方向助词「へ」。",
+          "pattern_badge": "へ+かえります",
+          "item_id": "gr-n0-18"
+        }
+      ]
+    }
+  },
+  "contrasts": {
+    "focus_zh": "把名词和助词打包成小磁铁块（どこで / なにを / どこへ），前面的块可以灵活调顺序，唯独动词「～ます」永远稳坐最后。",
+    "rows": [
+      {
+        "id": "gr-n0-17",
+        "pattern": "名詞＋を＋動詞ます",
+        "structure": "动作对象名词 + を（读 o）+ 动词ます",
+        "meaning_zh": "做……（把动作靶子放动词前）",
+        "nuance_zh": "助词「を」写作を，现代口语读音就是「o」。所有动作先整块用礼貌安全的「～ます」。",
+        "caution_zh": "不要照着中文语序说「たべます ごはん」，动作永远放最后。",
+        "example_jp": "わたしは ごはんを たべます。",
+        "example_zh": "我吃饭。"
+      },
+      {
+        "id": "gr-n0-18",
+        "pattern": "場所＋へ・に＋いきます・きます",
+        "structure": "目的地 + へ（读 e）/ に + いきます / きます / かえります",
+        "meaning_zh": "去……；来……；回……",
+        "nuance_zh": "方向助词写作「へ」，开口必须读作「e」。日常中「へ」和「に」在去某地时通常可互换。",
+        "caution_zh": "不要说「えきを いきます」，目的地不能用「を」。",
+        "example_jp": "あした、えきへ いきます。",
+        "example_zh": "明天去车站。"
+      },
+      {
+        "id": "gr-n0-19",
+        "pattern": "場所＋で＋動作",
+        "structure": "活动场所 + で + 动作动词ます",
+        "meaning_zh": "在（某地）做某事",
+        "nuance_zh": "「で」是活动舞台开关，和「に」是入门第一大易混对。",
+        "caution_zh": "不要说「いえに たべます」，吃饭是动态动作，要用「で」。",
+        "example_jp": "いえで にほんごを べんきょうします。",
+        "example_zh": "在家学习日语。"
+      },
+      {
+        "id": "gr-n0-20",
+        "pattern": "手段＋で＋動作",
+        "structure": "交通工具 / 语言 / 工具 + で + 动词ます",
+        "meaning_zh": "乘……；用……做",
+        "nuance_zh": "走路不用交通工具，固定说「あるいて」；现阶段先记住坐车「バスで / でんしゃで」。",
+        "caution_zh": "不要把交通工具误说成「でんしゃに いきます」。",
+        "example_jp": "でんしゃで がっこうへ いきます。",
+        "example_zh": "坐电车去学校。"
+      }
+    ]
+  },
+  "counts": {
+    "vocab": 16,
+    "grammar": 4,
+    "kanji": 4
+  },
+  "grammar": [
+    {
+      "id": "gr-n0-17",
+      "title": "名詞＋を＋動詞ます",
+      "theme": "助词与语序",
+      "structure": "动作对象名词 + を（读 o）+ 动词ます",
+      "connection_matrix": [
+        {
+          "pos": "吃喝",
+          "rule": "パンを たべます / みずを のみます"
+        },
+        {
+          "pos": "看买读",
+          "rule": "ほんを よみます / きっぷを かいます"
+        }
+      ],
+      "meaning_zh": "做……（把动作靶子放动词前）",
+      "explanation_zh": "开始学动作句了！先记住日语铁律：动作永远排最后。被吃、被喝、被买的东西放在动词前面，贴上「を」标出“动作打在谁身上”。",
+      "usage_note_zh": "助词「を」写作を，现代口语读音就是「o」。所有动作先整块用礼貌安全的「～ます」。",
+      "example_jp": "わたしは ごはんを たべます。",
+      "example_zh": "我吃饭。",
+      "common_mistake_zh": "不要照着中文语序说「たべます ごはん」，动作永远放最后。",
+      "memory_tip_zh": "「を」像靶心贴纸，贴在被动作影响的名词后面。"
+    },
+    {
+      "id": "gr-n0-18",
+      "title": "場所＋へ・に＋いきます・きます",
+      "theme": "助词与语序",
+      "structure": "目的地 + へ（读 e）/ に + いきます / きます / かえります",
+      "connection_matrix": [
+        {
+          "pos": "移动去向",
+          "rule": "えきへ いきます / にほんに きます"
+        },
+        {
+          "pos": "回家",
+          "rule": "いえへ かえります"
+        }
+      ],
+      "meaning_zh": "去……；来……；回……",
+      "explanation_zh": "表达“我要去哪儿”时，目的地后面贴箭头标签「へ」或「に」，动词照旧坐镇最后。",
+      "usage_note_zh": "方向助词写作「へ」，开口必须读作「e」。日常中「へ」和「に」在去某地时通常可互换。",
+      "example_jp": "あした、えきへ いきます。",
+      "example_zh": "明天去车站。",
+      "common_mistake_zh": "不要说「えきを いきます」，目的地不能用「を」。",
+      "memory_tip_zh": "「へ」本身长得就像一个指向右边的箭头。"
+    },
+    {
+      "id": "gr-n0-19",
+      "title": "場所＋で＋動作",
+      "theme": "助词与语序",
+      "structure": "活动场所 + で + 动作动词ます",
+      "connection_matrix": [
+        {
+          "pos": "动作舞台",
+          "rule": "がっこうで べんきょうします"
+        },
+        {
+          "pos": "对比存在",
+          "rule": "へやに います（静态） vs へやで たべます（动态）"
+        }
+      ],
+      "meaning_zh": "在（某地）做某事",
+      "explanation_zh": "同样是中文的“在”，如果只是“东西在那里”用上一课的「に」；如果是在那里“吃、喝、看、学”等动起来的事，舞台标签就必须换用「で」。",
+      "usage_note_zh": "「で」是活动舞台开关，和「に」是入门第一大易混对。",
+      "example_jp": "いえで にほんごを べんきょうします。",
+      "example_zh": "在家学习日语。",
+      "common_mistake_zh": "不要说「いえに たべます」，吃饭是动态动作，要用「で」。",
+      "memory_tip_zh": "静止打卡贴「に」，热热闹闹做事贴「で」。"
+    },
+    {
+      "id": "gr-n0-20",
+      "title": "手段＋で＋動作",
+      "theme": "助词与语序",
+      "structure": "交通工具 / 语言 / 工具 + で + 动词ます",
+      "connection_matrix": [
+        {
+          "pos": "交通工具",
+          "rule": "でんしゃで / バスで いきます"
+        },
+        {
+          "pos": "语言工具",
+          "rule": "にほんごで はなします"
+        }
+      ],
+      "meaning_zh": "乘……；用……做",
+      "explanation_zh": "同一个「で」还能贴在交通工具和语言工具后面，表示“靠它来完成动作”。",
+      "usage_note_zh": "走路不用交通工具，固定说「あるいて」；现阶段先记住坐车「バスで / でんしゃで」。",
+      "example_jp": "でんしゃで がっこうへ いきます。",
+      "example_zh": "坐电车去学校。",
+      "common_mistake_zh": "不要把交通工具误说成「でんしゃに いきます」。",
+      "memory_tip_zh": "靠什么工具办事，后面就贴「で」。"
+    }
+  ],
+  "vocab": [
+    {
+      "id": "n0-v-065",
+      "word": "食べる",
+      "reading": "たべる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vt"
+      ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "吃",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "パンを 食べます",
+        "kana": "ぱんを たべます",
+        "zh": "吃面包",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "食べます",
+        "te": "食べて",
+        "ta": "食べた",
+        "nai": "食べない"
+      }
+    },
+    {
+      "id": "n0-v-066",
+      "word": "飲む",
+      "reading": "のむ",
+      "pitch": "",
+      "pos": [
+        "v5m",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "喝",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "水を 飲みます",
+        "kana": "みずを のみます",
+        "zh": "喝水",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "飲みます",
+        "te": "飲んで",
+        "ta": "飲んだ",
+        "nai": "飲まない"
+      }
+    },
+    {
+      "id": "n0-v-067",
+      "word": "買う",
+      "reading": "かう",
+      "pitch": "",
+      "pos": [
+        "v5u",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "买",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "本を 買います",
+        "kana": "ほんを かいます",
+        "zh": "买书",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "買います",
+        "te": "買って",
+        "ta": "買った",
+        "nai": "買わない"
+      }
+    },
+    {
+      "id": "n0-v-068",
+      "word": "行く",
+      "reading": "いく",
+      "pitch": "",
+      "pos": [
+        "v5k-s",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "去",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "駅へ 行きます",
+        "kana": "えきへ いきます",
+        "zh": "去车站",
+        "particle": "へ"
+      },
+      "forms": {
+        "polite": "行きます",
+        "te": "行って",
+        "ta": "行った",
+        "nai": "行かない"
+      }
+    },
+    {
+      "id": "n0-v-069",
+      "word": "来る",
+      "reading": "くる",
+      "pitch": "",
+      "pos": [
+        "vk",
+        "vi"
+      ],
+      "pos_badge_zh": "三类动词（カ变·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "来",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "学校へ 来ます",
+        "kana": "がっこうへ きます",
+        "zh": "来学校",
+        "particle": "へ"
+      },
+      "forms": {
+        "polite": "来ます",
+        "te": "来て",
+        "ta": "来た",
+        "nai": "来ない"
+      }
+    },
+    {
+      "id": "n0-v-070",
+      "word": "帰る",
+      "reading": "かえる",
+      "pitch": "",
+      "pos": [
+        "v5r",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "回去；回家",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "家へ 帰ります",
+        "kana": "いえへ かえります",
+        "zh": "回家",
+        "particle": "へ"
+      },
+      "forms": {
+        "polite": "帰ります",
+        "te": "帰って",
+        "ta": "帰った",
+        "nai": "帰らない"
+      }
+    },
+    {
+      "id": "n0-v-071",
+      "word": "読む",
+      "reading": "よむ",
+      "pitch": "",
+      "pos": [
+        "v5m",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "读",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "本を 読みます",
+        "kana": "ほんを よみます",
+        "zh": "读书",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "読みます",
+        "te": "読んで",
+        "ta": "読んだ",
+        "nai": "読まない"
+      }
+    },
+    {
+      "id": "n0-v-072",
+      "word": "勉強する",
+      "reading": "べんきょうする",
+      "pitch": "",
+      "pos": [
+        "vs",
+        "vt"
+      ],
+      "pos_badge_zh": "三类动词（サ变）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "学习",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "日本語を 勉強します",
+        "kana": "にほんごを べんきょうします",
+        "zh": "学习日语",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "勉強します",
+        "te": "勉強して",
+        "ta": "勉強した",
+        "nai": "勉強しない"
+      }
+    },
+    {
+      "id": "n0-v-073",
+      "word": "ごはん",
+      "reading": "ごはん",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "饭；餐",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ごはんを 食べます",
+        "kana": "ごはんを たべます",
+        "zh": "吃饭",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-074",
+      "word": "がっこう",
+      "reading": "がっこう",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "促音っ",
+        "长音こう"
+      ],
+      "meaning_zh": "学校",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "学校へ 行きます",
+        "kana": "がっこうへ いきます",
+        "zh": "去学校"
+      }
+    },
+    {
+      "id": "n0-v-075",
+      "word": "いえ",
+      "reading": "いえ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "家",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "家へ 帰ります",
+        "kana": "いえへ かえります",
+        "zh": "回家"
+      }
+    },
+    {
+      "id": "n0-v-076",
+      "word": "でんしゃ",
+      "reading": "でんしゃ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "拨音ん",
+        "拗音しゃ"
+      ],
+      "meaning_zh": "电车",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "電車で 行きます",
+        "kana": "でんしゃで いきます",
+        "zh": "坐电车去",
+        "particle": "で"
+      }
+    },
+    {
+      "id": "n0-v-077",
+      "word": "バス",
+      "reading": "ばす",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "公交车",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "バスで 来ます",
+        "kana": "ばすで きます",
+        "zh": "坐公交车来",
+        "particle": "で"
+      }
+    },
+    {
+      "id": "n0-v-078",
+      "word": "カフェ",
+      "reading": "かふぇ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "咖啡馆",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "カフェで 飲みます",
+        "kana": "かふぇで のみます",
+        "zh": "在咖啡馆喝",
+        "particle": "で"
+      }
+    },
+    {
+      "id": "n0-v-079",
+      "word": "きょう",
+      "reading": "きょう",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "拗音+长音きょう"
+      ],
+      "meaning_zh": "今天",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "今日 行きます",
+        "kana": "きょう いきます",
+        "zh": "今天去"
+      }
+    },
+    {
+      "id": "n0-v-080",
+      "word": "あした",
+      "reading": "あした",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "明天",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "明日 勉強します",
+        "kana": "あした べんきょうします",
+        "zh": "明天学习"
+      }
+    }
+  ],
+  "kanji": [
+    {
+      "id": "n0-k-13",
+      "character": "行",
+      "strokes": 6,
+      "onyomi": [
+        "コウ"
+      ],
+      "kunyomi": [
+        "いく"
+      ],
+      "meanings": [
+        "去"
+      ],
+      "words": [
+        "行（い）く"
+      ]
+    },
+    {
+      "id": "n0-k-14",
+      "character": "来",
+      "strokes": 7,
+      "onyomi": [
+        "ライ"
+      ],
+      "kunyomi": [
+        "くる"
+      ],
+      "meanings": [
+        "来"
+      ],
+      "words": [
+        "来（く）る"
+      ]
+    },
+    {
+      "id": "n0-k-15",
+      "character": "食",
+      "strokes": 9,
+      "onyomi": [
+        "ショク"
+      ],
+      "kunyomi": [
+        "たべる"
+      ],
+      "meanings": [
+        "吃"
+      ],
+      "words": [
+        "食（た）べる"
+      ]
+    },
+    {
+      "id": "n0-k-16",
+      "character": "飲",
+      "strokes": 12,
+      "onyomi": [
+        "イン"
+      ],
+      "kunyomi": [
+        "のむ"
+      ],
+      "meanings": [
+        "喝"
+      ],
+      "words": [
+        "飲（の）む"
+      ]
+    }
+  ]
+}

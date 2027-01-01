@@ -67,7 +67,7 @@ export async function curriculumImport(
       return { kind: 'reference' as const, source: foundationText(data) };
     if (
       typeof data?.unit_id !== 'string' ||
-      !/^N[1-5]-\d{2}$/.test(data.unit_id) ||
+      !/^N[0-5]-\d{2}$/.test(data.unit_id) ||
       !Array.isArray(data.grammar) ||
       !Array.isArray(data.vocab)
     )

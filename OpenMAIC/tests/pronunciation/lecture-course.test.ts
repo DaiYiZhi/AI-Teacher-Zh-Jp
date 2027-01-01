@@ -12,6 +12,7 @@ import {
   buildLectureSlides,
   buildStarScramble,
 } from '@/lib/japanese-classroom/lecture-course';
+import { buildLecturePaper } from '@/lib/japanese-classroom/lecture-exercises';
 import { renderLectureHandoutPdf } from '@/lib/japanese-classroom/lecture-pdf';
 import type {
   WorkspaceUnitFile,
@@ -332,5 +333,45 @@ describe('lecture-script and lecture-ask API actions', () => {
     const failJson = await failRes.json();
     expect(failJson.result.aiFailed).toBe(true);
     expect(failJson.result.notice).toContain('模型/TTS');
+  });
+
+  it('hides the 4-form inflection board for N0-01..N0-09, keeps pure JA cues, blocks unlearned exam verbs, and unlocks full board on N0-10', () => {
+    for (let i = 1; i <= 9; i++) {
+      const uid = `N0-${String(i).padStart(2, '0')}`;
+      const unit: WorkspaceUnitFile = read(`curriculum/N0/${uid}.json`);
+      const course = buildLectureCourse(unit, 1, index);
+      expect(course.warmup.inflectionTable, uid).toHaveLength(0);
+      expect(course.warmup.onboardingBoard, uid).toBeDefined();
+      expect(
+        course.vocab.clusters.flatMap((c) => c.items).every((v) => !v.forms),
+        `${uid} vocab card must not expose 4-form spoiler button`,
+      ).toBe(true);
+      const slides = buildLectureSlides(course);
+      expect(slides.some((s) => s.kind === 'inflection_board'), uid).toBe(false);
+      expect(slides.some((s) => s.kind === 'discourse_board'), uid).toBe(true);
+      for (const slide of slides) {
+        for (const cue of slide.cues) {
+          expect(/[词动义语译讲题课这们吗呢宾场]/u.test(cue.jaOnlyText), `${uid} ${slide.id}: ${cue.jaOnlyText}`).toBe(
+            false,
+          );
+        }
+      }
+    }
+
+    const n005Unit: WorkspaceUnitFile = read('curriculum/N0/N0-05.json');
+    const paper = buildLecturePaper(
+      { unitId: 'N0-05', part: 1, scope: 'lesson', count: 20, variant: 1 },
+      index,
+      new Map([['N0-05', n005Unit]]),
+    );
+    expect(
+      paper.questions.every((q) => q.kind !== 'verb'),
+      'N0-05 exam must not ask verb conjugations before they are unlocked',
+    ).toBe(true);
+
+    const n010Unit: WorkspaceUnitFile = read('curriculum/N0/N0-10.json');
+    const n010Course = buildLectureCourse(n010Unit, 1, index);
+    expect(n010Course.warmup.inflectionTable.length).toBeGreaterThanOrEqual(4);
+    expect(buildLectureSlides(n010Course).some((s) => s.kind === 'inflection_board')).toBe(true);
   });
 });

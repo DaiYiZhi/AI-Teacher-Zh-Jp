@@ -1728,12 +1728,20 @@ export function LectureDesk({
                         </div>
                       </div>
 
-                      {course.program?.topology?.replaceInflectionWarmupWithDiscourse &&
-                      course.program.topology.warmupDiscourseBoard ? (
+                      {(() => {
+                        const activeWarmupBoard =
+                          course.program?.topology?.replaceInflectionWarmupWithDiscourse &&
+                          course.program.topology.warmupDiscourseBoard
+                            ? course.program.topology.warmupDiscourseBoard
+                            : course.warmup.inflectionTable.length === 0
+                              ? course.warmup.onboardingBoard
+                              : undefined;
+                        if (activeWarmupBoard) {
+                          return (
                         <div className={styles.clusterBlock}>
                           <div className={styles.sectionBannerHead}>
                             <h3 className={styles.clusterTitle}>
-                              {course.program.topology.warmupDiscourseBoard.title}
+                              {activeWarmupBoard.title}
                             </h3>
                             <button
                               type="button"
@@ -1741,7 +1749,7 @@ export function LectureDesk({
                               onClick={() =>
                                 playLines(
                                   'warmup-discourse',
-                                  course.program!.topology!.warmupDiscourseBoard!.paragraphs.flatMap(
+                                  activeWarmupBoard.paragraphs.flatMap(
                                     (p) =>
                                       isJaOnlyMode
                                         ? [{ lang: 'ja' as const, text: p.ja, pauseAfterMs: 420 }]
@@ -1762,10 +1770,10 @@ export function LectureDesk({
                             </button>
                           </div>
                           <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>
-                            {course.program.topology.warmupDiscourseBoard.registerTipZh}
+                            {activeWarmupBoard.registerTipZh}
                           </p>
                           <div style={{ display: 'grid', gap: 10 }}>
-                            {course.program.topology.warmupDiscourseBoard.paragraphs.map(
+                            {activeWarmupBoard.paragraphs.map(
                               (p, idx) => (
                                 <div key={idx} className={styles.infoCard}>
                                   <div lang="ja" style={{ fontSize: 16, fontWeight: 600 }}>
@@ -1782,7 +1790,9 @@ export function LectureDesk({
                             )}
                           </div>
                         </div>
-                      ) : (
+                          );
+                        }
+                        return (
                         <div>
                           <h3 className={styles.clusterTitle}>本讲核心动词 / 形容词活用速查盘</h3>
                           <div className={styles.tableWrap} style={{ marginTop: 10 }}>
@@ -1862,7 +1872,8 @@ export function LectureDesk({
                             </table>
                           </div>
                         </div>
-                      )}
+                        );
+                      })()}
 
                       <div>
                         <h3 className={styles.clusterTitle}>

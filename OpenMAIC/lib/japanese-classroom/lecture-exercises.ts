@@ -14,7 +14,7 @@ export interface LecturePosition {
 }
 
 export const lectureConfig = z.object({
-  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  unitId: z.string().regex(/^N[0-5]-\d{2}$/),
   part: z.number().int().positive(),
   scope: z.enum(['lesson', 'cumulative']),
   count: z.union([z.literal(10), z.literal(20), z.literal(30)]),
@@ -103,7 +103,7 @@ function definition(raw: string) {
 }
 
 // Only regular dictionary entries with an explicit matching class and ending.
-export function verbForms(v: WorkspaceVocabItem): Exercise[] {
+export function verbForms(v: WorkspaceVocabItem, unlockedForms?: string[]): Exercise[] {
   const endings: Record<string, [string, string, string]> = {
     v1: ['る', 'て', 'た'],
     v5u: ['う', 'って', 'った'],
@@ -116,6 +116,39 @@ export function verbForms(v: WorkspaceVocabItem): Exercise[] {
     v5g: ['ぐ', 'いで', 'いだ'],
     v5s: ['す', 'して', 'した'],
   };
+  if (unlockedForms) {
+    const allowed = new Set(unlockedForms);
+    const out: Exercise[] = [];
+    if (allowed.has('nai') && v.forms?.nai && v.word && v.reading) {
+      out.push({
+        prompt: { ja: v.word, zh: '写出这个动词的ない形。' },
+        accept: [v.forms.nai],
+        explanation: `「${v.word}」的ない形是「${v.forms.nai}」。`,
+      });
+    } else if (allowed.has('masu_tenses') && v.forms?.polite?.endsWith('ます')) {
+      const stem = v.forms.polite.slice(0, -2);
+      out.push({
+        prompt: { ja: v.forms.polite, zh: '写出这个动词的过去礼貌肯定形（～ました）。' },
+        accept: [stem + 'ました'],
+        explanation: `词干「${stem}」不变，句尾换成「ました」→「${stem}ました」。`,
+      });
+    }
+    if (allowed.has('te') && v.forms?.te) {
+      out.push({
+        prompt: { ja: v.word, zh: '写出这个动词的て形。' },
+        accept: [v.forms.te],
+        explanation: `「${v.word}」的て形是「${v.forms.te}」。`,
+      });
+    }
+    if (allowed.has('ta') && v.forms?.ta) {
+      out.push({
+        prompt: { ja: v.word, zh: '写出这个动词的た形。' },
+        accept: [v.forms.ta],
+        explanation: `「${v.word}」的た形是「${v.forms.ta}」。`,
+      });
+    }
+    return out;
+  }
   const group = v.pos.find((p) => Object.hasOwn(endings, p));
   if (!group || /(?:行く|いく|ゆく|来る)$/u.test(v.word)) return [];
   const [suffix, te, ta] = endings[group];
@@ -222,8 +255,11 @@ function candidates(unit: WorkspaceUnitFile, part: number, shuffle: ReturnType<t
       japaneseChoices: true,
     });
   }
-  // N5 introduces conjugations over several units. Do not assume them at that level.
-  if (unit.level !== 'N5') {
+  // N0 unlocks verb forms progressively; N5 introduces conjugations over several units.
+  if (unit.level === 'N0') {
+    const unlocked = unit.onboarding?.unlocked_forms ?? [];
+    for (const v of vocab) for (const form of verbForms(v, unlocked)) add(v.id, 'verb', form);
+  } else if (unit.level !== 'N5') {
     for (const v of vocab) for (const form of verbForms(v)) add(v.id, 'verb', form);
   }
 

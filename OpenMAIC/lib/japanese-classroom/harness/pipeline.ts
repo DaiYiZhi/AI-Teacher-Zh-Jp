@@ -114,8 +114,23 @@ function kindForSlot(slot: TeachingSlot): HarnessActivity['kind'] {
   return slot.kind === 'open' ? 'grammar_open' : 'grammar_mcq';
 }
 
+function beginnerOnboardingGuardrails(partition: UnitPartitionPlan): string {
+  if (partition.archetype !== 'beginner_onboarding' || !partition.onboarding) return '';
+  const ob = partition.onboarding;
+  return [
+    '【零基础小白导入课专属约束（只认得五十音图）】',
+    `- 本讲动机（先讲干嘛用）：${ob.whyLearnZh}`,
+    `- 直觉模型：${ob.mentalModelZh}`,
+    `- 已解锁词形范围：${ob.unlockedScopeZh}`,
+    `- 严禁超前：${ob.forbiddenPatternsZh.join('；')}`,
+    '- 严禁堆砌“连用形/未然形/体言/用言/五段活用”等枯燥语法术语；teacherTipZh 必须先用一句话大白话说明“这个表达是干嘛用的”，再用直觉口诀讲拼法。',
+    '- 所有例句、对话、题干和选项保持简短清晰（6–24 字），严禁偷跑本课尚未解锁的动词变形。',
+  ].join('\n');
+}
+
 function blueprintSystemPrompt(partition: UnitPartitionPlan): string {
   const meta = ARCHETYPE_META[partition.archetype];
+  const beginnerRule = beginnerOnboardingGuardrails(partition);
   const regRule =
     partition.registerMode === 'dual_register_container'
       ? '【双语体容器要求】本讲存在书面/正式与口语语体差异。严禁把正式书面语法与随意口语终助词硬塞进同一个说话人的同一句话！请规划“正式书面材料（通知/邮件/评述）+ 口头讨论/反馈”的双轨 storyWorld。'
@@ -128,6 +143,7 @@ function blueprintSystemPrompt(partition: UnitPartitionPlan): string {
   return [
     '你是日语全 AI 课程蓝图架构师。请严格根据给定的课纲分片（partition）设计整堂 60 分钟课程的结构蓝图。',
     `本讲课型拓扑：${meta.labelZh}（${meta.levelBand}）。要求：${meta.discourseFormatZh}。认知重点：${meta.cognitiveFocusZh}。`,
+    beginnerRule,
     regRule,
     companionHint,
     '你必须先设计一个有内在张力、首尾呼应的 storyWorld：包含角色 A/B、初始目标 initialGoalZh、中段阻碍/改口/条件变更 complicationZh（必须足够具体，以便后续命制跨轮听辨推理题！）、解决结果 resolutionZh，以及供课末独立迁移测验使用的完全不同场景 transferSettingZh。',
@@ -143,6 +159,7 @@ function blueprintSystemPrompt(partition: UnitPartitionPlan): string {
 
 function discourseSystemPrompt(partition: UnitPartitionPlan): string {
   const meta = ARCHETYPE_META[partition.archetype];
+  const beginnerRule = beginnerOnboardingGuardrails(partition);
   const companionHint = partition.contrastCompanions.length
     ? `【强制对比要求】本讲 grammarGuides 必须至少有 1 组 minimalPairs 直接将本讲语法与对照表达「${partition.contrastCompanions.map((c) => c.title).join('、')}」放在对齐骨架中对比！`
     : '';
@@ -153,6 +170,7 @@ function discourseSystemPrompt(partition: UnitPartitionPlan): string {
   return [
     '你是日语课程主语篇与对比板书主创老师。请严格围绕蓝图 storyWorld 编写本堂课的唯一主语篇与语法精讲素材。',
     `课型要求：${meta.discourseFormatZh}。对话框行数控制在 ${meta.dialogueRange[0]}–${meta.dialogueRange[1]} 句（A/B 交替），在第 complicationTurnIndex 句（1 起）真实演出蓝图中的阻碍/改口/条件变化！`,
+    beginnerRule,
     dualHint,
     meta.needsWrittenNote
       ? '本课为 N3–N1 课型，必须额外提供 writtenNote（含 labelZh、ja、zh、registerTipZh，以及 2–3 段 paragraphs 数组 [{ja, zh, focusNoteZh}]），用于口语讨论与正式书面材料对照。'
@@ -168,9 +186,11 @@ function discourseSystemPrompt(partition: UnitPartitionPlan): string {
     .join('\n');
 }
 
-function activitiesSystemPrompt(level: string): string {
+function activitiesSystemPrompt(partition: UnitPartitionPlan): string {
+  const beginnerRule = beginnerOnboardingGuardrails(partition);
   return [
-    `你是 ${level} 级日语课的出题与情景编排老师。只输出 {"items":[...]}。每个任务按 slots 中的 n 原样返回一次，不得合并。`,
+    `你是 ${partition.level} 级日语课的出题与情景编排老师。只输出 {"items":[...]}。每个任务按 slots 中的 n 原样返回一次，不得合并。`,
+    beginnerRule,
     '严格遵循 storyWorld、encounterPlan 和 discourse，但例句不得照搬课文或语法示例原句。STRICT i+1：除目标词/语法与 allowedStoryNounsJa 外，只用本级及以下基础词。',
     '【重要结构升级 · 方括号精确挖空】gap、repair、word 题一律优先使用 markedJa 字段，用一对英文方括号 [...] 精确包住要挖空的那唯一一处目标词块（例如："日曜日に友達と公園[に]行きます。" 或 "この機械が[動かない]んです。"）！即使句中别处也出现「に/で/は」，只要用方括号标出就不会歧义！',
     'word（无选项回忆填空）：目标词在句中可用词典原形，也可用该词的自然活用形（如 動かない / 買った）。同时写 say（不泄露目标词/读音的日语线索）、zh（线索中文译文）、why（中文搭配解释）。禁止写 wrong 或选择指令！',
@@ -934,7 +954,7 @@ export async function runJapaneseLessonHarness(opts: {
     try {
       const res = await caller({
         stageName: `activities-wave-${wave.wave}`,
-        system: activitiesSystemPrompt(unit.level),
+        system: activitiesSystemPrompt(partition),
         input: {
           ...baseDraftContext,
           wave: wave.wave,
@@ -1076,7 +1096,7 @@ export async function runJapaneseLessonHarness(opts: {
       try {
         const res = await caller({
           stageName: `repair-${repairPass}`,
-          system: activitiesSystemPrompt(unit.level),
+          system: activitiesSystemPrompt(partition),
           input: {
             level: unit.level,
             storyWorld: blueprint.storyWorld,

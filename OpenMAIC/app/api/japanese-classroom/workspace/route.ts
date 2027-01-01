@@ -23,7 +23,7 @@ const archiveInput = z.object({
 
 const syncMistakesInput = z.object({
   action: z.literal('sync-mistakes'),
-  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  unitId: z.string().regex(/^N[0-5]-\d{2}$/),
   part: z.number().int().min(1).max(30),
   lessonTitle: z.string().trim().min(1).max(200),
   signals: z.array(srsSignal).max(50).default([]),

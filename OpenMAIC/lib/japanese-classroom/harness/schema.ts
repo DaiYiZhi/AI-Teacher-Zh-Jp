@@ -4,6 +4,7 @@ import type { LectureDrill } from '../lecture-course';
 import { detailSchema } from '../answer-guide';
 
 export const courseArchetypeSchema = z.enum([
+  'beginner_onboarding',
   'transactional_survival',
   'register_bridge',
   'discourse_pragmatics',
@@ -21,6 +22,14 @@ export const ARCHETYPE_META: Record<
     needsWrittenNote: boolean;
   }
 > = {
+  beginner_onboarding: {
+    labelZh: '零基础小白导入课',
+    levelBand: 'N0（五十音起步）',
+    discourseFormatZh: '4–6 轮超短高频生活破冰对话（每句 6–22 字、只用当前已解锁词形、包含 1 处简单确认或小改口）',
+    cognitiveFocusZh: '干嘛用动机先行 → 特殊拍与词块跟读 → 直觉积木拆解（零术语轰炸） → 慢速听辨 → 脚手架开口对话',
+    dialogueRange: [4, 6],
+    needsWrittenNote: false,
+  },
   transactional_survival: {
     labelZh: '日常生存交际课',
     levelBand: 'N5–N4',
@@ -106,6 +115,25 @@ export const spiralAnchorSchema = z.object({
   isWeak: z.boolean().optional(),
 });
 
+export const onboardingMetaSchema = z.object({
+  stageIndex: z.number().int().positive(),
+  whyLearnZh: z.string(),
+  mentalModelZh: z.string(),
+  unlockedForms: z.array(z.string()),
+  unlockedScopeZh: z.string(),
+  forbiddenPatternsZh: z.array(z.string()),
+  pronunciationFocusZh: z.string(),
+  showFullInflectionBoard: z.boolean().default(false),
+  warmupExamples: z.array(
+    z.object({
+      ja: z.string(),
+      zh: z.string(),
+      focusNoteZh: z.string().optional(),
+    }),
+  ),
+});
+export type OnboardingMeta = z.infer<typeof onboardingMetaSchema>;
+
 export const unitPartitionPlanSchema = z.object({
   unitId: z.string(),
   level: z.string(),
@@ -121,6 +149,7 @@ export const unitPartitionPlanSchema = z.object({
   spiralAnchors: z.array(spiralAnchorSchema),
   registerMode: registerModeSchema.default('unified_spoken'),
   contrastCompanions: z.array(contrastCompanionSchema).default([]),
+  onboarding: onboardingMetaSchema.optional(),
   posBalance: z.object({
     totalInPart: z.number().int().nonnegative(),
     verbs: z.number().int().nonnegative(),

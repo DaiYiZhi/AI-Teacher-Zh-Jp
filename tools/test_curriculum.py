@@ -23,11 +23,12 @@ class ModularCurriculumTests(unittest.TestCase):
         self.assertIn("modules", index)
 
         regular_units = [u for u in index["units"] if u.get("order", 0) > 0]
-        self.assertEqual(len(regular_units), 260)
+        self.assertEqual(len(regular_units), 270)
 
-        for level in ("N5", "N4", "N3", "N2", "N1"):
+        for level in ("N0", "N5", "N4", "N3", "N2", "N1"):
             mods = index["modules"][level]
-            self.assertGreaterEqual(len(mods), 10)
+            min_mods = 4 if level == "N0" else 10
+            self.assertGreaterEqual(len(mods), min_mods)
             self.assertEqual([m["order"] for m in mods], list(range(1, len(mods) + 1)))
             covered = [uid for m in mods for uid in m["unit_ids"]]
             lvl_units = [u["unit_id"] for u in regular_units if u["level"] == level]
@@ -56,6 +57,47 @@ class ModularCurriculumTests(unittest.TestCase):
         n4_01 = json.loads((ROOT / "curriculum" / "N4" / "N4-01.json").read_text(encoding="utf-8"))
         self.assertTrue(all(g.get("connection_matrix") for g in n4_01["grammar"]))
         self.assertTrue(all(v.get("pos_badge_zh") and v.get("clean_collocation") for v in n4_01["vocab"]))
+
+    def test_n0_onboarding_progression(self) -> None:
+        import re
+
+        index = json.loads((ROOT / "curriculum" / "index.json").read_text(encoding="utf-8"))
+        n0_units = [u for u in index["units"] if u["level"] == "N0"]
+        self.assertEqual([u["unit_id"] for u in n0_units], [f"N0-{i:02d}" for i in range(1, 11)])
+        self.assertEqual(len(index["modules"]["N0"]), 4)
+        self.assertTrue((ROOT / "curriculum" / "N0" / "README.md").is_file())
+
+        leak_re = re.compile(r"[词动义语译讲题课这们吗呢宾场]")
+        prev_forms: set[str] = set()
+        for idx in range(1, 11):
+            uid = f"N0-{idx:02d}"
+            data = json.loads((ROOT / "curriculum" / "N0" / f"{uid}.json").read_text(encoding="utf-8"))
+            ob = data.get("onboarding")
+            self.assertIsInstance(ob, dict, uid)
+            self.assertEqual(ob["stage_index"], idx, uid)
+            for key in ("why_learn_zh", "mental_model_zh", "unlocked_scope_zh", "pronunciation_focus_zh"):
+                self.assertTrue(ob.get(key), f"{uid} missing {key}")
+            self.assertTrue(ob.get("forbidden_patterns_zh"), f"{uid} missing forbidden_patterns_zh")
+            self.assertGreaterEqual(len(ob.get("warmup_examples", [])), 2, uid)
+            for ex in ob["warmup_examples"]:
+                self.assertIsNone(leak_re.search(ex["ja"]), f"{uid} warmup_examples leak: {ex['ja']}")
+            self.assertEqual(data["counts"]["vocab"], 16, uid)
+            self.assertEqual(data["counts"]["grammar"], 4, uid)
+            self.assertIn("1", data.get("sample_dialogues", {}), uid)
+            self.assertIn("2", data.get("sample_dialogues", {}), uid)
+
+            forms = set(ob["unlocked_forms"])
+            self.assertTrue(prev_forms.issubset(forms), f"{uid} forms not monotonic: {prev_forms} -> {forms}")
+            prev_forms = forms
+            if idx < 10:
+                self.assertFalse(ob.get("show_full_inflection_board"), uid)
+                self.assertNotIn("ta", forms, uid)
+            else:
+                self.assertTrue(ob.get("show_full_inflection_board"), uid)
+                self.assertIn("ta", forms, uid)
+                self.assertIn("te", forms, uid)
+                self.assertIn("nai", forms, uid)
+                self.assertIn("dictionary", forms, uid)
 
     def test_mistake_only_sync_preserves_tutor_progress(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

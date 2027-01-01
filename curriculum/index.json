@@ -2,6 +2,13 @@
   "schema_version": 2,
   "generated_from": "data/jlpt_bundle/manifest.json",
   "summary": {
+    "N0": {
+      "modules": 4,
+      "units": 10,
+      "vocab": 160,
+      "grammar": 40,
+      "kanji": 36
+    },
     "N5": {
       "modules": 12,
       "units": 24,
@@ -39,6 +46,78 @@
     }
   },
   "modules": {
+    "N0": [
+      {
+        "module_id": "N0-M01",
+        "level": "N0",
+        "order": 1,
+        "code": "CH01",
+        "name": "从假名到真词与第一句日语",
+        "title": "第 1 章 · 从假名到真词与第一句日语（零动词变形）",
+        "theme": "语音实战与判断句",
+        "overview_zh": "把五十音变成耳朵听得出、嘴巴说得顺的真词，并用零变形的「A は B です」搭出第一批完整日语判断句。",
+        "prerequisites_zh": "只需会认平假名与片假名，不需要懂任何动词变形",
+        "warmup_focus_zh": "先跟着大白话动机和纯日语短句把节奏拍子读准，不背术语表。",
+        "key_distinctions_zh": "牢记特殊拍各占一拍（长音・促音・拨音），主题助词「は」写作は读作わ，礼貌否定整块记成「じゃありません」。",
+        "unit_ids": [
+          "N0-01",
+          "N0-02"
+        ]
+      },
+      {
+        "module_id": "N0-M02",
+        "level": "N0",
+        "order": 2,
+        "code": "CH02",
+        "name": "形容事物与空间存在",
+        "title": "第 2 章 · 形容事物与空间存在（不用动词变形也能把句子搭长）",
+        "theme": "形容词与存在句",
+        "overview_zh": "先用两类形容词学会评价好坏冷热，再用「あります / います」说清东西和人在哪里，全程零复杂变形负担。",
+        "prerequisites_zh": "会用「A は B です / じゃありません / ですか / の」",
+        "warmup_focus_zh": "区分自带「い」的形容词和要借胶水「な」的形容词，以及无生命「あります」与有生命「います」。",
+        "key_distinctions_zh": "严防把「きれい / 好き」错当成い形容词，也不要把人或猫说成「あります」。",
+        "unit_ids": [
+          "N0-03",
+          "N0-04"
+        ]
+      },
+      {
+        "module_id": "N0-M03",
+        "level": "N0",
+        "order": 3,
+        "code": "CH03",
+        "name": "语序大反转与安全礼貌体ます形",
+        "title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+        "theme": "SOV 语序与礼貌动作句",
+        "overview_zh": "用积木思维攻克日语“动作放最后”的核心语序，先靠一套万能安全的句尾插头「ます / ません / ました / ませんでした」自由表达动作与时间。",
+        "prerequisites_zh": "熟悉判断句、形容词和「あります / います」",
+        "warmup_focus_zh": "先选好动词放到句尾，再给前面每个名词贴上正确的格助词标签（を / へ / で / に）。",
+        "key_distinctions_zh": "靶子用「を(o)」，方向用「へ(e) / に」，动作发生的舞台和工具用「で」，具体钟点用「に」。",
+        "unit_ids": [
+          "N0-05",
+          "N0-06"
+        ]
+      },
+      {
+        "module_id": "N0-M04",
+        "level": "N0",
+        "order": 4,
+        "code": "CH04",
+        "name": "揭秘四大动词变形与毕业会师",
+        "title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+        "theme": "辞书形・ない形・て形・た形逐课解锁",
+        "overview_zh": "每次只解锁一种变形，且先讲清楚“有了ます形为什么还非学它不可”：依次攻克辞书形、ない形、て形、た形，最后在 N0-10 点亮四变形总表并平滑衔接 N5。",
+        "prerequisites_zh": "已熟练使用「～ます / ません / ました / ませんでした」",
+        "warmup_focus_zh": "先想清楚“我要接什么句型”，再掏出对应连接件；不要死背没有语境的干瘪表格。",
+        "key_distinctions_zh": "区分三类动词；记牢ない形「う→わ」、て形四组音变和「行く→行って」、以及「て→た / で→だ」同步规律。",
+        "unit_ids": [
+          "N0-07",
+          "N0-08",
+          "N0-09",
+          "N0-10"
+        ]
+      }
+    ],
     "N5": [
       {
         "module_id": "N5-M01",
@@ -1195,8 +1274,228 @@
       }
     ]
   },
-  "total_units": 261,
+  "total_units": 271,
   "units": [
+    {
+      "unit_id": "N0-01",
+      "level": "N0",
+      "order": 1,
+      "module_id": "N0-M01",
+      "module_order": 1,
+      "module_title": "第 1 章 · 从假名到真词与第一句日语（零动词变形）",
+      "theme": "特殊拍拼读与生存寒暄",
+      "title": "从五十音到真词：浊音・长音・促音・拨音与第一批万能寒暄",
+      "featured_grammar": [
+        "すみません",
+        "～を おねがいします",
+        "～を ください",
+        "もういちど"
+      ],
+      "file": "curriculum/N0/N0-01.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 0
+      }
+    },
+    {
+      "unit_id": "N0-02",
+      "level": "N0",
+      "order": 2,
+      "module_id": "N0-M01",
+      "module_order": 1,
+      "module_title": "第 1 章 · 从假名到真词与第一句日语（零动词变形）",
+      "theme": "判断句与指物问答",
+      "title": "第一句完整日语：A は B です・否定・疑问与これ/それ/あれ",
+      "featured_grammar": [
+        "名詞1＋は＋名詞2＋です",
+        "じゃありません",
+        "～ですか",
+        "これ・それ・あれ / の"
+      ],
+      "file": "curriculum/N0/N0-02.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-03",
+      "level": "N0",
+      "order": 3,
+      "module_id": "N0-M02",
+      "module_order": 2,
+      "module_title": "第 2 章 · 形容事物与空间存在（不用动词变形也能把句子搭长）",
+      "theme": "两类形容词与评价描述",
+      "title": "夸赞与评价：为什么日语形容词分「い」和「な」两组",
+      "featured_grammar": [
+        "い形容詞（去い）＋くないです",
+        "な形容詞＋な＋名詞",
+        "この・その・あの＋名詞",
+        "とても / あまり～ない"
+      ],
+      "file": "curriculum/N0/N0-03.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-04",
+      "level": "N0",
+      "order": 4,
+      "module_id": "N0-M02",
+      "module_order": 2,
+      "module_title": "第 2 章 · 形容事物与空间存在（不用动词变形也能把句子搭长）",
+      "theme": "存在句与方位表达",
+      "title": "哪里有什么：无生命「あります」vs 有生命「います」与方位词",
+      "featured_grammar": [
+        "場所＋に＋物＋が＋あります",
+        "場所＋に＋人＋が＋います",
+        "名＋は＋場所＋に＋あります・います",
+        "名＋の＋方位"
+      ],
+      "file": "curriculum/N0/N0-04.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-05",
+      "level": "N0",
+      "order": 5,
+      "module_id": "N0-M03",
+      "module_order": 3,
+      "module_title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+      "theme": "SOV 语序与格助词",
+      "title": "日语语序大反转：主宾谓倒装与 を・へ・で 助词积木（统一用ます形）",
+      "featured_grammar": [
+        "名詞＋を＋動詞ます",
+        "場所＋へ・に＋いきます・きます",
+        "場所＋で＋動作",
+        "手段＋で＋動作"
+      ],
+      "file": "curriculum/N0/N0-05.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-06",
+      "level": "N0",
+      "order": 6,
+      "module_id": "N0-M03",
+      "module_order": 3,
+      "module_title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+      "theme": "礼貌时态开关与邀约",
+      "title": "只换句尾插头：ます・ません・ました・ませんでした 与邀约表达",
+      "featured_grammar": [
+        "ます / ません",
+        "ました / ませんでした",
+        "時間＋に＋動作",
+        "～ませんか / ～ましょう"
+      ],
+      "file": "curriculum/N0/N0-06.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-07",
+      "level": "N0",
+      "order": 7,
+      "module_id": "N0-M04",
+      "module_order": 4,
+      "module_title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+      "theme": "动词三分类与辞书形",
+      "title": "为什么必须学动词变形：揭秘三大家族与「辞书形（原形）」",
+      "featured_grammar": [
+        "ます（去ます）＋たいです",
+        "辞書形（原形）と動詞の3つのグループ",
+        "辞書形＋ことが できます",
+        "趣味は＋辞書形＋ことです"
+      ],
+      "file": "curriculum/N0/N0-07.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-08",
+      "level": "N0",
+      "order": 8,
+      "module_id": "N0-M04",
+      "module_order": 4,
+      "module_title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+      "theme": "ない形与禁止/免除义务",
+      "title": "有了 ません 为什么还学「ない形」：普通否定连接器与两大刚需句型",
+      "featured_grammar": [
+        "ない形（普通否定のパーツ）",
+        "ない形＋で ください",
+        "ない形（去い）＋くても いいです",
+        "ある → ない（存在の普通否定）"
+      ],
+      "file": "curriculum/N0/N0-08.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-09",
+      "level": "N0",
+      "order": 9,
+      "module_id": "N0-M04",
+      "module_order": 4,
+      "module_title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+      "theme": "て形与三大高频刚需",
+      "title": "万能魔术贴「て形」：四组音变口诀与请求・正在做・动作排队",
+      "featured_grammar": [
+        "て形（万能マジックテープ）",
+        "て形＋ください",
+        "て形＋います",
+        "V1て、V2ます"
+      ],
+      "file": "curriculum/N0/N0-09.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
+    {
+      "unit_id": "N0-10",
+      "level": "N0",
+      "order": 10,
+      "module_id": "N0-M04",
+      "module_order": 4,
+      "module_title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+      "theme": "た形解锁与四变形总表会师",
+      "title": "毕业会师「た形」：零负担同步口诀与完整四变形总表解锁",
+      "featured_grammar": [
+        "た形（て→た / で→だ）",
+        "た形＋ことが あります",
+        "た形＋あとで",
+        "た形＋ほうが いいです"
+      ],
+      "file": "curriculum/N0/N0-10.json",
+      "counts": {
+        "vocab": 16,
+        "grammar": 4,
+        "kanji": 4
+      }
+    },
     {
       "unit_id": "N5-00",
       "level": "N5",

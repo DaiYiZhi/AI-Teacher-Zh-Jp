@@ -4,19 +4,21 @@ import { isCleanJapaneseScript } from '../lecture-course';
 import type { WorkspaceVocabForms } from '../workspace-bridge';
 
 const LEVEL_RANK: Record<string, number> = {
-  N5: 1,
-  N4: 2,
-  N3: 3,
-  N2: 4,
-  N1: 5,
+  N0: 1,
+  N5: 2,
+  N4: 3,
+  N3: 4,
+  N2: 5,
+  N1: 6,
 };
 
 const RANK_TO_LEVEL: Record<number, string> = {
-  1: 'N5',
-  2: 'N4',
-  3: 'N3',
-  4: 'N2',
-  5: 'N1',
+  1: 'N0',
+  2: 'N5',
+  3: 'N4',
+  4: 'N3',
+  5: 'N2',
+  6: 'N1',
 };
 
 const FOUNDATIONAL_ALLOWLIST = new Set([
@@ -403,7 +405,7 @@ export function auditLexicalCompliance(
   curriculumRoot: string,
   extraAllowedWords?: Iterable<string>,
 ): LexicalAuditResult {
-  const maxRank = LEVEL_RANK[targetLevel.trim().toUpperCase()] ?? 5;
+  const maxRank = LEVEL_RANK[targetLevel.trim().toUpperCase()] ?? 6;
   const rankMap = getLexiconRankMap(curriculumRoot);
   const allowed = new Set<string>(FOUNDATIONAL_ALLOWLIST);
   if (extraAllowedWords) {
@@ -429,8 +431,8 @@ export function auditLexicalCompliance(
       dirtyScriptLines.push(text.slice(0, 80));
     }
 
-    // For N1 lessons, all JLPT N5-N1 vocabulary is in-scope.
-    if (maxRank >= 5) continue;
+    // For N1 lessons, all JLPT N0-N1 vocabulary is in-scope.
+    if (maxRank >= 6) continue;
 
     const segments = [...wordSegmenter.segment(text)];
     for (let i = 0; i < segments.length; i++) {
@@ -475,7 +477,8 @@ export function auditLexicalCompliance(
       }
       if (!Number.isFinite(bestRank)) continue;
       if (token.length === 1 && !hasKanji) continue;
-      if (maxRank <= 2 && bestRank <= 2) continue;
+      if (maxRank === 1 && bestRank <= 2) continue;
+      if ((maxRank === 2 || maxRank === 3) && bestRank <= 3) continue;
       if (bestRank <= maxRank) continue;
 
       violatingTokens++;

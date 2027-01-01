@@ -33,7 +33,7 @@ export interface LessonProgressEntry {
 
 export type LectureProgressBook = Record<string, LessonProgressEntry>;
 
-const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
+const LEVELS = ['N0', 'N5', 'N4', 'N3', 'N2', 'N1'] as const;
 
 export function LectureCatalog({
   course,
@@ -98,7 +98,7 @@ export function LectureCatalog({
               aria-pressed={browseLevel === lvl}
               onClick={() => setBrowseLevel(lvl)}
             >
-              {lvl}
+              {lvl === 'N0' ? 'N0 入门' : lvl}
             </button>
           ))}
         </div>

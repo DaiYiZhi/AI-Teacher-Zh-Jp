@@ -119,6 +119,34 @@ export interface WorkspaceUnitFile {
   theme: string;
   title: string;
   lesson_guide?: string;
+  onboarding?: {
+    stage_index: number;
+    why_learn_zh: string;
+    mental_model_zh: string;
+    unlocked_forms: string[];
+    unlocked_scope_zh: string;
+    forbidden_patterns_zh: string[];
+    pronunciation_focus_zh: string;
+    show_full_inflection_board?: boolean;
+    warmup_examples: { ja: string; zh: string; focus_note_zh?: string }[];
+  };
+  sample_dialogues?: Record<
+    string,
+    {
+      title: string;
+      scene_zh: string;
+      lines: {
+        speaker: string;
+        role: 'A' | 'B';
+        ja: string;
+        kana?: string;
+        zh: string;
+        grammar_note: string;
+        pattern_badge?: string;
+        item_id?: string;
+      }[];
+    }
+  >;
   module?: {
     id: string;
     order: number;
@@ -324,7 +352,7 @@ function mapDueHints(selected: {
   }));
 }
 
-const VALID_UNIT_ID = /^N[1-5]-\d{2}$/;
+const VALID_UNIT_ID = /^N[0-5]-\d{2}$/;
 
 export function buildInstantUnitLesson(
   unit: WorkspaceUnitFile,
@@ -353,7 +381,7 @@ export async function teachingProtocol(phase?: Phase) {
 
 export async function readUnitGuide(root: string, unit: WorkspaceUnitFile) {
   if (!unit.lesson_guide) return;
-  if (!/^curriculum\/N[1-5]\/lesson-\d{2}-[\w-]+\.md$/.test(unit.lesson_guide)) {
+  if (!/^curriculum\/N[0-5]\/lesson-\d{2}-[\w-]+\.md$/.test(unit.lesson_guide)) {
     throw new Error('单元的精编教案路径无效。');
   }
   const source = normalizeGuide(await readFile(path.join(root, unit.lesson_guide), 'utf8'));
@@ -443,6 +471,16 @@ export async function loadWorkspaceUnit(
         ]
       : []),
     '',
+    ...(unit.onboarding
+      ? [
+          '## 零基础导入边界',
+          `- 本讲干嘛用：${unit.onboarding.why_learn_zh}`,
+          `- 直觉模型：${unit.onboarding.mental_model_zh}`,
+          `- 已解锁范围：${unit.onboarding.unlocked_scope_zh}`,
+          `- 严禁超前：${unit.onboarding.forbidden_patterns_zh.join('；')}`,
+          '',
+        ]
+      : []),
     '## 核心语法',
     ...scope.grammar.map(
       (g) =>

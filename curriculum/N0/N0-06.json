@@ -1,0 +1,762 @@
+{
+  "unit_id": "N0-06",
+  "level": "N0",
+  "order": 6,
+  "module_id": "N0-M03",
+  "module_order": 3,
+  "module_title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+  "theme": "礼貌时态开关与邀约",
+  "title": "只换句尾插头：ます・ません・ました・ませんでした 与邀约表达",
+  "featured_grammar": [
+    "ます / ません",
+    "ました / ませんでした",
+    "時間＋に＋動作",
+    "～ませんか / ～ましょう"
+  ],
+  "module": {
+    "id": "N0-M03",
+    "order": 3,
+    "title": "第 3 章 · 语序大反转与安全礼貌体「ます形」",
+    "overview_zh": "用积木思维攻克日语“动作放最后”的核心语序，先靠一套万能安全的句尾插头「ます / ません / ました / ませんでした」自由表达动作与时间。",
+    "prerequisites_zh": "熟悉判断句、形容词和「あります / います」",
+    "warmup_focus_zh": "先选好动词放到句尾，再给前面每个名词贴上正确的格助词标签（を / へ / で / に）。",
+    "key_distinctions_zh": "靶子用「を(o)」，方向用「へ(e) / に」，动作发生的舞台和工具用「で」，具体钟点用「に」。"
+  },
+  "onboarding": {
+    "stage_index": 6,
+    "why_learn_zh": "上一课只会说“去、吃”，但还说不了“不去、昨天去了、昨天没去、一起去吧”。好消息：礼貌体不用背任何复杂词尾变化，只要像换插头一样换掉句尾的 ます 就行。",
+    "mental_model_zh": "锁定前面词干不动，只换 4 个礼貌插头：现在肯定「ます」、现在否定「ません」、过去肯定「ました」、过去否定「ませんでした」；约人用「ましょう / ませんか」。",
+    "unlocked_forms": [
+      "polite_desu",
+      "adj_basic",
+      "existence",
+      "masu_present",
+      "masu_tenses"
+    ],
+    "unlocked_scope_zh": "ます / ません / ました / ませんでした、时间点「に」、邀约「～ましょう / ～ませんか」（不涉及辞书形/ない形/て形/た形）",
+    "forbidden_patterns_zh": [
+      "禁止引入辞书形、ない形、て形、た形",
+      "禁止把「しません」误讲为动词未然形规则"
+    ],
+    "pronunciation_focus_zh": "「ませんでした」节奏平稳不断气；「しちじ」「きゅうじ」钟点读音",
+    "show_full_inflection_board": false,
+    "warmup_examples": [
+      {
+        "ja": "きのう、パンを たべました。",
+        "zh": "昨天吃了面包。",
+        "focus_note_zh": "只要把句尾「ます」换成「ました」，整句话就变成过去式。"
+      },
+      {
+        "ja": "きょうは いきません。",
+        "zh": "今天不去。",
+        "focus_note_zh": "把「ます」换成「ません」，就是礼貌否定。"
+      },
+      {
+        "ja": "いっしょに いきましょう。",
+        "zh": "我们一起去吧。",
+        "focus_note_zh": "把「ます」换成「ましょう」，就能礼貌约朋友同行。"
+      }
+    ]
+  },
+  "sample_dialogues": {
+    "1": {
+      "title": "聊昨天的作息和活动",
+      "scene_zh": "两人聊昨天几点起床、有没有看电影，练习四个ます句尾开关和时间「に」。",
+      "lines": [
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "さとうさんは 毎日 七時に 起きますか。",
+          "kana": "さとうさんは まいにち しちじに おきますか。",
+          "zh": "佐藤同学每天七点起床吗？",
+          "grammar_note": "「毎日」不加「に」，「七時」加「に」。",
+          "pattern_badge": "时间+に",
+          "item_id": "gr-n0-23"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "はい、起きます。きのうは 映画を 見ました。",
+          "kana": "はい、おきます。きのうは えいがを みました。",
+          "zh": "是的。昨天我看了电影。",
+          "grammar_note": "「きのう」搭配「ました」。",
+          "pattern_badge": "ました",
+          "item_id": "gr-n0-22"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "わたしは きのう 映画を 見ませんでした。",
+          "kana": "わたしは きのう えいがを みませんでした。",
+          "zh": "我昨天没看电影。",
+          "grammar_note": "过去否定换「ませんでした」。",
+          "pattern_badge": "ませんでした",
+          "item_id": "gr-n0-22"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "そうですか。勉強を しましたか。",
+          "kana": "そうですか。べんきょうを しましたか。",
+          "zh": "这样啊，学习了吗？",
+          "grammar_note": "「する→しました」。"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、少し しました。",
+          "kana": "はい、すこし しました。",
+          "zh": "是的，稍微学了一点。",
+          "grammar_note": "简短自然回答。"
+        }
+      ]
+    },
+    "2": {
+      "title": "约朋友明天一起看电影",
+      "scene_zh": "用温和的「～ませんか」发起邀请，再爽快用「～ましょう」答应。",
+      "lines": [
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "あした、いっしょに 映画を 見ませんか。",
+          "kana": "あした、いっしょに えいがを みませんか。",
+          "zh": "明天要不要一起看电影？",
+          "grammar_note": "「～ませんか」给对方留余地，非常礼貌。",
+          "pattern_badge": "～ませんか",
+          "item_id": "gr-n0-24"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "いいですね。見ましょう。",
+          "kana": "いいですね。みましょう。",
+          "zh": "好啊，一起看吧。",
+          "grammar_note": "答应邀约用「～ましょう」。",
+          "pattern_badge": "～ましょう",
+          "item_id": "gr-n0-24"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "じゃあ、駅で 会いましょう。あしたの 朝、何時に 起きますか。",
+          "kana": "じゃあ、えきで あいましょう。あしたの あさ、なんじに おきますか。",
+          "zh": "那我们车站见吧。明早几点起床？",
+          "grammar_note": "在某地点碰面用「で」，问具体时刻「なんじに」。",
+          "pattern_badge": "时间+に",
+          "item_id": "gr-n0-23"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "七時に 起きます。コーヒーは 飲みますか。",
+          "kana": "しちじに おきます。こーひーは のみますか。",
+          "zh": "七点起床。你喝咖啡吗？",
+          "grammar_note": "切换话题确认。"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "いいえ、あまり 飲みません。お茶を 飲みます。",
+          "kana": "いいえ、あまり のみません。おちゃを のみます。",
+          "zh": "不，我不太喝。我喝茶。",
+          "grammar_note": "「ません」礼貌否定。",
+          "pattern_badge": "ません",
+          "item_id": "gr-n0-21"
+        }
+      ]
+    }
+  },
+  "contrasts": {
+    "focus_zh": "锁定前面词干不动，只换 4 个礼貌插头：现在肯定「ます」、现在否定「ません」、过去肯定「ました」、过去否定「ませんでした」；约人用「ましょう / ませんか」。",
+    "rows": [
+      {
+        "id": "gr-n0-21",
+        "pattern": "ます / ません",
+        "structure": "词干不动 + ます（肯定） / ません（否定）",
+        "meaning_zh": "（现在/将来）做 / 不做",
+        "nuance_zh": "同样适用于昨天没做：把「ません」后面接上「でした」→「ませんでした」。",
+        "caution_zh": "不要把「ません」错说成「ますない」。",
+        "example_jp": "わたしは コーヒーを のみません。",
+        "example_zh": "我不喝咖啡。"
+      },
+      {
+        "id": "gr-n0-22",
+        "pattern": "ました / ませんでした",
+        "structure": "词干不动 + ました（过去肯定） / ませんでした（过去否定）",
+        "meaning_zh": "（过去）做了 / 没做",
+        "nuance_zh": "记成固定积木：「し（过去肯定）」、「せんでした（过去否定）」。",
+        "caution_zh": "不要说「きのう いきません」，时间是过去就要配过去插头「ませんでした」。",
+        "example_jp": "きのう、ほんを よみませんでした。",
+        "example_zh": "昨天没看书。"
+      },
+      {
+        "id": "gr-n0-23",
+        "pattern": "時間＋に＋動作",
+        "structure": "具体钟点/星期 + に + 动词（今日/明日/毎日不加 に）",
+        "meaning_zh": "在（几点/星期几）做某事",
+        "nuance_zh": "先记最常用的钟点加「に」、今明昨每不加「に」。",
+        "caution_zh": "不要说「きょうに いきます」或漏掉钟点后的「に」。",
+        "example_jp": "まいにち しちじに おきます。",
+        "example_zh": "每天七点起床。"
+      },
+      {
+        "id": "gr-n0-24",
+        "pattern": "～ませんか / ～ましょう",
+        "structure": "词干 + ませんか（温和邀约） / ましょう（提议一起）",
+        "meaning_zh": "要不要一起……？ / 一起……吧！",
+        "nuance_zh": "「ませんか」本质是否定疑问，留给对方轻松拒绝的台阶。",
+        "caution_zh": "不要直接用「いっしょに みますか」来邀请不太熟的人，略显生硬。",
+        "example_jp": "いっしょに えいがを みませんか。",
+        "example_zh": "要不要一起看电影？"
+      }
+    ]
+  },
+  "counts": {
+    "vocab": 16,
+    "grammar": 4,
+    "kanji": 4
+  },
+  "grammar": [
+    {
+      "id": "gr-n0-21",
+      "title": "ます / ません",
+      "theme": "礼貌时态开关",
+      "structure": "词干不动 + ます（肯定） / ません（否定）",
+      "connection_matrix": [
+        {
+          "pos": "做/会做",
+          "rule": "たべます / のみます / いきます"
+        },
+        {
+          "pos": "不做",
+          "rule": "たべません / のみません / いきません"
+        }
+      ],
+      "meaning_zh": "（现在/将来）做 / 不做",
+      "explanation_zh": "这一课完全不需要背动词分类！你只要认准「ます」前面的部分原封不动，把「ます」换成「ません」就能礼貌说“不吃、不去、不买”。",
+      "usage_note_zh": "同样适用于昨天没做：把「ません」后面接上「でした」→「ませんでした」。",
+      "example_jp": "わたしは コーヒーを のみません。",
+      "example_zh": "我不喝咖啡。",
+      "common_mistake_zh": "不要把「ません」错说成「ますない」。",
+      "memory_tip_zh": "肯定「ます」，否定「ません」——最省心的礼貌开关。"
+    },
+    {
+      "id": "gr-n0-22",
+      "title": "ました / ませんでした",
+      "theme": "礼貌时态开关",
+      "structure": "词干不动 + ました（过去肯定） / ませんでした（过去否定）",
+      "connection_matrix": [
+        {
+          "pos": "做了",
+          "rule": "きのう ほんを よみました。"
+        },
+        {
+          "pos": "没做",
+          "rule": "きのう べんきょうしませんでした。"
+        }
+      ],
+      "meaning_zh": "（过去）做了 / 没做",
+      "explanation_zh": "聊昨天和昨晚发生的事，只要把句尾插头换成「ました / ませんでした」，无需碰前面词干一个字。",
+      "usage_note_zh": "记成固定积木：「し（过去肯定）」、「せんでした（过去否定）」。",
+      "example_jp": "きのう、ほんを よみませんでした。",
+      "example_zh": "昨天没看书。",
+      "common_mistake_zh": "不要说「きのう いきません」，时间是过去就要配过去插头「ませんでした」。",
+      "memory_tip_zh": "看到「きのう」就自动把尾巴换成带「した」的版本。"
+    },
+    {
+      "id": "gr-n0-23",
+      "title": "時間＋に＋動作",
+      "theme": "时间标记",
+      "structure": "具体钟点/星期 + に + 动词（今日/明日/毎日不加 に）",
+      "connection_matrix": [
+        {
+          "pos": "加 に",
+          "rule": "しちじに おきます / げつようびに いきます"
+        },
+        {
+          "pos": "不加 に",
+          "rule": "きょう / あした / きのう / まいにち"
+        }
+      ],
+      "meaning_zh": "在（几点/星期几）做某事",
+      "explanation_zh": "「に」又立功了：带具体数字的时刻（7点、9点半、星期一）后面要贴时间钉子「に」；而“今天/明天/昨天/每天”这类相对时间词自己就能站稳，不加「に」。",
+      "usage_note_zh": "先记最常用的钟点加「に」、今明昨每不加「に」。",
+      "example_jp": "まいにち しちじに おきます。",
+      "example_zh": "每天七点起床。",
+      "common_mistake_zh": "不要说「きょうに いきます」或漏掉钟点后的「に」。",
+      "memory_tip_zh": "带数字的固定时刻钉上「に」，跟着今天变的词直接说。"
+    },
+    {
+      "id": "gr-n0-24",
+      "title": "～ませんか / ～ましょう",
+      "theme": "邀约与提议",
+      "structure": "词干 + ませんか（温和邀约） / ましょう（提议一起）",
+      "connection_matrix": [
+        {
+          "pos": "征询对方",
+          "rule": "いっしょに たべませんか。"
+        },
+        {
+          "pos": "爽快提议",
+          "rule": "はい、たべましょう。"
+        }
+      ],
+      "meaning_zh": "要不要一起……？ / 一起……吧！",
+      "explanation_zh": "日语约人吃饭不会冷冰冰地问“你吃吗”，而是更体贴地说“要不要一起吃呢（～ませんか）”；答应提议则接「～ましょう」。",
+      "usage_note_zh": "「ませんか」本质是否定疑问，留给对方轻松拒绝的台阶。",
+      "example_jp": "いっしょに えいがを みませんか。",
+      "example_zh": "要不要一起看电影？",
+      "common_mistake_zh": "不要直接用「いっしょに みますか」来邀请不太熟的人，略显生硬。",
+      "memory_tip_zh": "邀约先递台阶「ませんか」，拍板出发喊「ましょう」。"
+    }
+  ],
+  "vocab": [
+    {
+      "id": "n0-v-081",
+      "word": "起きる",
+      "reading": "おきる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vi"
+      ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "起床",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "七時に 起きます",
+        "kana": "しちじに おきます",
+        "zh": "七点起床",
+        "particle": "に"
+      },
+      "forms": {
+        "polite": "起きます",
+        "te": "起きて",
+        "ta": "起きた",
+        "nai": "起きない"
+      }
+    },
+    {
+      "id": "n0-v-082",
+      "word": "寝る",
+      "reading": "ねる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vi"
+      ],
+      "pos_badge_zh": "二类动词（一段·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "睡觉",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "十一時に 寝ます",
+        "kana": "じゅういちじに ねます",
+        "zh": "十一点睡觉",
+        "particle": "に"
+      },
+      "forms": {
+        "polite": "寝ます",
+        "te": "寝て",
+        "ta": "寝た",
+        "nai": "寝ない"
+      }
+    },
+    {
+      "id": "n0-v-083",
+      "word": "見る",
+      "reading": "みる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vt"
+      ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "看",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "映画を 見ます",
+        "kana": "えいがを みます",
+        "zh": "看电影",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "見ます",
+        "te": "見て",
+        "ta": "見た",
+        "nai": "見ない"
+      }
+    },
+    {
+      "id": "n0-v-084",
+      "word": "聞く",
+      "reading": "きく",
+      "pitch": "",
+      "pos": [
+        "v5k",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "听；问",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "音楽を 聞きます",
+        "kana": "おんがくを ききます",
+        "zh": "听音乐",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "聞きます",
+        "te": "聞いて",
+        "ta": "聞いた",
+        "nai": "聞かない"
+      }
+    },
+    {
+      "id": "n0-v-085",
+      "word": "書く",
+      "reading": "かく",
+      "pitch": "",
+      "pos": [
+        "v5k",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "写",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "手紙を 書きます",
+        "kana": "てがみを かきます",
+        "zh": "写信",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "書きます",
+        "te": "書いて",
+        "ta": "書いた",
+        "nai": "書かない"
+      }
+    },
+    {
+      "id": "n0-v-086",
+      "word": "話す",
+      "reading": "はなす",
+      "pitch": "",
+      "pos": [
+        "v5s",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "说话；聊天",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "日本語で 話します",
+        "kana": "にほんごで はなします",
+        "zh": "用日语说",
+        "particle": "で"
+      },
+      "forms": {
+        "polite": "話します",
+        "te": "話して",
+        "ta": "話した",
+        "nai": "話さない"
+      }
+    },
+    {
+      "id": "n0-v-087",
+      "word": "会う",
+      "reading": "あう",
+      "pitch": "",
+      "pos": [
+        "v5u",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "见面",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "友達に 会います",
+        "kana": "ともだちに あいます",
+        "zh": "见朋友",
+        "particle": "に"
+      },
+      "forms": {
+        "polite": "会います",
+        "te": "会って",
+        "ta": "会った",
+        "nai": "会わない"
+      }
+    },
+    {
+      "id": "n0-v-088",
+      "word": "する",
+      "reading": "する",
+      "pitch": "",
+      "pos": [
+        "vs-i",
+        "vt"
+      ],
+      "pos_badge_zh": "三类动词（サ变）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "做",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "勉強を します",
+        "kana": "べんきょうを します",
+        "zh": "做学习",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "します",
+        "te": "して",
+        "ta": "した",
+        "nai": "しない"
+      }
+    },
+    {
+      "id": "n0-v-089",
+      "word": "きのう",
+      "reading": "きのう",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "长音のう"
+      ],
+      "meaning_zh": "昨天",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "昨日 読みました",
+        "kana": "きのう よみました",
+        "zh": "昨天读了"
+      }
+    },
+    {
+      "id": "n0-v-090",
+      "word": "まいにち",
+      "reading": "まいにち",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "每天",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "毎日 七時に 起きます",
+        "kana": "まいにち しちじに おきます",
+        "zh": "每天七点起床"
+      }
+    },
+    {
+      "id": "n0-v-091",
+      "word": "あさ",
+      "reading": "あさ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "早上",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "朝 コーヒーを 飲みます",
+        "kana": "あさ こーひーを のみます",
+        "zh": "早上喝咖啡"
+      }
+    },
+    {
+      "id": "n0-v-092",
+      "word": "よる",
+      "reading": "よる",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "晚上",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "夜 寝ます",
+        "kana": "よる ねます",
+        "zh": "晚上睡觉"
+      }
+    },
+    {
+      "id": "n0-v-093",
+      "word": "しちじ",
+      "reading": "しちじ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "七点",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "七時に 起きます",
+        "kana": "しちじに おきます",
+        "zh": "在七点起床"
+      }
+    },
+    {
+      "id": "n0-v-094",
+      "word": "えいが",
+      "reading": "えいが",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "长音えい"
+      ],
+      "meaning_zh": "电影",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "映画を 見ます",
+        "kana": "えいがを みます",
+        "zh": "看电影"
+      }
+    },
+    {
+      "id": "n0-v-095",
+      "word": "おんがく",
+      "reading": "おんがく",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "拨音ん"
+      ],
+      "meaning_zh": "音乐",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "音楽を 聞きます",
+        "kana": "おんがくを ききます",
+        "zh": "听音乐"
+      }
+    },
+    {
+      "id": "n0-v-096",
+      "word": "いっしょに",
+      "reading": "いっしょに",
+      "pitch": "",
+      "pos": [
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [
+        "促音っ",
+        "拗音しょ"
+      ],
+      "meaning_zh": "一起",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "一緒に 行きましょう",
+        "kana": "いっしょに いきましょう",
+        "zh": "一起去吧"
+      }
+    }
+  ],
+  "kanji": [
+    {
+      "id": "n0-k-17",
+      "character": "見",
+      "strokes": 7,
+      "onyomi": [
+        "ケン"
+      ],
+      "kunyomi": [
+        "みる"
+      ],
+      "meanings": [
+        "看"
+      ],
+      "words": [
+        "見（み）る"
+      ]
+    },
+    {
+      "id": "n0-k-18",
+      "character": "聞",
+      "strokes": 14,
+      "onyomi": [
+        "ブン"
+      ],
+      "kunyomi": [
+        "きく"
+      ],
+      "meanings": [
+        "听；问"
+      ],
+      "words": [
+        "聞（き）く"
+      ]
+    },
+    {
+      "id": "n0-k-19",
+      "character": "書",
+      "strokes": 10,
+      "onyomi": [
+        "ショ"
+      ],
+      "kunyomi": [
+        "かく"
+      ],
+      "meanings": [
+        "写"
+      ],
+      "words": [
+        "書（か）く"
+      ]
+    },
+    {
+      "id": "n0-k-20",
+      "character": "時",
+      "strokes": 10,
+      "onyomi": [
+        "ジ"
+      ],
+      "kunyomi": [
+        "とき"
+      ],
+      "meanings": [
+        "时间；点钟"
+      ],
+      "words": [
+        "七時（しちじ）"
+      ]
+    }
+  ]
+}

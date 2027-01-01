@@ -160,8 +160,8 @@ async function runGenerate(
   reportPath: string,
 ) {
   const unitId = String(flags.get('unit') || '').trim().toUpperCase();
-  if (!/^N[1-5]-\d{2}$/.test(unitId)) {
-    throw new Error('请通过 --unit N4-05 指定有效单元编号。');
+  if (!/^N[0-5]-\d{2}$/.test(unitId)) {
+    throw new Error('请通过 --unit N4-05 或 --unit N0-02 指定有效单元编号。');
   }
   const part = Number(flags.get('part') || 1);
   const focus = typeof flags.get('focus') === 'string' ? (flags.get('focus') as string) : '';

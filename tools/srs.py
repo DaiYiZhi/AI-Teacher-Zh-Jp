@@ -500,11 +500,16 @@ def sync_markdown_docs(root: pathlib.Path, today: dt.date) -> dict[str, str]:
             "| 级别 | 单元数 | 已触达 / 总核词与语法 | 熟练度进度 | 活跃薄弱点 |",
             "| :--- | :---: | :---: | :--- | :---: |",
         ]
-        for lvl in ("N5", "N4", "N3", "N2", "N1"):
+        starting_level = str(ledger.get("config", {}).get("starting_level", "N4")).upper()
+        for lvl in ("N0", "N5", "N4", "N3", "N2", "N1"):
             ls = prog["levels"].get(lvl)
             if not ls:
                 continue
-            tag = "（查漏池）" if lvl == "N5" else ("（当前主线）" if lvl == "N4" else "")
+            tag = (
+                "（当前主线）"
+                if lvl == starting_level
+                else ("（入门先导）" if lvl == "N0" else ("（查漏池）" if lvl == "N5" else ""))
+            )
             bar = render_progress_bar(ls["mastery_pct"])
             lines.append(
                 f"| **{lvl}** {tag} | {ls['started_units']}/{ls['units']} | {ls['seen']} / {ls['core_total']} | `{bar}` {ls['mastery_pct']}% | {ls['weak']} |"

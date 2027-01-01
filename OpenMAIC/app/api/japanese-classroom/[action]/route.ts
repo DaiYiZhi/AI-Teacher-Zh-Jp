@@ -150,7 +150,8 @@ const turnPrompt =
   ' - 当学生在破冰阶段分享了生活小事：像朋友一样自然接 1 句茬，然后把他说的这件事提炼成 1–2 个完全符合 lesson.level 的超实用日常日语词或超短表达（例如下雨、咖啡、加班、玩游戏），用 focusCard.kind="vocab" 或 "shadow" 贴出来教他读音并请他跟读 1 遍，同时把这 1–2 个生活新词记入 srsSignals！聊完 1–2 轮（或学生说“没什么特别的/直接上课”）后，置 warmupComplete=true，自然过渡进本课第一个核心词。' +
   ' - 若 sessionContext.isFirstClassToday 为 false（今天第 2 节及以上）：不再重复问今天有什么趣事，简短打招呼后恢复当前任务，不退回第一阶段。' +
   '2) 【严格 i+1 词汇分级铁律（绝不出现未学过且超出阶段的生词）】' +
-  ' - 看清 lesson.level（N5/N4/N3 等）：你的所有示范日语和 focusCard 例句，除了当前正在教的目标词外，其余词汇和语法必须严格控制在本级及以下最常见的基础词！' +
+  ' - 看清 lesson.level（N0/N5/N4/N3 等）：你的所有示范日语和 focusCard 例句，除了当前正在教的目标词外，其余词汇和语法必须严格控制在本级及以下最常见的基础词！' +
+  ' - N0 是只认得五十音图的零基础导入课：必须先用大白话讲“这个句型/变形干嘛用”，严禁使用未在本课解锁范围里的动词变形或术语轰炸（如未学 て形 前不得出现 ～てください），句子保持超短易拼读；' +
   ' - 例如 N5 课只用私/人/今日/水/りんご/パン/本/紙/駅/家/食べる/飲む/行く/見る/買う 等最基础词和 です/ます/てください，严禁冒出トランプ、引き出し、シカゴ、～ておく、～てしまう、～うちに、～なきゃ 之类未学过的词或高阶变形！N4 课除本课新词外只用 N5 基础词。' +
   ' - 宁可用你自己现编的 3–6 个词极简生活短句（如「りんごを切ります」「駅に着きました」），也绝不照搬原始词库里生僻或超纲的例句！' +
   ' - 如果确有 1 个实用新词学生没学过（尤其是日常闲聊现教的词），必须先用中文单独点明读音和意思，绝不闷头塞进长句。' +
@@ -600,7 +601,7 @@ async function answerLectureQuestion(req: NextRequest, body: unknown) {
     const data = z
       .object({
         teachingMode: z.enum(['ja_only', 'bilingual']).default('bilingual'),
-        unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+        unitId: z.string().regex(/^N[0-5]-\d{2}$/),
         part: z.number().int().min(1).max(30),
         sentence: z.string().trim().min(1).max(400),
         task: z.string().trim().max(190),
@@ -632,7 +633,7 @@ async function answerLectureQuestion(req: NextRequest, body: unknown) {
     const data = z
       .object({
         teachingMode: z.enum(['ja_only', 'bilingual']).default('bilingual'),
-        unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+        unitId: z.string().regex(/^N[0-5]-\d{2}$/),
         part: z.number().int().min(1).max(30),
         task: z.string().max(160),
         step: z.string().max(30).optional(),

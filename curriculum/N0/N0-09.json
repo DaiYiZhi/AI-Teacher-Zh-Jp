@@ -1,0 +1,767 @@
+{
+  "unit_id": "N0-09",
+  "level": "N0",
+  "order": 9,
+  "module_id": "N0-M04",
+  "module_order": 4,
+  "module_title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+  "theme": "て形与三大高频刚需",
+  "title": "万能魔术贴「て形」：四组音变口诀与请求・正在做・动作排队",
+  "featured_grammar": [
+    "て形（万能マジックテープ）",
+    "て形＋ください",
+    "て形＋います",
+    "V1て、V2ます"
+  ],
+  "module": {
+    "id": "N0-M04",
+    "order": 4,
+    "title": "第 4 章 · 揭秘四大动词变形与毕业会师",
+    "overview_zh": "每次只解锁一种变形，且先讲清楚“有了ます形为什么还非学它不可”：依次攻克辞书形、ない形、て形、た形，最后在 N0-10 点亮四变形总表并平滑衔接 N5。",
+    "prerequisites_zh": "已熟练使用「～ます / ません / ました / ませんでした」",
+    "warmup_focus_zh": "先想清楚“我要接什么句型”，再掏出对应连接件；不要死背没有语境的干瘪表格。",
+    "key_distinctions_zh": "区分三类动词；记牢ない形「う→わ」、て形四组音变和「行く→行って」、以及「て→た / で→だ」同步规律。"
+  },
+  "onboarding": {
+    "stage_index": 9,
+    "why_learn_zh": "「て形」是初学者觉得最吓人的名字，但只要记住它就是一块“万能魔术贴”就通透了：日语想说“请帮我……”“我正在……”“先做 A 再做 B”，全都得靠「て形」把动作粘在一起。",
+    "mental_model_zh": "只用 4 句顺口溜搞定一类动词：う・つ・る → って（特例 行く→行って）；む・ぶ・ぬ → んで；く→いて / ぐ→いで；す→して。二类直接去 る 加 て；三类 して / きて。",
+    "unlocked_forms": [
+      "polite_desu",
+      "adj_basic",
+      "existence",
+      "masu_present",
+      "masu_tenses",
+      "dictionary",
+      "nai",
+      "te"
+    ],
+    "unlocked_scope_zh": "ます全时态 + 辞书形 + ない形 + て形（～てください / ～ています / V1て、V2ます）（仍不解锁 た形）",
+    "forbidden_patterns_zh": [
+      "禁止在本课提前考或出现 た形（～たことがあります / ～たあとで）",
+      "禁止一次性堆出 ～てしまう / ～ておく 等 N5 进阶补助动词"
+    ],
+    "pronunciation_focus_zh": "促音「って」（まって・かって・いって）屏气停一拍；浊音「んで」（のんで・よんで）和「いで」（およいで）",
+    "show_full_inflection_board": false,
+    "warmup_examples": [
+      {
+        "ja": "ちょっと まって ください。",
+        "zh": "请稍等一下。",
+        "focus_note_zh": "「待つ」词尾是 つ → 促音「って」，粘上「ください」变成礼貌请求。"
+      },
+      {
+        "ja": "いま、ほんを よんで います。",
+        "zh": "现在正在看书。",
+        "focus_note_zh": "「読む」词尾是 む → 浊拨音「んで」，粘上「います」表示正在进行。"
+      },
+      {
+        "ja": "パンを たべて、えきへ いきます。",
+        "zh": "吃了面包，再去车站。",
+        "focus_note_zh": "二类「食べる」去 る 加 て，像火车挂钩一样串起先后动作。"
+      }
+    ]
+  },
+  "sample_dialogues": {
+    "1": {
+      "title": "教室里的礼貌请求",
+      "scene_zh": "老师和学生用「～てください」发出请求，并顺口说明自己正在做什么。",
+      "lines": [
+        {
+          "speaker": "せんせい",
+          "role": "B",
+          "ja": "まどを 開けて ください。それから、ノートに 名前を 書いて ください。",
+          "kana": "まどを あけて ください。それから、のーとに なまえを かいて ください。",
+          "zh": "请打开窗户，然后在笔记本上写名字。",
+          "grammar_note": "二类「開ける→開けて」，一类「書く→書いて」。",
+          "pattern_badge": "て形+ください",
+          "item_id": "gr-n0-34"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、わかりました。いま 名前を 書いて います。",
+          "kana": "はい、わかりました。いま なまえを かいて います。",
+          "zh": "好的，明白了，我现在正在写名字。",
+          "grammar_note": "「書いて＋います」表示正在进行。",
+          "pattern_badge": "ています",
+          "item_id": "gr-n0-35"
+        },
+        {
+          "speaker": "せんせい",
+          "role": "B",
+          "ja": "ちょっと 待って ください。本も 閉じて ください。",
+          "kana": "ちょっと まって ください。ほんも とじて ください。",
+          "zh": "请稍等一下，也请把书合上。",
+          "grammar_note": "「待つ→待って」停顿一拍。",
+          "pattern_badge": "て形+ください",
+          "item_id": "gr-n0-34"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい。ゆっくり 話して ください。",
+          "kana": "はい。ゆっくり はなして ください。",
+          "zh": "好的，请慢一点说。",
+          "grammar_note": "「話す→話して」。",
+          "pattern_badge": "て形",
+          "item_id": "gr-n0-33"
+        }
+      ]
+    },
+    "2": {
+      "title": "先做什么再做什么",
+      "scene_zh": "两人聊今天的行程安排，用「V1て、V2ます」把几个动作串成一列。",
+      "lines": [
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "リンさんは いま なにを して いますか。",
+          "kana": "りんさんは いま なにを して いますか。",
+          "zh": "林同学现在在做什么？",
+          "grammar_note": "三类动词「する→して＋います」。",
+          "pattern_badge": "ています",
+          "item_id": "gr-n0-35"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "いま、お茶を 飲んで います。それから、本を 読んで、駅へ 行きます。",
+          "kana": "いま、おちゃを のんで います。それから、ほんを よんで、えきへ いきます。",
+          "zh": "现在在喝茶，然后看会书，再去车站。",
+          "grammar_note": "「飲む→飲んで」「読む→読んで」用「で」连接。",
+          "pattern_badge": "V1て、V2ます",
+          "item_id": "gr-n0-36"
+        },
+        {
+          "speaker": "さとう",
+          "role": "B",
+          "ja": "駅で パンを 買って いきますか。",
+          "kana": "えきで ぱんを かって いきますか。",
+          "zh": "会去车站买完面包再走吗？",
+          "grammar_note": "「買う→買って」接后续动作。",
+          "pattern_badge": "V1て、V2ます",
+          "item_id": "gr-n0-36"
+        },
+        {
+          "speaker": "林",
+          "role": "A",
+          "ja": "はい、パンを 買って、学校へ 行って 勉強します。",
+          "kana": "はい、ぱんを かって、がっこうへ いって べんきょうします。",
+          "zh": "是的，买完面包再去学校学习。",
+          "grammar_note": "牢记特例「行く→行って」。",
+          "pattern_badge": "行く→行って",
+          "item_id": "gr-n0-33"
+        }
+      ]
+    }
+  },
+  "contrasts": {
+    "focus_zh": "只用 4 句顺口溜搞定一类动词：う・つ・る → って（特例 行く→行って）；む・ぶ・ぬ → んで；く→いて / ぐ→いで；す→して。二类直接去 る 加 て；三类 して / きて。",
+    "rows": [
+      {
+        "id": "gr-n0-33",
+        "pattern": "て形（万能マジックテープ）",
+        "structure": "一类：う・つ・る→って(行く→行って)｜む・ぶ・ぬ→んで｜く→いて/ぐ→いで｜す→して｜二类：去る+て｜三类：して/きて",
+        "meaning_zh": "用来粘贴请求、进行中与连续动作的连接件",
+        "nuance_zh": "「ぐ」「む・ぶ・ぬ」后面是带浊音的「で」，不是「て」。",
+        "caution_zh": "不要把「行く」写成「いいて」，也不要把「飲む」写成「のんて」。",
+        "example_jp": "かって / のんで / かいて / いって。",
+        "example_zh": "买 / 喝 / 写 / 去（て形连接件）。"
+      },
+      {
+        "id": "gr-n0-34",
+        "pattern": "て形＋ください",
+        "structure": "动词て形 + ください",
+        "meaning_zh": "请（帮我）……",
+        "nuance_zh": "日常点单要东西用名词「をください」；请别人做动作则用「て形＋ください」。",
+        "caution_zh": "不要把礼貌「ます」直接贴在「ください」前说「はなしますください」。",
+        "example_jp": "ゆっくり はなして ください。",
+        "example_zh": "请慢一点说。"
+      },
+      {
+        "id": "gr-n0-35",
+        "pattern": "て形＋います",
+        "structure": "动词て形 + います（否定：ていません）",
+        "meaning_zh": "正在……",
+        "nuance_zh": "现阶段只练最直观的“正在做某事”，结果存续留待 N5 单元展开。",
+        "caution_zh": "不要说「いま ききます」来表达“此刻正在听”。",
+        "example_jp": "いま、おんがくを きいて います。",
+        "example_zh": "现在正在听音乐。"
+      },
+      {
+        "id": "gr-n0-36",
+        "pattern": "V1て、V2ます",
+        "structure": "动作1（て形）、动作2（ます/ました等决定整句时态）",
+        "meaning_zh": "先做 A，再做 B",
+        "nuance_zh": "中间只管贴「て」，不要把前面也写成「ました」。",
+        "caution_zh": "不要把整句全写成「たべます、いきます」。",
+        "example_jp": "ごはんを たべて、がっこうへ いきます。",
+        "example_zh": "吃完饭，然后去学校。"
+      }
+    ]
+  },
+  "counts": {
+    "vocab": 16,
+    "grammar": 4,
+    "kanji": 4
+  },
+  "grammar": [
+    {
+      "id": "gr-n0-33",
+      "title": "て形（万能マジックテープ）",
+      "theme": "动词て形",
+      "structure": "一类：う・つ・る→って(行く→行って)｜む・ぶ・ぬ→んで｜く→いて/ぐ→いで｜す→して｜二类：去る+て｜三类：して/きて",
+      "connection_matrix": [
+        {
+          "pos": "促音组",
+          "rule": "かう→かって / まつ→まって / かえる→かえって（⚠️ いく→いって）"
+        },
+        {
+          "pos": "浊音・其他组",
+          "rule": "のむ→のんで / かく→かいて / およぐ→およいで / はなす→はなして"
+        },
+        {
+          "pos": "二类 & 三类",
+          "rule": "たべる→たべて / みる→みて｜する→して / くる→きて"
+        }
+      ],
+      "meaning_zh": "用来粘贴请求、进行中与连续动作的连接件",
+      "explanation_zh": "别把它当成语法噩梦，「て形」就是为了让动词能往后粘积木。先对照声音记住四组，尤其是「行く」唯一特例促音「行って」。",
+      "usage_note_zh": "「ぐ」「む・ぶ・ぬ」后面是带浊音的「で」，不是「て」。",
+      "example_jp": "かって / のんで / かいて / いって。",
+      "example_zh": "买 / 喝 / 写 / 去（て形连接件）。",
+      "common_mistake_zh": "不要把「行く」写成「いいて」，也不要把「飲む」写成「のんて」。",
+      "memory_tip_zh": "读出节奏就会背：う・つ・る→って，む・ぶ・ぬ→んで，く→いて，ぐ→いで，す→して。"
+    },
+    {
+      "id": "gr-n0-34",
+      "title": "て形＋ください",
+      "theme": "请求表达",
+      "structure": "动词て形 + ください",
+      "connection_matrix": [
+        {
+          "pos": "请等/请写",
+          "rule": "まって ください / かいて ください"
+        },
+        {
+          "pos": "对比ない形",
+          "rule": "请做：て形+ください vs 请别做：ない形+でください"
+        }
+      ],
+      "meaning_zh": "请（帮我）……",
+      "explanation_zh": "上一课刚学会“请不要做（ない形＋でください）”，这一课立刻配上它的反义搭档“请做（て形＋ください）”！",
+      "usage_note_zh": "日常点单要东西用名词「をください」；请别人做动作则用「て形＋ください」。",
+      "example_jp": "ゆっくり はなして ください。",
+      "example_zh": "请慢一点说。",
+      "common_mistake_zh": "不要把礼貌「ます」直接贴在「ください」前说「はなしますください」。",
+      "memory_tip_zh": "请做用「て」，请别做用「ないで」。"
+    },
+    {
+      "id": "gr-n0-35",
+      "title": "て形＋います",
+      "theme": "进行持续",
+      "structure": "动词て形 + います（否定：ていません）",
+      "connection_matrix": [
+        {
+          "pos": "正在进行",
+          "rule": "いま ほんを よんで います。"
+        },
+        {
+          "pos": "没在做",
+          "rule": "いま べんきょうして いません。"
+        }
+      ],
+      "meaning_zh": "正在……",
+      "explanation_zh": "还记得存在动词「います（在）」吗？动作粘上「て形」再挂上「います」，意思就是“这个动作正在进行中”。",
+      "usage_note_zh": "现阶段只练最直观的“正在做某事”，结果存续留待 N5 单元展开。",
+      "example_jp": "いま、おんがくを きいて います。",
+      "example_zh": "现在正在听音乐。",
+      "common_mistake_zh": "不要说「いま ききます」来表达“此刻正在听”。",
+      "memory_tip_zh": "「て形＋います」＝正在现场直播这个动作。"
+    },
+    {
+      "id": "gr-n0-36",
+      "title": "V1て、V2ます",
+      "theme": "连续动作",
+      "structure": "动作1（て形）、动作2（ます/ました等决定整句时态）",
+      "connection_matrix": [
+        {
+          "pos": "先后串联",
+          "rule": "おきて、みずを のみます。"
+        },
+        {
+          "pos": "看句尾定时间",
+          "rule": "ほんを よんで、ねました。（过去）"
+        }
+      ],
+      "meaning_zh": "先做 A，再做 B",
+      "explanation_zh": "中文只要一直用逗号排下去，日语却要把前面的动作都粘上「て形」，只留最后一个动作决定整句话是今天还是昨天。",
+      "usage_note_zh": "中间只管贴「て」，不要把前面也写成「ました」。",
+      "example_jp": "ごはんを たべて、がっこうへ いきます。",
+      "example_zh": "吃完饭，然后去学校。",
+      "common_mistake_zh": "不要把整句全写成「たべます、いきます」。",
+      "memory_tip_zh": "火车头（句尾）管时间和礼貌，前面车厢全靠「て」挂钩。"
+    }
+  ],
+  "vocab": [
+    {
+      "id": "n0-v-129",
+      "word": "買う",
+      "reading": "かう",
+      "pitch": "",
+      "pos": [
+        "v5u",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "买（って组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "パンを 買って",
+        "kana": "ぱんを かって",
+        "zh": "买面包",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "買います",
+        "te": "買って",
+        "ta": "買った",
+        "nai": "買わない"
+      }
+    },
+    {
+      "id": "n0-v-130",
+      "word": "待つ",
+      "reading": "まつ",
+      "pitch": "",
+      "pos": [
+        "v5t",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "等（って组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ちょっと 待って",
+        "kana": "ちょっと まって",
+        "zh": "等一下",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "待ちます",
+        "te": "待って",
+        "ta": "待った",
+        "nai": "待たない"
+      }
+    },
+    {
+      "id": "n0-v-131",
+      "word": "行く",
+      "reading": "いく",
+      "pitch": "",
+      "pos": [
+        "v5k-s",
+        "vi"
+      ],
+      "pos_badge_zh": "一类动词（五段·自动·特例）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "去（⚠️特例行って）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "駅へ 行って",
+        "kana": "えきへ いって",
+        "zh": "去车站",
+        "particle": "へ"
+      },
+      "forms": {
+        "polite": "行きます",
+        "te": "行って",
+        "ta": "行った",
+        "nai": "行かない"
+      }
+    },
+    {
+      "id": "n0-v-132",
+      "word": "飲む",
+      "reading": "のむ",
+      "pitch": "",
+      "pos": [
+        "v5m",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "喝（んで组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "お茶を 飲んで",
+        "kana": "おちゃを のんで",
+        "zh": "喝茶",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "飲みます",
+        "te": "飲んで",
+        "ta": "飲んだ",
+        "nai": "飲まない"
+      }
+    },
+    {
+      "id": "n0-v-133",
+      "word": "読む",
+      "reading": "よむ",
+      "pitch": "",
+      "pos": [
+        "v5m",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "读（んで组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "本を 読んで",
+        "kana": "ほんを よんで",
+        "zh": "读书",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "読みます",
+        "te": "読んで",
+        "ta": "読んだ",
+        "nai": "読まない"
+      }
+    },
+    {
+      "id": "n0-v-134",
+      "word": "書く",
+      "reading": "かく",
+      "pitch": "",
+      "pos": [
+        "v5k",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "写（いて组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "名前を 書いて",
+        "kana": "なまえを かいて",
+        "zh": "写名字",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "書きます",
+        "te": "書いて",
+        "ta": "書いた",
+        "nai": "書かない"
+      }
+    },
+    {
+      "id": "n0-v-135",
+      "word": "話す",
+      "reading": "はなす",
+      "pitch": "",
+      "pos": [
+        "v5s",
+        "vt"
+      ],
+      "pos_badge_zh": "一类动词（五段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "说（して组）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ゆっくり 話して",
+        "kana": "ゆっくり はなして",
+        "zh": "慢慢说",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "話します",
+        "te": "話して",
+        "ta": "話した",
+        "nai": "話さない"
+      }
+    },
+    {
+      "id": "n0-v-136",
+      "word": "食べる",
+      "reading": "たべる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vt"
+      ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "吃（二类去る+て）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ごはんを 食べて",
+        "kana": "ごはんを たべて",
+        "zh": "吃饭",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "食べます",
+        "te": "食べて",
+        "ta": "食べた",
+        "nai": "食べない"
+      }
+    },
+    {
+      "id": "n0-v-137",
+      "word": "開ける",
+      "reading": "あける",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vt"
+      ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "打开（二类）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "まどを 開けて",
+        "kana": "まどを あけて",
+        "zh": "打开窗户",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "開けます",
+        "te": "開けて",
+        "ta": "開けた",
+        "nai": "開けない"
+      }
+    },
+    {
+      "id": "n0-v-138",
+      "word": "閉じる",
+      "reading": "とじる",
+      "pitch": "",
+      "pos": [
+        "v1",
+        "vt"
+      ],
+      "pos_badge_zh": "二类动词（一段·他动）",
+      "cluster": "核心动作（动词）",
+      "phonetic_notes": [],
+      "meaning_zh": "合上；关上（二类）",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "本を 閉じて",
+        "kana": "ほんを とじて",
+        "zh": "合上书",
+        "particle": "を"
+      },
+      "forms": {
+        "polite": "閉じます",
+        "te": "閉じて",
+        "ta": "閉じた",
+        "nai": "閉じない"
+      }
+    },
+    {
+      "id": "n0-v-139",
+      "word": "いま",
+      "reading": "いま",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "时间词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "现在",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "今 読んで います",
+        "kana": "いま よんで います",
+        "zh": "现在正在读"
+      }
+    },
+    {
+      "id": "n0-v-140",
+      "word": "まど",
+      "reading": "まど",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "窗户",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "まどを 開けて",
+        "kana": "まどを あけて",
+        "zh": "开窗户",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-141",
+      "word": "ドア",
+      "reading": "どあ",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [],
+      "meaning_zh": "门",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ドアを 開けて",
+        "kana": "どあを あけて",
+        "zh": "开门",
+        "particle": "を"
+      }
+    },
+    {
+      "id": "n0-v-142",
+      "word": "ノート",
+      "reading": "のーと",
+      "pitch": "",
+      "pos": [
+        "n"
+      ],
+      "pos_badge_zh": "名词",
+      "cluster": "高频核心词（名词/寒暄）",
+      "phonetic_notes": [
+        "长音ノー"
+      ],
+      "meaning_zh": "笔记本",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "ノートに 書いて",
+        "kana": "のーとに かいて",
+        "zh": "写在笔记本上",
+        "particle": "に"
+      }
+    },
+    {
+      "id": "n0-v-143",
+      "word": "それから",
+      "reading": "それから",
+      "pitch": "",
+      "pos": [
+        "conj"
+      ],
+      "pos_badge_zh": "接续词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "然后；接着",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "それから 帰ります",
+        "kana": "それから かえります",
+        "zh": "然后回家"
+      }
+    },
+    {
+      "id": "n0-v-144",
+      "word": "少し",
+      "reading": "すこし",
+      "pitch": "",
+      "pos": [
+        "adv"
+      ],
+      "pos_badge_zh": "副词",
+      "cluster": "常用功能词（指示/时间/助词）",
+      "phonetic_notes": [],
+      "meaning_zh": "稍微；一点",
+      "meanings_en": [],
+      "clean_collocation": {
+        "ja": "少し 待って ください",
+        "kana": "すこし まって ください",
+        "zh": "请稍等一下"
+      }
+    }
+  ],
+  "kanji": [
+    {
+      "id": "n0-k-29",
+      "character": "開",
+      "strokes": 12,
+      "onyomi": [
+        "カイ"
+      ],
+      "kunyomi": [
+        "あける"
+      ],
+      "meanings": [
+        "打开"
+      ],
+      "words": [
+        "開（あ）ける"
+      ]
+    },
+    {
+      "id": "n0-k-30",
+      "character": "買",
+      "strokes": 12,
+      "onyomi": [
+        "バイ"
+      ],
+      "kunyomi": [
+        "かう"
+      ],
+      "meanings": [
+        "买"
+      ],
+      "words": [
+        "買（か）う"
+      ]
+    },
+    {
+      "id": "n0-k-31",
+      "character": "今",
+      "strokes": 4,
+      "onyomi": [
+        "コン"
+      ],
+      "kunyomi": [
+        "いま"
+      ],
+      "meanings": [
+        "现在"
+      ],
+      "words": [
+        "今（いま）"
+      ]
+    },
+    {
+      "id": "n0-k-32",
+      "character": "少",
+      "strokes": 4,
+      "onyomi": [
+        "ショウ"
+      ],
+      "kunyomi": [
+        "すこし"
+      ],
+      "meanings": [
+        "少；一点"
+      ],
+      "words": [
+        "少（すこ）し"
+      ]
+    }
+  ]
+}

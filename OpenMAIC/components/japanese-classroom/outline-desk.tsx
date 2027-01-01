@@ -25,7 +25,7 @@ import { readOutlineFile } from '@/lib/japanese-classroom/outline-file';
 import { curriculumImport } from '@/lib/japanese-classroom/curriculum-import';
 import { applyGuide, parseCurriculumGuide } from '@/lib/japanese-classroom/curriculum-guide';
 
-const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1'] as const;
+const LEVELS = ['N0', 'N5', 'N4', 'N3', 'N2', 'N1'] as const;
 
 export function OutlineDesk({
   current,
@@ -379,7 +379,7 @@ export function OutlineDesk({
                     }`}
                   >
                     {lvl}
-                    {lvl === 'N5' ? ' 查漏' : lvl === 'N4' ? ' 主线' : ''}
+                    {lvl === 'N0' ? ' 入门' : lvl === 'N5' ? ' 查漏' : lvl === 'N4' ? ' 主线' : ''}
                   </button>
                 ))}
               </div>

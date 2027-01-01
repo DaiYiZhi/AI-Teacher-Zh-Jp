@@ -506,21 +506,47 @@ export async function renderLectureHandoutPdf(course: LectureCourse, woff2: Uint
     y += 32;
   }
 
-  // 1. Inflection Warmup Matrix
-  sectionTitle('STEP 0', '前置变形唤醒表（ます形 / て形 / た形 / ない形）');
-  for (const row of course.warmup.inflectionTable.slice(0, 5)) {
-    ensureRoom(22);
-    text(`${row.word}（${row.reading}）`, left, y, 10.5, 'ja', 0.06);
-    text(row.badgeZh, left + 128, y, 9, 'zh', 0.32);
-    text(
-      `${row.forms.polite}  /  ${row.forms.te}  /  ${row.forms.ta}  /  ${row.forms.nai}`,
-      left + 252,
-      y,
-      10,
-      'ja',
-      0.12,
-    );
-    y += 17;
+  // 1. Inflection Warmup Matrix (or Beginner Onboarding Guide for N0-01..N0-09)
+  const warmupBoard =
+    course.warmup.inflectionTable.length === 0
+      ? course.program?.topology?.warmupDiscourseBoard || course.warmup.onboardingBoard
+      : undefined;
+  if (warmupBoard) {
+    sectionTitle('STEP 0', '零基础导入导学（本讲干嘛用 & 核心积木）');
+    for (const tipLine of wrapLines(warmupBoard.registerTipZh, body - 6, 9.5, 'zh')) {
+      ensureRoom(15);
+      text(tipLine, left, y, 9.5, 'zh', 0.25);
+      y += 14;
+    }
+    y += 4;
+    for (const p of warmupBoard.paragraphs) {
+      ensureRoom(32);
+      text(p.ja, left + 6, y, 10.5, 'ja', 0.06);
+      y += 14.5;
+      const note = p.focusNoteZh ? `${p.zh}（${p.focusNoteZh}）` : p.zh;
+      for (const nLine of wrapLines(note, body - 12, 9.2, 'zh')) {
+        ensureRoom(14);
+        text(nLine, left + 6, y, 9.2, 'zh', 0.28);
+        y += 13.5;
+      }
+      y += 3;
+    }
+  } else {
+    sectionTitle('STEP 0', '前置变形唤醒表（ます形 / て形 / た形 / ない形）');
+    for (const row of course.warmup.inflectionTable.slice(0, 5)) {
+      ensureRoom(22);
+      text(`${row.word}（${row.reading}）`, left, y, 10.5, 'ja', 0.06);
+      text(row.badgeZh, left + 128, y, 9, 'zh', 0.32);
+      text(
+        `${row.forms.polite}  /  ${row.forms.te}  /  ${row.forms.ta}  /  ${row.forms.nai}`,
+        left + 252,
+        y,
+        10,
+        'ja',
+        0.12,
+      );
+      y += 17;
+    }
   }
   y += 6;
 

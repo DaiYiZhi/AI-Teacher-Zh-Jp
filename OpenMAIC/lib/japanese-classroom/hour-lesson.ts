@@ -430,7 +430,7 @@ export function makeUnitLesson(
       unitId: unit.unit_id,
       part,
       partCount: count,
-      passThreshold: unit.level === 'N5' ? 75 : 80,
+      passThreshold: unit.level === 'N0' ? 70 : unit.level === 'N5' ? 75 : 80,
       goals: [
         ('用日语完成「' + focus + '」，能说明接续、语境并独立改写。').slice(0, 215),
         (
@@ -445,7 +445,13 @@ export function makeUnitLesson(
             ? '通过后继续本单元第 ' + (part + 1) + ' 课。'
             : '本课综合复用前面学过的内容。'),
       ],
-      guardrails: commonLimits,
+      guardrails: unit.onboarding
+        ? [
+            ...commonLimits,
+            `已解锁范围：${unit.onboarding.unlocked_scope_zh}`,
+            `严禁超前：${unit.onboarding.forbidden_patterns_zh.join('；')}`,
+          ]
+        : commonLimits,
       dueReviews,
     },
     {
