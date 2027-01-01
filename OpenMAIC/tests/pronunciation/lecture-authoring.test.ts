@@ -49,6 +49,56 @@ const make = (action: string, body: object) =>
     { params: Promise.resolve({ action }) },
   );
 describe('AI classroom authoring', () => {
+  it('writes context gaps, rejecting clues that reveal the missing word or its reading', () => {
+    const slot = slots.find((s) => s.kind === 'word' && s.drill.term === '機械')!;
+    const data = {
+      n: slot.n,
+      ja: '駅の機械で切符を買います。',
+      key: '機械',
+      say: 'お金を入れると切符が出ます。',
+      zh: '放入钱后会出票。',
+      why: '用机器买票。',
+      wrong: ['今朝', '薄い'],
+    };
+    const item = acceptActivity(local, slot, data, new Set());
+    expect(item).toMatchObject({
+      accept: ['機械', 'きかい'],
+      prompt: { ja: '駅の（　）で切符を買います。' },
+      wordClue: { ja: data.say, zh: data.zh },
+    });
+    expect(item).not.toHaveProperty('choices');
+    for (const say of ['機械を入れます。', 'きかいです。', '正しい言葉を選んでください。']) {
+      expect(typeof acceptActivity(local, slot, { ...data, say }, new Set())).toBe('string');
+    }
+  });
+  it('turns cached word choices into blanks without changing the lesson cache or reading out old clues', () => {
+    const slot = slots.find((s) => s.kind === 'word' && s.drill.term === '機械')!;
+    const cached = {
+      ...slot.drill,
+      ai: true,
+      accept: ['機械'],
+      prompt: { ja: '駅の（　）で切符を買います。', zh: '用机器买票。请选择正确的词。' },
+      instructionJa: '正しい答えを選びましょう。',
+      choices: ['機械', '昨日', '薄い'],
+    };
+    const c: LectureCourse = {
+      ...local,
+      aiEnhanced: true,
+      program: { version: 2, groups: [], retries: {}, tasks: { [cached.id]: cached } },
+    };
+    const before = lessonVersion(c);
+    const slide = buildLectureSlides(c).find((s) => question(s)?.id === cached.id)!;
+    expect(question(slide)).toMatchObject({
+      prompt: { ja: cached.prompt.ja },
+      accept: ['機械', 'きかい'],
+    });
+    expect(question(slide)?.choices).toBeUndefined();
+    expect(question(slide)?.prompt.zh).not.toMatch(/选择|机器/);
+    expect(JSON.stringify(slide.cues[0])).not.toMatch(/選|选择|機械|机器|きかい/);
+    expect(slide.cues[1].jaOnlyText).toContain('駅の機械で切符を買います。');
+    expect(cached.choices).toHaveLength(3);
+    expect(lessonVersion(c)).toBe(before);
+  });
   it('has writable objectives for every teaching unit and every grammar retry', () => {
     let lessons = 0;
     for (const u of catalog.filter((x: { order: number }) => x.order > 0)) {

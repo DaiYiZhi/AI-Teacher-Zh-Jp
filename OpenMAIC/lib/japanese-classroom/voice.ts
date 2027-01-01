@@ -52,6 +52,7 @@ export interface SubtitleSegment {
 }
 
 export interface SpeakCallbacks {
+  opening?: PreparedOpening;
   /** Replay at a different rate must not reuse a normal-speed recording. */
   skipPrebake?: boolean;
   /** Fired right when a chunk begins playing (sample-aligned on Web Audio timeline) */
@@ -1167,6 +1168,39 @@ function waitPauseMs(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function localChunkOptions(prefs: ClassroomVoicePrefs, heavy: boolean) {
+  return {
+    firstChunkMax: heavy ? 24 : 28,
+    maxChunk: heavy ? 48 : 52,
+    minMerge: heavy ? 8 : 10,
+    calmTone: prefs.calmTone !== false,
+  };
+}
+
+export type PreparedOpening = { key: string; audio: Blob };
+
+function openingKey(chunk: SpeechLine, prefs: ClassroomVoicePrefs) {
+  return JSON.stringify([chunk.text, chunk.lang, chunk.rateScale, prefs]);
+}
+
+// Warm only the first phrase, in memory. Never start a paid synthesis or evict a GPU model.
+export async function prepareLocalOpening(
+  lines: SpeechLine[],
+  prefs: ClassroomVoicePrefs,
+  signal: AbortSignal,
+): Promise<PreparedOpening | undefined> {
+  const { services, personal } = useTeacherDefaults.getState();
+  if (prefs.engine !== 'local' || (services.tts && !personal.tts)) return;
+  const chunk = speechChunksWithPrebake(lines, localChunkOptions(prefs, false))[0];
+  if (
+    !chunk ||
+    isHeavyLocalGpuVoice(chunk.lang === 'ja' ? prefs.jaVoice : prefs.zhVoice) ||
+    getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole)
+  ) return;
+  const audio = await synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal, chunk.rateScale);
+  if (!signal.aborted) return { key: openingKey(chunk, prefs), audio };
+}
+
 async function synthesizeLocalChunk(
   text: string,
   lang: 'ja' | 'zh',
@@ -2070,12 +2104,7 @@ export async function speak(
     hasJaLine &&
     localVoiceBackendGroup(prefs.zhVoice) !== localVoiceBackendGroup(prefs.jaVoice);
 
-  const chunks = chunkLines(
-    lines,
-    usesLocalGpuHeavy
-      ? { firstChunkMax: 24, maxChunk: 48, minMerge: 8, calmTone: prefs.calmTone !== false }
-      : { firstChunkMax: 28, maxChunk: 52, minMerge: 10, calmTone: prefs.calmTone !== false },
-  );
+  const chunks = chunkLines(lines, localChunkOptions(prefs, usesLocalGpuHeavy));
   if (chunks.length === 0) return;
 
   const allLocalPrebaked = !callbacks?.skipPrebake && chunks.every((c) =>
@@ -2099,6 +2128,8 @@ export async function speak(
     (chunk) => {
       const prebaked = !callbacks?.skipPrebake && getActivePrebakedBlob(chunk.lang, chunk.text, chunk.voiceRole);
       if (prebaked) return Promise.resolve(prebaked);
+      if (callbacks?.opening && callbacks.opening.key === openingKey(chunk, prefs))
+        return Promise.resolve(callbacks.opening.audio);
       return synthesizeLocalChunk(chunk.text, chunk.lang, prefs, signal, chunk.rateScale);
     },
     { ...queueOpts, ...guard },

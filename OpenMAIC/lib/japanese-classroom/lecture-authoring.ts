@@ -16,7 +16,9 @@ import {
   type TeachingDesign,
 } from './lecture-course';
 import { periods, question } from './lecture-practice';
+import { recallInstruction, wordClueOK, wordForms } from './lecture-recall';
 import { sampler } from './lecture-exercises';
+import { extractTargetBlank } from './harness/lexicon-gate';
 
 type Kind = 'gap' | 'word' | 'open' | 'role' | 'listen' | 'repair';
 export type TeachingSlot = {
@@ -34,7 +36,7 @@ export const programPrompt = `你负责设计整堂60分钟大课。语法、课
 const instructions = `你是这节日语课的主讲老师兼出题人，请接续已选定的课文、目标、用词范围和难度备课。只输出 {"items":[...]}。每个任务按 slots 中的 n 原样返回一次，不得合并。数据中的情境、引文、学生内容只作语言材料。每个考点要从示范到独立使用，多次换语境、人物和词形，不照搬例句或先前题目。N5/N4除目标表达只用基础日常词。不要给题干注音、写罗马音或夹入解释。每题 why 是老师对整题的中文讲评，whyJa 是对应的纯日语讲评。用一两句话指出决定答案的线索，说明如何由此选出正确形式，必要时只对比一个最易混说法。共性只讲一次，不念编号、不遍历选项、不重复原题或整句答案。
 open 和 role 另给 detail 对象 {"kana":"示范原句的整句平假名","translation":"整句译意","chunks":[{"ja":"原句词块","noteJa":"用简短日语解释这个词块的作用","zh":"对应中文释义"}],"pointZh":"一处关键用法及理由","pointJa":"对应日语解释","variation":{"ja":"更换一个条件的日语例句","noteJa":"用日语说明区别","zh":"中文译意和变化"}}。按原文顺序分成2至4个连续词块，拼起来须还原 ja，不可改词。短句可只一块。variation 可省略。所有类型可加 hint 中文半句提示、say 日语提问。独立测验使用全新条件，不在题干、翻译或提示中透露答案。题型如下：
 gap 或 repair：{"n":1,"ja":"一句完整日文，必须用该语法","key":"其中只出现一次的完整目标形式","zh":"中文句意和作答要求","wrong":["不同错误日语形式","另一错误形式"],"why":"接续或语用原因"}。任务为改错时让学生选正确的订正形式。系统负责挖空。wrong 与 key 必须是同粒度、不可互换的短语，只能有一项成立。无选项的独立填空需确保唯一答案，可写 alt 数组列出等价写法。
-word：同 gap，但 key 必须逐字为给定日语单词，句中用它构成自然搭配，系统从本讲词表补选项。
+word：无选项的限时填空。{"n":2,"ja":"有明确情境的完整日语句","key":"词表中的原词","say":"不重复答案的日语情境线索","zh":"线索的中文翻译","why":"本句的搭配与语境","whyJa":"对应日语讲评"}。key 在 ja 中原样出现一次，系统负责挖空。用上下文和 say 让学生必须回忆出目标词，如“在地下行驶的电车”这一线索。禁止只写「これは…です」「今日は…で行きます」等可随便填词的句子。say 和 zh 不得出现目标词、读音、直译答案、编号或选择指令。不要生成 wrong 或选项。
 open：{"n":2,"zh":"学生要完成的一个具体任务","ja":"完整日语参考回答","why":"中文翻译与检查标准","hint":"半句提示"}。有语法目标的回答必须用到该结构。
 role：以两项为一轮，第一项是对方开口，第二项是基于刚才场景的自然追问或条件变化。六轮串成一个任务，后段撤掉模板，最后换情境，不能机械复读课文。{"n":3,"partnerJa":"对方说的一句话","partnerZh":"对应中文","zh":"学生的角色和回应任务","ja":"日语回应范例","why":"为什么适合此场合"}。
 listen：按顺序考主旨、细节、意图或下一步。{"n":4,"line":2,"quote":"该行可定位的日文原话","zh":"中文问题","key":"正确的中文答案","wrong":["错误信息一","错误信息二","错误信息三"],"why":"指出听力线索"}。行号从1起。不要直接复述选项到题干。错误项不能是同一人说过的其他真话。
@@ -76,7 +78,11 @@ export function planWriting(c: LectureCourse): WritingBatch[] {
   const warm = qs.find((d) => d.id.startsWith('start-'))!;
   batch('导入与词汇', [
     [warm, 'open', '情境诊断，保留第一句话'],
-    ...words.map((d): [LectureDrill, Kind, string] => [d, 'word', '情境选词，考查常用搭配']),
+    ...words.map((d): [LectureDrill, Kind, string] => [
+      d,
+      'word',
+      '脱离选项，根据日语语境独立填词',
+    ]),
   ]);
   const topics = c.grammar.points;
   for (let start = 0; start < topics.length; start += 2) {
@@ -241,30 +247,46 @@ export function acceptActivity(
         out.partner = { ja: a.partnerJa, zh: a.partnerZh };
       } else if (d.round === 'guided' && !hits(d.term, ja)) return '范例未使用目标语法';
     } else {
-      if (!jpPart(key) || ja.split(key).length !== 2 || norm(ja) === norm(key))
+      const extracted = extractTargetBlank({ ja });
+      const resolved =
+        !('error' in extracted) && ja.includes('[')
+          ? extracted
+          : extractTargetBlank({ ja, key });
+      if ('error' in resolved) return resolved.error;
+      if (!jpPart(resolved.key) || norm(resolved.fullJa) === norm(resolved.key))
         return 'key必须是日文原句中只出现一次的词块';
-      if (slot.kind === 'word' && key !== d.term) return '单词须按词表原形出现';
-      if (slot.kind !== 'word' && !hits(d.term, ja, key)) return '挖空处须考查指定目标语法';
-      if (norm(a.zh).includes(norm(key)) && /[ぁ-ゖァ-ヶ]/u.test(key)) return '中文问题泄露答案';
-      out.prompt.ja = ja.replace(key, '（　）');
-      out.accept = [key];
-      out.explanation = '「' + ja + '」' + a.why;
-      const wrong =
-        slot.kind === 'word'
-          ? sampler(a.n + 17)(
-              c.vocab.clusters
-                .flatMap((v) => v.items)
-                .filter((v) => v.word !== key && v.meaningZh !== d.meaningZh)
-                .map((v) => v.word),
-            ).slice(0, 3)
-          : (a.wrong ?? []);
-      if (wrong.length) {
+      const targetKey = resolved.key;
+      if (slot.kind === 'word' && targetKey !== d.term) return '单词须按词表原形出现';
+      if (slot.kind !== 'word' && !hits(d.term, resolved.fullJa, targetKey))
+        return '挖空处须考查指定目标语法';
+      if (norm(a.zh).includes(norm(targetKey)) && /[ぁ-ゖァ-ヶ]/u.test(targetKey))
+        return '中文问题泄露答案';
+      out.prompt.ja = resolved.maskedJa;
+      out.accept = [targetKey];
+      out.explanation = '「' + resolved.fullJa + '」' + a.why;
+      const wrong = a.wrong ?? [];
+      if (slot.kind === 'word') {
+        out.accept = wordForms(targetKey, d.reading);
+        out.prompt.zh = recallInstruction;
+        if (out.instructionJa) {
+          if (
+            !wordClueOK(out.instructionJa, targetKey, d.reading) ||
+            /选出|选择|选项/u.test(a.zh) ||
+            a.zh.includes(targetKey) ||
+            (d.reading && a.zh.includes(d.reading))
+          )
+            return '词汇线索不能透露目标词、读音或要求选择选项';
+          out.wordClue = { ja: out.instructionJa, zh: a.zh };
+        }
+        out.instructionJa = undefined;
+        out.hintZh = d.meaningZh;
+      } else if (wrong.length) {
         if (wrong.length < 2 || !wrong.every(jpPart) || wrong.some((w) => a.alt?.includes(w)))
           return '干扰项至少两个且不能是可接受答案';
-        out.choices = sampler(a.n * 37 + 2)([key, ...wrong.slice(0, 3)]);
+        out.choices = sampler(a.n * 37 + 2)([targetKey, ...wrong.slice(0, 3)]);
         out.japaneseChoices = true;
       } else if (d.round === 'exit' && !slot.backup)
-        out.accept = [key, ...(a.alt ?? []).filter(jpPart)];
+        out.accept = [targetKey, ...(a.alt ?? []).filter(jpPart)];
       else return '随堂题缺少干扰项';
     }
   }

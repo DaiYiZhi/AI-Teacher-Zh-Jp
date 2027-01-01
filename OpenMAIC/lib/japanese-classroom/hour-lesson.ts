@@ -22,6 +22,40 @@ const line = (ja: string, kana: string, zh: string, speaker = '', itemId?: strin
   itemId,
 });
 
+function stratifiedVocabPortion<T extends { cluster?: string; pos?: string[] }>(
+  items: T[],
+  part: number,
+  count: number,
+): T[] {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.cluster || item.pos?.[0] || 'other';
+    const list = buckets.get(key);
+    if (list) list.push(item);
+    else buckets.set(key, [item]);
+  }
+  const result: T[] = [];
+  let remainderCursor = 0;
+  for (const group of buckets.values()) {
+    const len = group.length;
+    const base = Math.floor(len / count);
+    const rem = len % count;
+    let start = 0;
+    let end = 0;
+    for (let p = 0; p < count; p++) {
+      const size = base + ((p - remainderCursor + count) % count < rem ? 1 : 0);
+      if (p === part - 1) {
+        end = start + size;
+        break;
+      }
+      start += size;
+    }
+    if (end > start) result.push(...group.slice(start, end));
+    if (rem > 0) remainderCursor = (remainderCursor + rem) % count;
+  }
+  return result;
+}
+
 export function splitUnit(unit: WorkspaceUnitFile, part: Part) {
   const count = partCount(unit.counts);
   if (!Number.isInteger(part) || part < 1 || part > count) throw new RangeError('课次超出单元范围');
@@ -33,7 +67,7 @@ export function splitUnit(unit: WorkspaceUnitFile, part: Part) {
   }
   // A single construction gets a second session on contrast and transfer.
   let grammar = unit.grammar.length === 1 ? unit.grammar : portion(unit.grammar);
-  let vocab = portion(unit.vocab);
+  let vocab = stratifiedVocabPortion(unit.vocab, part, count);
   if (unit.unit_id === 'N5-01') {
     // The introduction dialogue uses わたし. Keep the dictionary's formal reading in the source.
     vocab = vocab.map((v) => (v.word === '私' ? { ...v, reading: 'わたし' } : v));

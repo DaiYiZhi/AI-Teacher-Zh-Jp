@@ -64,7 +64,7 @@ export function AnswerPanel({
   const taskNote = japaneseReason(d, guide);
   const noteJa = taskNote || point?.aiTipJa;
   const gloss = japanese && !taskNote && point?.aiTipJa ? point.aiTipTranslationZh : reason;
-  const translation = guide?.translation || line?.zh;
+  const translation = guide?.translation || d.live?.translation || line?.zh;
   const kana = guide?.kana || line?.kana || (sentence === d.term ? d.reading : undefined);
   const hasText = !!sentence;
   const showKey = d.accept.length > 1 || !d.accept.includes(sentence);

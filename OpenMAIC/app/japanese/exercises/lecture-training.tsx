@@ -1,10 +1,22 @@
 'use client';
 
 import { AnswerPanel, type ReferenceAudio } from './answer-panel';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { classroomKey } from '@/lib/classroom-path';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
+import { classroomKey, isSharedClassroom } from '@/lib/classroom-path';
+import { withLivePages, type Observation } from '@/lib/japanese-classroom/lecture-director';
+import type { ClassroomVoicePrefs } from '@/lib/japanese-classroom/voice';
+import { useLectureDirector } from './use-lecture-director';
 import { JapaneseText } from '@/components/japanese-classroom/reading';
-import { takeDictation } from '@/lib/japanese-classroom/client';
+import { isWordGap } from '@/lib/japanese-classroom/lecture-recall';
+import { useLectureResponse, type ClosingBell } from './use-lecture-response';
 import { checkAnswer } from '@/lib/japanese-classroom/study';
 import type {
   LectureCourse,
@@ -35,8 +47,10 @@ export function useLectureTraining(
   course: LectureCourse,
   base: LectureSlide[],
   index: number,
-  move: (i: number) => void,
+  navigate: (i: number) => void,
   active: boolean,
+  voice: ClassroomVoicePrefs,
+  local: boolean,
 ) {
   const version = useMemo(() => lessonVersion(course), [course]);
   const [state, save] = useState<{ version: string; log: PracticeLog }>({
@@ -45,9 +59,28 @@ export function useLectureTraining(
   });
   const [storageError, fail] = useState(false);
   const log = useMemo(() => (version === state.version ? state.log : emptyLog()), [state, version]);
-  const slides = useMemo(
+  const [style, setStyle] = useState<'solo' | 'group' | 'timed'>('solo');
+  const presenting = style !== 'solo';
+  const aiEnabled =
+    state.version === version &&
+    (log.directorEnabled ?? (!!course.aiEnhanced && !isSharedClassroom()));
+  const enabled = aiEnabled && !presenting;
+  const director = useLectureDirector(version, enabled && active, voice, local);
+  const { cancel, take } = director;
+  const move = useCallback(
+    (i: number) => {
+      cancel();
+      navigate(i);
+    },
+    [navigate, cancel],
+  );
+  const prepared = useMemo(
     () => addEnrichment(course, withRetries(course, base, log.answers), log.extras),
     [course, base, log.answers, log.extras],
+  );
+  const slides = useMemo(
+    () => (presenting ? prepared : withLivePages(prepared, log.live)),
+    [prepared, presenting, log.live],
   );
   const slide = slides[index] ?? slides[0];
   const stage = period(slide);
@@ -70,11 +103,9 @@ export function useLectureTraining(
         fail(true);
       }
       save({ version, log: next });
-      const pos = addEnrichment(
-        course,
-        withRetries(course, base, next.answers),
-        next.extras,
-      ).findIndex((s) => s.id === next.position);
+      const restored = addEnrichment(course, withRetries(course, base, next.answers), next.extras);
+      const pos = withLivePages(restored, next.live).findIndex((s) => s.id === next.position);
+      setStyle('solo');
       move(Math.max(0, pos));
     });
     return () => window.cancelAnimationFrame(frame);
@@ -103,8 +134,21 @@ export function useLectureTraining(
   }, [slide.id, state.version, active, update, version]);
   const [paused, pause] = useState(false);
   const [idle, setIdle] = useState(false);
-  const [style, mode] = useState<'solo' | 'group' | 'timed'>('solo');
-  const presenting = style !== 'solo';
+  function mode(next: typeof style) {
+    const target = next === 'solo' ? withLivePages(prepared, log.live) : prepared;
+    const id = question(slide)?.live ? slides[index + 1]?.id : slide.id;
+    move(
+      Math.max(
+        0,
+        target.findIndex((s) => s.id === id),
+      ),
+    );
+    setStyle(next);
+  }
+  function toggleDirector() {
+    cancel();
+    update((l) => ({ ...l, directorEnabled: !aiEnabled, recent: [] }));
+  }
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     if (paused || !active || state.version !== version) return;
@@ -145,10 +189,14 @@ export function useLectureTraining(
         if (prev && prev.mark !== 'group' && prev.mark !== 'shown') return l;
         return {
           ...l,
+          recent:
+            enabled && stage < 6 && attempt.mark !== 'shown' && attempt.mark !== 'group'
+              ? [...(l.recent ?? []), d.id].slice(-5)
+              : l.recent,
           answers: { ...l.answers, [d.id]: { ...attempt, hint: attempt.hint || !!prev } },
         };
       }),
-    [update],
+    [update, enabled, stage],
   );
   const current = useRef({ log, style, index, slides });
   useEffect(() => {
@@ -157,14 +205,20 @@ export function useLectureTraining(
   const turn = useCallback(
     (next: number) => {
       const { log, style, index, slides } = current.current;
-      if (next === index + 1) {
+      if (next === index + 1 && slides[next]) {
+        const insertion = take(slides, index, log);
+        if (insertion) {
+          update((l) => ({ ...l, live: [...(l.live ?? []), insertion] }));
+          navigate(next);
+          return;
+        }
         const extra = extraCount(slides, index, log, style === 'timed');
         if (extra)
           update((l) => ({ ...l, extras: { ...l.extras, [period(slides[index])]: extra } }));
-      }
-      move(next);
+      } else cancel();
+      navigate(next);
     },
-    [move, update],
+    [navigate, update, take, cancel],
   );
   const [resumeQuestion, redo] = useState('');
   const [confirming, confirmReset] = useState(false);
@@ -172,7 +226,10 @@ export function useLectureTraining(
     confirmReset(false);
     redo('');
     move(0);
-    save({ version, log: { ...emptyLog(), seen: { [base[0].id]: true } } });
+    save({
+      version,
+      log: { ...emptyLog(), directorEnabled: log.directorEnabled, seen: { [base[0].id]: true } },
+    });
   };
 
   const answerFor = (id: string) =>
@@ -185,9 +242,19 @@ export function useLectureTraining(
     (d: LectureDrill) => update((l) => ({ ...l, hints: { ...l.hints, [d.id]: true } })),
     [update],
   );
-  const submit = (d: LectureDrill, a: Attempt) => {
+  const submit = (d: LectureDrill, a: Observation) => {
+    const attempt = { ...a, hint: a.hint || !!log.hints?.[d.id] || !!log.answers[d.id] };
+    if (director.observe(course, slides, index, log, attempt)) {
+      update((l) => ({
+        ...l,
+        decisions: { ...l.decisions, [stage]: [...(l.decisions?.[stage] ?? []), d.id] },
+      }));
+    }
+    // Start the follow-up while the learner compares their answer. Only self-assessment
+    // commits the first personal attempt or schedules the regular retry.
+    if (attempt.mark === 'submitted') return;
     redo('');
-    record(d, { ...a, hint: a.hint || !!log.hints?.[d.id] });
+    record(d, attempt);
   };
 
   const jump = (id: string) => {
@@ -219,6 +286,11 @@ export function useLectureTraining(
     confirming,
     confirmReset,
     presenting,
+    directorEnabled: enabled,
+    aiEnabled,
+    directorStatus: director.status,
+    opening: director.opening,
+    toggleDirector,
     style,
     mode,
     setPlaying,
@@ -238,7 +310,8 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
   }, [stage]);
   const elapsed = log.seconds.reduce((a, b) => a + b, 0);
   const pending = run.slides.filter(
-    (s) => period(s) === stage && question(s) && !log.answers[question(s)!.id],
+    (s) =>
+      period(s) === stage && question(s) && !question(s)?.bonus && !log.answers[question(s)!.id],
   ).length;
   return (
     <section className={styles.trainingNav} aria-label="本讲进度">
@@ -286,6 +359,21 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
           </select>
         </label>
         <span>
+          <button
+            type="button"
+            aria-label={run.presenting ? 'AI 助教' : '实时教学'}
+            disabled={!run.ready}
+            aria-pressed={run.aiEnabled}
+            title={
+              run.presenting
+                ? '自动核对答案，开启 AI 后会把需要复核的填词和自由回答交给模型。'
+                : '开启后会自动将本题与本讲最近五次个人作答交给教学模型，复核不同填法，可能产生调用费用。关闭后保留已讲内容。'
+            }
+            onClick={run.toggleDirector}
+          >
+            {run.presenting ? 'AI 助教' : '实时教学'} ·{' '}
+            {run.aiEnabled ? run.directorStatus || '开' : '关'}
+          </button>{' '}
           {run.style === 'timed'
             ? '板书 ' + (run.slides.indexOf(run.slide) + 1)
             : run.presenting
@@ -335,19 +423,34 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
           </button>
         ))}
       </div>
-      {question(run.slide)?.bonus && (
+      {question(run.slide)?.live ? (
         <div className={styles.extraInfo}>
-          本环节提前完成，试试换个场景。
+          根据本讲作答生成 · 不计成绩
           <button
             type="button"
             onClick={() => {
               stop();
-              run.move(run.slides.findIndex((s) => period(s) > stage));
+              run.move(run.slides.indexOf(run.slide) + 1);
             }}
           >
-            跳过拓展
+            返回原教案
           </button>
         </div>
+      ) : (
+        question(run.slide)?.bonus && (
+          <div className={styles.extraInfo}>
+            本环节提前完成，试试换个场景。
+            <button
+              type="button"
+              onClick={() => {
+                stop();
+                run.move(run.slides.findIndex((s) => period(s) > stage));
+              }}
+            >
+              跳过拓展
+            </button>
+          </div>
+        )
       )}
       {run.storageError && <div role="alert">浏览器无法保存练习，请在本页完成。</div>}
       {log.seconds[stage] > periods[stage][1] * 60 && pending > 0 && (
@@ -362,36 +465,50 @@ export function TrainingQuestion({
   run,
   stop,
   advance,
+  retry,
   course,
   audio,
-  show = false,
+  bell,
+  answerSeconds = secondsForAnswer(d),
+  clocked = false,
+  answering = false,
   suspended = false,
   allowVoice = true,
+  focusIndex,
   onGrade,
 }: {
   drill: LectureDrill;
   run: Training;
   stop: () => void;
   advance: () => void;
+  retry: (id: string) => void;
   course: LectureCourse;
   audio: ReferenceAudio;
-  show?: boolean;
+  bell?: Ref<ClosingBell>;
+  answerSeconds?: number;
+  clocked?: boolean;
+  answering?: boolean;
   suspended?: boolean;
   allowVoice?: boolean;
+  focusIndex?: number;
   onGrade?: (d: LectureDrill, ok: boolean, answer: string) => void;
 }) {
   const { presenting } = run;
   const submitted = run.answerFor(d.id);
-  const prior = presenting && submitted?.mark !== 'group' ? undefined : submitted;
-  const [value, setValue] = useState('');
+  const prior =
+    run.style === 'timed' || (presenting && submitted?.mark !== 'group') ? undefined : submitted;
+  const gap = isWordGap(d);
+  const { value, setValue, recording, dictate, error, judgment, assess, reset } =
+    useLectureResponse(d, audio.teachingMode, presenting, run.aiEnabled, suspended || run.paused);
   const [hint, setHint] = useState(!!run.log.hints?.[d.id]);
   const [compare, compareNow] = useState(false);
-  const [recording, record] = useState(false);
-  const [error, message] = useState('');
   const [elapsed, elapsedSet] = useState(0);
-  const ctl = useRef<AbortController | null>(null),
-    finish = useRef<(() => void) | null>(null);
-  const shown = !!prior || compare || show;
+  // Model review can finish after the learner has turned live teaching off.
+  const recordAttempt = useRef(run.record);
+  useEffect(() => {
+    recordAttempt.current = run.record;
+  }, [run.record]);
+  const shown = !!prior || compare || !!judgment;
   const isExit = d.round === 'exit';
   const held = run.paused || suspended || shown;
   useEffect(() => {
@@ -401,49 +518,46 @@ export function TrainingQuestion({
     }, 1000);
     return () => window.clearInterval(interval);
   }, [held, run.idle]);
-  useEffect(() => {
-    if (suspended) {
-      ctl.current?.abort();
-      record(false);
-    }
-    return () => ctl.current?.abort();
-  }, [suspended]);
-  async function dictate() {
-    if (recording) {
-      finish.current?.();
-      return;
-    }
-    stop();
-    message('');
-    record(true);
-    const controller = new AbortController();
-    ctl.current = controller;
-    try {
-      const text = await takeDictation(
-        controller.signal,
-        (fn) => {
-          finish.current = fn ?? null;
-        },
-        'ja',
-      );
-      if (!controller.signal.aborted) setValue((v) => (v + text).slice(0, 450));
-    } catch {
-      if (!controller.signal.aborted) message('语音转写未完成，可以直接输入。');
-    } finally {
-      if (!controller.signal.aborted) record(false);
-    }
+  function closeAnswer() {
+    return assess((result, answer) => {
+      if (presenting) {
+        if (run.style === 'group' && answer && !submitted)
+          recordAttempt.current(d, { mark: 'group', answer: '' });
+        return;
+      }
+      const mark =
+        result === 'empty' || result === 'unclear'
+          ? 'shown'
+          : result === 'correct'
+            ? 'correct'
+            : 'wrong';
+      recordAttempt.current(d, { mark, answer, hint });
+      if (mark !== 'shown') onGrade?.(d, mark === 'correct', answer);
+    });
   }
+  useImperativeHandle(bell, () => ({ close: closeAnswer }));
   function commit(mark: Mark) {
     stop();
     if (mark === 'group' && submitted) {
       compareNow(true);
       return;
     }
-    run.record(d, { mark, answer: value.trim(), hint: hint || show });
+    run.record(d, { mark, answer: presenting ? '' : value.trim(), hint });
     if (mark === 'wrong' || mark === 'correct') onGrade?.(d, mark === 'correct', value.trim());
   }
   const choices = d.choices;
-  const answer = presenting ? '' : (prior?.answer ?? value);
+  const answer = presenting ? value : (prior?.answer ?? value);
+  const canRespond = !presenting || clocked || run.style === 'timed';
+  const status =
+    judgment &&
+    {
+      pending: '助教正在核对回答…',
+      empty: '助教 · 未收到回答',
+      correct: presenting ? '助教 · 有正确回答' : hint ? '助教 · 提示后答对' : '助教 · 回答正确',
+      different: '助教 · 与目标词不同',
+      wrong: presenting ? '助教 · 没有正确回答' : '助教 · 还需练习',
+      unclear: '助教 · 待核对，不计错',
+    }[judgment.result];
   const help =
     d.hintZh ??
     (d.testsReading
@@ -454,19 +568,57 @@ export function TrainingQuestion({
   return (
     <div className={styles.bigQuizBox} data-task={d.id}>
       <div className={styles.taskMeta}>
-        {d.ai && <span>AI 编写</span>}
-        <span>{d.open ? '独立表达 · 对照自评' : choices ? '选择题' : '填空题'}</span>
+        {d.ai && <span>{d.live ? '实时生成' : 'AI 编写'}</span>}
         <span>
-          建议 {secondsForAnswer(d)} 秒 ·{' '}
-          {elapsed >= secondsForAnswer(d) ? '可以继续思考' : time(elapsed)}
+          {d.open
+            ? presenting
+              ? '自由回答'
+              : '独立表达 · 对照自评'
+            : choices
+              ? '选择题'
+              : '填空题'}
         </span>
+        {clocked || judgment ? (
+          <span>{shown ? '已公布答案' : `限时回答 · ${answerSeconds} 秒`}</span>
+        ) : (
+          <span>
+            建议 {answerSeconds} 秒 · {elapsed >= answerSeconds ? '可以继续思考' : time(elapsed)}
+          </span>
+        )}
       </div>
       {(d.audioOnly || d.listening) && !shown && (
         <small>点击上方「开始授课」或「继续授课」播放录音。播放结束后可再次点击重听。</small>
       )}
-      {run.style === 'timed' && !shown && (
-        <small>按建议时间留出练习，随后自动讲评。此模式不记个人成绩。</small>
+      {(clocked || run.style === 'timed') && !shown && (
+        <small>
+          时间到自动公布答案。
+          {presenting
+            ? choices
+              ? '不记个人成绩。'
+              : '可分行记录多人回答，不记个人成绩。'
+            : '可在倒计时结束前修改。'}
+        </small>
       )}
+      {gap && d.wordClue && (
+        <div className={styles.liveLine}>
+          <div lang="ja">
+            <JapaneseText text={d.wordClue.ja} />
+          </div>
+          {(audio.teachingMode === 'bilingual' || audio.showTranslation) && (
+            <small>{d.wordClue.zh}</small>
+          )}
+        </div>
+      )}
+      {d.live?.board.map((line, i) => (
+        <div key={i} className={styles.liveLine} data-focused={focusIndex === i}>
+          <div lang="ja">
+            <JapaneseText text={line.ja} />
+          </div>
+          {(audio.teachingMode === 'bilingual' || audio.showTranslation) && (
+            <small>{line.zh}</small>
+          )}
+        </div>
+      ))}
       {d.partner && (
         <div className={styles.bigQuizStemJa} lang="ja">
           <JapaneseText text={d.partner.ja} />
@@ -478,7 +630,9 @@ export function TrainingQuestion({
           {d.testsReading || isExit ? d.prompt.ja : <JapaneseText text={d.prompt.ja} />}
         </div>
       )}
-      <div className={styles.bigQuizPrompt}>{d.prompt.zh}</div>
+      {((!d.live && !gap) || audio.teachingMode === 'bilingual' || audio.showTranslation) && (
+        <div className={styles.bigQuizPrompt}>{d.prompt.zh}</div>
+      )}
       {choices ? (
         <div className={styles.bigChoicesGrid}>
           {choices.map((v, i) => (
@@ -486,7 +640,7 @@ export function TrainingQuestion({
               key={i}
               type="button"
               className={styles.bigChoiceCard}
-              disabled={shown || presenting}
+              disabled={shown || !canRespond || run.paused || suspended}
               data-selected={answer === v}
               data-revealed={shown && d.accept.includes(v)}
               aria-pressed={answer === v}
@@ -503,19 +657,28 @@ export function TrainingQuestion({
             </button>
           ))}
         </div>
-      ) : !presenting && !shown ? (
+      ) : canRespond && !shown ? (
         <textarea
           className={styles.taskInput}
           lang="ja"
           maxLength={450}
           rows={d.open ? 2 : 1}
+          disabled={recording || run.paused || suspended}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={d.open ? '用日语说或写，提交后对照示范自评' : '输入答案，再提交核对'}
+          placeholder={
+            clocked || run.style === 'timed'
+              ? '输入回答，到时自动核对'
+              : d.open
+                ? '用日语说或写，提交后对照示范自评'
+                : '输入答案，再提交核对'
+          }
           aria-label="我的日语答案"
         />
       ) : answer ? (
-        <p>我的回答　{answer}</p>
+        <p>
+          {presenting ? '收到的回答' : '我的回答'}　{answer}
+        </p>
       ) : null}
       {error && <p role="alert">{error}</p>}
       {hint && !shown && !presenting && !isExit && (
@@ -524,20 +687,33 @@ export function TrainingQuestion({
       {shown && (
         <div className={styles.bigRevealExplain} role="status">
           <strong>
-            {prior?.mark === 'correct'
-              ? prior.hint
-                ? '提示后答对'
-                : '回答正确'
-              : prior?.mark === 'wrong'
-                ? '本次答错'
-                : prior?.mark === 'group'
-                  ? '全班已核对'
-                  : prior?.mark === 'again'
-                    ? '需要加练'
-                    : prior?.mark === 'self'
-                      ? '已自评'
-                      : '对照示范'}
+            {status ??
+              (prior?.mark === 'correct'
+                ? prior.hint
+                  ? '提示后答对'
+                  : '回答正确'
+                : prior?.mark === 'wrong'
+                  ? '本次答错'
+                  : prior?.mark === 'group'
+                    ? '全班已核对'
+                    : prior?.mark === 'again'
+                      ? '需要加练'
+                      : prior?.mark === 'self'
+                        ? '已自评'
+                        : '对照示范')}
           </strong>
+          {judgment?.note && (
+            <>
+              {audio.teachingMode === 'ja_only' && (
+                <div lang="ja">
+                  <JapaneseText text={judgment.note.noteJa} />
+                </div>
+              )}
+              {(audio.teachingMode === 'bilingual' || audio.showTranslation) && (
+                <div>{judgment.note.noteZh}</div>
+              )}
+            </>
+          )}
           <AnswerPanel
             key={audio.teachingMode}
             course={course}
@@ -547,7 +723,9 @@ export function TrainingQuestion({
             version={run.version}
             stop={stop}
           />
-          {d.open && <small>核对意思、接续和场合，等价表达也可以。自评不计作机器评分。</small>}
+          {d.open && !judgment && (
+            <small>核对意思、接续和场合，等价表达也可以。自评不计作机器评分。</small>
+          )}
         </div>
       )}
       {shown && answer.trim() && !presenting && (
@@ -567,11 +745,10 @@ export function TrainingQuestion({
           <button
             type="button"
             onClick={() => {
-              stop();
-              run.retry(d.id);
+              retry(d.id);
               setHint(true);
               compareNow(false);
-              setValue('');
+              reset();
             }}
           >
             重新作答（已看过讲解）
@@ -592,6 +769,13 @@ export function TrainingQuestion({
               继续下一页
             </button>
           )
+        ) : clocked ? (
+          !choices &&
+          allowVoice && (
+            <button type="button" disabled={!answering} onClick={() => void dictate()}>
+              {recording ? '结束录音' : '语音回答'}
+            </button>
+          )
         ) : presenting ? (
           <button type="button" onClick={() => commit('group')}>
             全班已答，开始讲评
@@ -606,14 +790,24 @@ export function TrainingQuestion({
               onClick={() => {
                 if (d.open) {
                   stop();
+                  run.record(d, { mark: 'submitted', answer: value.trim(), hint });
                   compareNow(true);
+                } else if (gap) {
+                  stop();
+                  void closeAnswer();
                 } else commit(checkAnswer(d, value) ? 'correct' : 'wrong');
               }}
             >
               {d.open ? '提交并对照' : '提交答案'}
             </button>
-            {d.open && allowVoice && (
-              <button type="button" onClick={() => void dictate()}>
+            {(d.open || gap) && allowVoice && (
+              <button
+                type="button"
+                onClick={() => {
+                  stop();
+                  void dictate();
+                }}
+              >
                 {recording ? '结束录音' : '语音作答'}
               </button>
             )}

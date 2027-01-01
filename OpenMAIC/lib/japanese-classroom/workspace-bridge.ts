@@ -1,4 +1,9 @@
 import { makeUnitLesson, partCount, splitUnit } from './hour-lesson';
+import {
+  compileArtifactToTutorLesson,
+  partitionSignature,
+  readHarnessArtifact,
+} from './harness';
 import { createHash } from 'node:crypto';
 import {
   applyGuide,
@@ -396,7 +401,7 @@ export async function loadWorkspaceUnit(
 
   const dueHints = due ? mapDueHints(due.selected) : [];
   const initial = buildInstantUnitLesson(unit, dueHints, part);
-  const instantLesson = compiled ? applyGuide(initial, compiled.guide, part) : initial;
+  let instantLesson = compiled ? applyGuide(initial, compiled.guide, part) : initial;
   if (
     compiled &&
     ((unitId === 'N5-01' && part === 1) || (unitId === 'N4-01' && part === 2)) &&
@@ -405,6 +410,24 @@ export async function loadWorkspaceUnit(
     instantLesson.sections[4].examples = compiled.guide.lines;
   }
   const scope = splitUnit(unit, part);
+  let hasAiArtifact = false;
+  if (mode === 'owner') {
+    const sig = partitionSignature({
+      unitId: unit.unit_id,
+      part,
+      grammarIds: scope.grammar.map((g) => g.id),
+      vocabIds: scope.vocab.map((v) => v.id),
+    });
+    const artifact = await readHarnessArtifact(unit.unit_id, part, sig);
+    if (artifact) {
+      try {
+        instantLesson = compileArtifactToTutorLesson(artifact, unit, instantLesson, dueHints);
+        hasAiArtifact = true;
+      } catch {
+        // Keep the deterministic local unit lesson if a saved artifact cannot compile cleanly.
+      }
+    }
+  }
 
   // A single part is the boundary for both re-preparation and saved courses.
   const outlineText = [
@@ -436,6 +459,7 @@ export async function loadWorkspaceUnit(
     unit,
     guideDigest: compiled?.digest,
     partTitles: compiled?.guide.parts.map((p) => p.title),
+    hasAiArtifact,
     dueReviews: dueHints,
     outlineText,
     instantLesson,

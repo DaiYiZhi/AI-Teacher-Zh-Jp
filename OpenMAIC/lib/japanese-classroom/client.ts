@@ -210,6 +210,7 @@ export async function fetchWorkspaceUnit(
   unit: WorkspaceUnitMeta & { grammar: unknown[]; vocab: unknown[] };
   guideDigest?: string;
   partTitles?: string[];
+  hasAiArtifact?: boolean;
   dueReviews: DueReviewHint[];
   outlineText: string;
   instantLesson: Lesson;

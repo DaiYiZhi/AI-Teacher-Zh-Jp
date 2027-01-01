@@ -151,37 +151,35 @@ export function OutlineDesk({
 
   function startUnit(unitId: string, withAiRewrite: boolean, lessonPart = part) {
     void work(
-      withAiRewrite ? `AI 结合到期复习重编 ${unitId}` : `正在打开 ${unitId}`,
+      withAiRewrite ? `AI Harness 生成 ${unitId} 第 ${lessonPart} 讲` : `正在打开 ${unitId}`,
       async (signal) => {
-        const loaded = await fetchWorkspaceUnit(unitId, signal, lessonPart);
-        signal.throwIfAborted();
-        let material: Lesson = loaded.instantLesson;
         if (withAiRewrite) {
-          material = await askTeacher<Lesson>(
-            'lesson',
+          const gen = await askTeacher<{ notice: string; aiFailed?: boolean }>(
+            'lecture-script',
             {
-              course: loaded.instantLesson.title,
-              selected: {
-                title: loaded.instantLesson.title,
-                focus: loaded.instantLesson.goals[0],
-                anchor: loaded.unit.unit_id,
-              },
-              outline: loaded.outlineText,
-              unitId: loaded.unit.unit_id,
+              unitId,
               part: lessonPart,
-              level: loaded.unit.level,
-              dueReviews: loaded.dueReviews,
+              engine: 'ai',
+              fullPrep: true,
+              harness: true,
+              stream: true,
+              force: true,
             },
             signal,
+            { onProgress: setBusy },
           );
-          material = pacePreparedLesson(material, loaded.instantLesson);
+          signal.throwIfAborted();
+          if (gen.aiFailed) {
+            throw new Error(gen.notice || 'AI Harness 生成课程失败，请检查模型配置后重试。');
+          }
         }
+        const loaded = await fetchWorkspaceUnit(unitId, signal, lessonPart);
         signal.throwIfAborted();
         await openWorkspaceUnitLesson({
           unitId: loaded.unit.unit_id,
           title: loaded.unit.title,
           outlineText: loaded.outlineText,
-          material,
+          material: loaded.instantLesson,
           replaceMaterial: withAiRewrite,
         });
         close();

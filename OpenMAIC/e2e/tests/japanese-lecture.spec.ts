@@ -173,6 +173,144 @@ test('classroom waits for personal answers, interleaves a new retry and keeps pa
   }
 });
 
+test('personal live teaching inserts on a safe turn, restores the page and leaves the original deck intact', async ({
+  page,
+}) => {
+  const seen: Record<string, unknown>[] = [];
+  const sounds: string[] = [];
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'jp-classroom-voice-prefs-v3',
+      JSON.stringify({ jaVoice: 'jf_alpha', showLiveTranslation: false }),
+    ),
+  );
+  await page.route('**/api/pronunciation/local/reference', (r) => {
+    const form = r.request().postDataBuffer()!.toString('utf8');
+    expect(form).toMatch(/name="language"\r\n\r\nja/);
+    sounds.push(form.match(/name="referenceText"\r\n\r\n([^\r]+)/)?.[1] ?? '');
+    return r.fulfill({ body: localSegment(), contentType: 'audio/wav' });
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/api/japanese-classroom/lecture-ask', async (route) => {
+    seen.push(route.request().postDataJSON());
+    await gate;
+    await route
+      .fulfill({
+        json: {
+          result: {
+            action: 'repair',
+            board: [
+              { ja: '名詞の後に気をつけましょう。', zh: '留意名词后面的形式。' },
+              { ja: '今日は休みなんです。', zh: '今天休息。' },
+              { ja: '今日は休むんです。', zh: '今天要休息。' },
+            ],
+            question: { ja: '明日はどうして来られないんですか。', zh: '明天为什么不能来？' },
+            example: { ja: '明日は試験なんです。', zh: '明天有考试。' },
+            reason: {
+              ja: '試験は名詞ですから、なんですを使います。',
+              zh: '考试是名词，接「なんです」。',
+            },
+          },
+        },
+      })
+      .catch(() => {});
+  });
+  await page.goto(lesson);
+  const jump = page.getByLabel('板书目录');
+  await expect(button(page, '下一页')).toBeEnabled();
+  const toggle = button(page, '实时教学');
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+  await jump.selectOption('work-variant-0-gr-n4-235');
+  await page.locator('[data-task] button[data-selected]').filter({ hasText: 'だん' }).click();
+  await button(page, '提交答案').click();
+  await expect.poll(() => seen.length).toBe(1);
+  expect(seen[0]).toMatchObject({
+    direct: true,
+    teachingMode: 'ja_only',
+    current: { mark: 'wrong' },
+  });
+  await button(page, '下一页').click();
+  const anchor = await jump.inputValue();
+  const original = await jump.evaluate(
+    (s: HTMLSelectElement) => s.options[s.selectedIndex + 1].value,
+  );
+  release();
+  await expect(toggle).toContainText('已备好');
+  await expect(jump).toHaveValue(anchor);
+  await expect.poll(() => sounds.length).toBe(1);
+  await button(page, '下一页').click();
+  const live = page.locator('[data-task^="live-"]');
+  await expect(live).toContainText('名詞');
+  await expect(live).not.toContainText('試験');
+  await expect(live).not.toContainText('留意名词');
+  await button(page, '继续授课').click();
+  await expect.poll(() => sounds.some((s) => s.includes('明日'))).toBe(true);
+  expect(sounds.filter((s) => s.includes('名詞'))).toHaveLength(1);
+  expect(sounds.some((s) => s.includes('試験'))).toBe(false);
+  await page.getByLabel('我的日语答案').fill('明日は仕事なんです。');
+  await button(page, '提交并对照').click();
+  await button(page, '能独立表达').click();
+  await expect(live).toContainText('試験');
+  await page.reload();
+  await expect(live).toContainText('明日は仕事なんです。');
+  await button(page, '返回原教案').click();
+  await expect(jump).toHaveValue(original);
+  await page.getByLabel('授课方式').selectOption('group');
+  await expect(jump).toHaveValue(original);
+  await expect(jump.locator('[value^="work-live-"]')).toHaveCount(0);
+  await page.getByLabel('授课方式').selectOption('solo');
+  await expect(jump).toHaveValue(original);
+  await button(page, '重新练习').click();
+  await button(page, '清除本轮并重练').click();
+  await expect(jump.locator('[value^="work-live-"]')).toHaveCount(0);
+  expect(seen).toHaveLength(1);
+});
+
+test('a free response triggers one decision before self-assessment and turning it off cancels insertion', async ({
+  page,
+}) => {
+  let decisions = 0;
+  await page.route('**/api/japanese-classroom/lecture-ask', async (r) => {
+    expect(r.request().postDataJSON()).toMatchObject({
+      direct: true,
+      current: { mark: 'submitted', answer: '財布を忘れたんです。' },
+    });
+    decisions++;
+    await r.fulfill({
+      json: {
+        result: {
+          action: 'dialogue',
+          board: [],
+          question: { ja: 'どこに忘れたんですか。', zh: '忘在哪里了？' },
+          example: { ja: '家に忘れたんです。', zh: '忘家里了。' },
+          reason: { ja: '場所は「に」で言います。', zh: '用「に」表示遗忘的地点。' },
+        },
+      },
+    });
+  });
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  const toggle = button(page, '实时教学');
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+  const jump = page.getByLabel('板书目录');
+  await jump.selectOption('work-talk-0-gr-n4-235');
+  await page.getByLabel('我的日语答案').fill('財布を忘れたんです。');
+  await button(page, '提交并对照').click();
+  await expect(toggle).toContainText('已备好');
+  await button(page, '还需练习').click();
+  await toggle.click();
+  await button(page, '下一页').click();
+  await expect(jump).toHaveValue(/^work-follow-0-/);
+  await expect(jump.locator('[value^="work-live-"]')).toHaveCount(0);
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(jump).toHaveValue(/^work-follow-0-/);
+  expect(decisions).toBe(1);
+});
+
 function localSegment() {
   const wav = Buffer.alloc(44 + 16000 * 2 * 0.65);
   wav.write('RIFF');
@@ -190,6 +328,53 @@ function localSegment() {
 
   return wav;
 }
+
+test('lecture timing persists, keeps the running countdown and delays the next board', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ body: wav, contentType: 'audio/wav' }),
+  );
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  const settings = button(page, '时长设置');
+  const seconds = page.getByLabel('答题倒计时', { exact: true });
+  const gap = page.getByLabel('板书切换延迟', { exact: true });
+  await settings.click();
+  await seconds.fill('4');
+  await gap.fill('4.5');
+  await button(page, '保存').click();
+  await page.reload();
+  await expect(button(page, '下一页')).toBeEnabled();
+  await settings.click();
+  await expect(seconds).toHaveValue('4');
+  await expect(gap).toHaveValue('4.5');
+  await settings.click();
+  const jump = page.getByLabel('板书目录');
+  const id = await jump.locator('option[value^="work-word-sense-"]').first().getAttribute('value');
+  await jump.selectOption(id!);
+  await button(page, '继续授课').click();
+  await expect(page.getByText('限时回答 · 剩余 4 秒')).toBeVisible({ timeout: 9000 });
+  await settings.click();
+  await seconds.fill('20');
+  await button(page, '保存').click();
+  await expect(page.getByText('限时回答 · 4 秒')).toBeVisible();
+  await expect(page.getByText('助教 · 未收到回答')).toBeVisible({ timeout: 6000 });
+  const revealed = Date.now();
+  await expect(jump).not.toHaveValue(id!, { timeout: 9000 });
+  expect(Date.now() - revealed).toBeGreaterThanOrEqual(4000);
+  await expect(page.getByText('限时回答 · 20 秒')).toBeVisible();
+  await button(page, '暂停授课').click();
+  await settings.click();
+  await button(page, '恢复默认').click();
+  await page.reload();
+  await expect(button(page, '下一页')).toBeEnabled();
+  await settings.click();
+  await expect(seconds).toHaveValue('');
+  await expect(gap).toHaveValue('');
+  await expect(page.locator('[data-task]')).toContainText('建议 12 秒');
+});
 
 test('timed projection waits for a classroom response before explaining and advancing', async ({
   page,
@@ -213,13 +398,152 @@ test('timed projection waits for a classroom response before explaining and adva
   await page.getByLabel('授课方式').selectOption('timed');
   await button(page, '继续授课').click();
   await expect(page.getByText(/全班练习 · 剩余/)).toBeVisible({ timeout: 9000 });
+  await expect(page.locator('[data-task] button[data-selected]')).toHaveCount(0);
+  await page.getByLabel('我的日语答案').fill('道\nきかい');
   await expect(page.locator('[data-task]').getByText(/参考答案/)).toHaveCount(0);
   await expect(page.locator('[data-task]').getByText(/参考答案/)).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('助教 · 有正确回答')).toBeVisible();
   await expect(selector).not.toHaveValue(item!, { timeout: 9000 });
   await button(page, '暂停授课').click();
   await page.getByLabel('授课方式').selectOption('solo');
   await selector.selectOption('slide-summary');
   await expect(page.getByText(/个人作答 0\//)).toBeVisible();
+});
+
+test('personal vocabulary reveals on the bell while the AI checks an alternative, and resumes the prepared deck', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  const spoken: string[] = [];
+  await page.route('**/api/pronunciation/local/reference', (r) => {
+    const data = r.request().postDataBuffer()!.toString('utf8');
+    spoken.push(data.match(/name="referenceText"\r\n\r\n([^\r]+)/)?.[1] ?? '');
+    return r.fulfill({ body: wav, contentType: 'audio/wav' });
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reviews = 0;
+  await page.route('**/api/japanese-classroom/lecture-ask', async (r) => {
+    const data = r.request().postDataJSON();
+    if (data.direct) return r.fulfill({ json: { result: { action: 'continue' } } });
+    expect(data).toMatchObject({
+      judge: true,
+      kind: 'word',
+      answer: 'マシン',
+      teachingMode: 'ja_only',
+      classroom: false,
+    });
+    reviews++;
+    await gate;
+    await r.fulfill({
+      json: {
+        result: { verdict: 'correct', noteJa: 'マシンも使えます。', noteZh: '也可使用外来语。' },
+      },
+    });
+  });
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  const toggle = button(page, '实时教学');
+  if ((await toggle.getAttribute('aria-pressed')) === 'false') await toggle.click();
+  const selector = page.getByLabel('板书目录');
+  const item = await selector
+    .locator('option[value^="work-word-sense-"]')
+    .first()
+    .getAttribute('value');
+  await selector.selectOption(item!);
+  const task = page.locator('[data-task]');
+  await expect(task).toContainText('填空题');
+  await expect(task.locator('button[data-selected]')).toHaveCount(0);
+  await button(page, '继续授课').click();
+  await expect(page.getByText(/限时回答 · 剩余/)).toBeVisible({ timeout: 9000 });
+  await expect(button(page, '语音回答')).toBeEnabled();
+  await page.getByLabel('我的日语答案').fill('マシン');
+  await expect(task.getByText('参考答案')).toHaveCount(0);
+  expect(spoken.join('')).not.toMatch(/機械|きかい|選んで/);
+  await expect(task.getByText('参考答案')).toBeVisible({ timeout: 15000 });
+  await expect(task.getByText('助教正在核对回答…')).toBeVisible();
+  await expect(page.getByLabel('我的日语答案')).toHaveCount(0);
+  release();
+  await expect(task.getByText('助教 · 回答正确')).toBeVisible();
+  await expect(selector).not.toHaveValue(item!, { timeout: 9000 });
+  await button(page, '暂停授课').click();
+  await selector.selectOption('slide-summary');
+  await expect(page.getByText(/个人作答 1\//)).toBeVisible();
+  expect(reviews).toBe(1);
+});
+
+test('word response freezes when paused, reveals on silence and allows another try without awarding an independent pass', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ body: wav, contentType: 'audio/wav' }),
+  );
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  const jump = page.getByLabel('板书目录');
+  const id = await jump.locator('option[value^="work-word-sense-"]').first().getAttribute('value');
+  await jump.selectOption(id!);
+  await button(page, '继续授课').click();
+  await expect(page.getByText('限时回答 · 剩余 10 秒')).toBeVisible({ timeout: 9000 });
+  await button(page, '暂停授课').click();
+  await expect(page.getByLabel('我的日语答案')).toBeDisabled();
+  await expect(page.locator('[data-task]').getByText('参考答案')).toHaveCount(0);
+  await button(page, '继续授课').click();
+  await expect(page.getByText(/限时回答 · 剩余 (10|9) 秒/)).toBeVisible();
+  await expect(page.getByText('助教 · 未收到回答')).toBeVisible({ timeout: 13000 });
+  await button(page, '重新作答（已看过讲解）').click();
+  await page.getByLabel('我的日语答案').fill('きかい');
+  await button(page, '提交答案').click();
+  await expect(page.getByText('助教 · 提示后答对')).toBeVisible();
+  await jump.selectOption('slide-summary');
+  await expect(page.getByText(/个人作答 1.*无提示答对 0/)).toBeVisible();
+});
+
+test('a spoken word stops recording at the deadline and late transcription is graded against the same slide', async ({
+  page,
+}) => {
+  const wav = localSegment();
+  await page.route('**/api/pronunciation/local/reference', (r) =>
+    r.fulfill({ body: wav, contentType: 'audio/wav' }),
+  );
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext();
+      const stream = ctx.createMediaStreamDestination();
+      const silent = ctx.createConstantSource();
+      silent.offset.value = 0;
+      silent.connect(stream);
+      silent.start();
+      return stream.stream;
+    };
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let captured = 0;
+  await page.route('**/api/transcription', async (r) => {
+    captured++;
+    await gate;
+    await r.fulfill({ json: { text: 'きかいです。' } });
+  });
+  await page.goto(lesson);
+  await expect(button(page, '下一页')).toBeEnabled();
+  const jump = page.getByLabel('板书目录');
+  const id = await jump.locator('option[value^="work-word-sense-"]').first().getAttribute('value');
+  await jump.selectOption(id!);
+  await button(page, '继续授课').click();
+  await button(page, '语音回答').click();
+  await expect(button(page, '结束录音')).toBeVisible();
+  await expect(page.locator('[data-task]').getByText('参考答案')).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => captured).toBe(1);
+  await expect(jump).toHaveValue(id!);
+  release();
+  await expect(page.getByText('助教 · 回答正确')).toBeVisible();
+  await expect(page.locator('[data-task]')).toContainText('きかいです。');
 });
 
 test('AI preparation streams to a real lecture task and the coach uses the submitted response', async ({
@@ -314,6 +638,10 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
   const received: string[] = [];
   await page.route('**/api/japanese-classroom/lecture-ask', async (route) => {
     const body = route.request().postDataJSON();
+    if (body.direct) {
+      expect(body.current).toMatchObject({ answer: 'です', mark: 'wrong' });
+      return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+    }
     expect(body.review).toBe(true);
     expect(body.teachingMode).toBe('ja_only');
     received.push(body.answer);
@@ -352,6 +680,7 @@ test('AI preparation streams to a real lecture task and the coach uses the submi
   await expect(rows.nth(1)).toContainText('符合题意');
   await expect(rows.nth(2)).toContainText('简体');
   expect(received).toHaveLength(0);
+  await expect(button(page, '实时教学')).toContainText('暂用原课');
   await button(page, 'AI 点评并追问').click();
   await expect(page.getByLabel('まず、したいことを言いましょう。', { exact: true })).toBeVisible();
   await expect(page.getByText('先说想做什么，再解释困难。')).toBeVisible();

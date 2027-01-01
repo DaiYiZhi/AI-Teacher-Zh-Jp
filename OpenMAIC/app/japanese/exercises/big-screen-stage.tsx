@@ -1,7 +1,10 @@
 'use client';
 
 import { ContrastExamples } from './grammar-feedback';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { classroomKey } from '@/lib/classroom-path';
+import { isWordGap } from '@/lib/japanese-classroom/lecture-recall';
+import type { ClosingBell } from './use-lecture-response';
 import {
   ChevronLeft,
   ChevronRight,
@@ -39,6 +42,28 @@ import styles from './lecture.module.css';
 
 export type ClassroomPacePreset = 'compact' | 'standard' | 'ample';
 
+const timingKey = 'jp-lecture-timing-v1';
+type LectureTiming = { slideSeconds?: number; answerSeconds?: number };
+
+function readTiming(): LectureTiming {
+  try {
+    const saved = JSON.parse(localStorage.getItem(classroomKey(timingKey)) ?? '{}');
+    const { slideSeconds, answerSeconds } = saved;
+    return {
+      slideSeconds:
+        Number.isFinite(slideSeconds) && slideSeconds >= 0 && slideSeconds <= 60
+          ? slideSeconds
+          : undefined,
+      answerSeconds:
+        Number.isInteger(answerSeconds) && answerSeconds >= 1 && answerSeconds <= 300
+          ? answerSeconds
+          : undefined,
+    };
+  } catch {
+    return {};
+  }
+}
+
 const PACE_CONFIG: Record<
   ClassroomPacePreset,
   { label: string; repeatMs: number; slideGapMs: number }
@@ -69,23 +94,24 @@ function waitWithCountdown(
       return;
     }
     const endAt = Date.now() + durationMs;
-    onTick(Math.max(1, Math.ceil(durationMs / 1000)));
-    const interval = window.setInterval(() => {
+    let timer: number;
+    function tick() {
       const left = endAt - Date.now();
       if (left <= 0) {
-        window.clearInterval(interval);
         signal.removeEventListener('abort', onAbort);
         onTick(0);
         resolve();
       } else {
         onTick(Math.ceil(left / 1000));
+        timer = window.setTimeout(tick, Math.min(200, left));
       }
-    }, 200);
+    }
     function onAbort() {
-      window.clearInterval(interval);
+      window.clearTimeout(timer);
       reject(new DOMException('Aborted', 'AbortError'));
     }
     signal.addEventListener('abort', onAbort, { once: true });
+    tick();
   });
 }
 
@@ -118,6 +144,22 @@ export function BigScreenStage({
 }) {
   const [playing, setPlaying] = useState(false);
   const [pace, setPace] = useState<ClassroomPacePreset>('standard');
+  const [timing, setTiming] = useState<LectureTiming>({});
+  const [editTiming, setEditTiming] = useState(false);
+  const [timingError, setTimingError] = useState(false);
+  useEffect(() => setTiming(readTiming()), []);
+  function applyTiming(next: LectureTiming) {
+    setTiming(next);
+    setEditTiming(false);
+    try {
+      localStorage.setItem(classroomKey(timingKey), JSON.stringify(next));
+      setTimingError(false);
+    } catch {
+      setTimingError(true);
+    }
+  }
+  // Read settings at the start of each wait without restarting a playing cue.
+  const currentTiming = useEffectEvent(() => timing);
   const [focusIdx, setFocusIdx] = useState<number | undefined>(undefined);
 
   const [beatState, setBeatState] = useState<{ kind: 'repeat' | 'think'; sec: number } | null>(
@@ -156,21 +198,42 @@ export function BigScreenStage({
     run.answerFor(drill.id) &&
     (!run.presenting || run.answerFor(drill.id)?.mark === 'group')
   );
-  const timed = run.style === 'timed';
+  const timed = run.style === 'timed' || isWordGap(drill);
   const rememberDisclosure = run.showHint;
-  const [timedReveal, setTimedReveal] = useState('');
+  const bell = useRef<ClosingBell>(null);
+  const remaining = useRef<number | null>(null);
+  const [activeLimit, setActiveLimit] = useState<number>();
+  const thinking = activeLimit !== undefined;
+  const waitingForAnswer = useEffectEvent(() => run.style === 'timed' || !hasAnswer);
+  function retryQuestion(id: string) {
+    stopAutoPlay();
+    resume.current = { cue: 0, segment: 0 };
+    setCaption(null);
+    reviewed.current = false;
+    run.retry(id);
+  }
+  const advanceAfterSpeech = useEffectEvent(() => {
+    if (slideIdx < slides.length - 1) jumpToSlide(slideIdx + 1);
+    else {
+      resume.current = { cue: 0, segment: 0 };
+      setPlaying(false);
+    }
+  });
   const trackPlayback = run.setPlaying;
+  const opening = run.opening;
   useEffect(() => {
     trackPlayback(playing || !!clip);
     return () => trackPlayback(false);
   }, [playing, clip, trackPlayback]);
   const isJaOnly = voicePrefs.teachingMode !== 'bilingual';
   const currentCaption =
-    caption?.slide === activeSlide && caption.japanese === isJaOnly ? caption : null;
+    caption?.slide.id === activeSlide.id && caption.japanese === isJaOnly ? caption : null;
   const subtitle =
     currentCaption?.text ??
     (playing ? null : lecturePlayback(activeSlide.cues[0], isJaOnly).captions[0]);
 
+  // Submitting an answer can rebuild the deck, including the current live slide.
+  // Only a different page or language should reset its playback and captions.
   useEffect(() => {
     resume.current = { cue: 0, segment: 0 };
     manual.current?.abort();
@@ -179,7 +242,8 @@ export function BigScreenStage({
     setAudioError('');
     reviewed.current = false;
     setCaption(null);
-    setTimedReveal('');
+    remaining.current = null;
+    setActiveLimit(undefined);
     boardRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     const stage = stageRef.current;
     if (stage) {
@@ -189,7 +253,7 @@ export function BigScreenStage({
     setFocusIdx(undefined);
 
     setBeatState(null);
-  }, [activeSlide, isJaOnly]);
+  }, [activeSlide.id, isJaOnly, run.style]);
 
   useEffect(() => {
     const onFsChange = () => setIsFullscreen(document.fullscreenElement === stageRef.current);
@@ -260,6 +324,7 @@ export function BigScreenStage({
     async function runSlide() {
       try {
         const slide = activeSlide;
+        let checking: Promise<void> | undefined;
         for (let cIdx = resume.current.cue; cIdx < slide.cues.length; cIdx++) {
           if (ctl.signal.aborted) return;
           const cue = slide.cues[cIdx];
@@ -299,11 +364,13 @@ export function BigScreenStage({
           }
 
           try {
-            await speak(speech.slice(first), localOk, ctl.signal, cuePrefs, {
-              onChunkStart: (_, chunk) => {
-                if (chunk.segmentIndex !== undefined) showSegment(chunk.segmentIndex);
-              },
-            });
+            if (remaining.current === null)
+              await speak(speech.slice(first), localOk, ctl.signal, cuePrefs, {
+                opening: drill?.live && cIdx === 0 ? opening.current : undefined,
+                onChunkStart: (_, chunk) => {
+                  if (chunk.segmentIndex !== undefined) showSegment(chunk.segmentIndex);
+                },
+              });
           } catch {
             if (ctl.signal.aborted) return;
             // Keep all remaining lines readable if the speech engine is unavailable.
@@ -333,34 +400,46 @@ export function BigScreenStage({
               setBeatState(sec > 0 ? { kind: 'repeat', sec } : null),
             );
             setBeatState(null);
-          } else if (cue.pauseKind === 'think' && timed && drill) {
-            const delay = secondsForAnswer(drill) * 1000;
+          } else if (cue.pauseKind === 'think' && waitingForAnswer()) {
+            if (!timed || !drill) {
+              resume.current = { cue: 0, segment: 0 };
+              setPlaying(false);
+              return;
+            }
+            const limit = currentTiming().answerSeconds ?? secondsForAnswer(drill);
+            const delay = remaining.current ?? limit * 1000;
+            const endAt = Date.now() + delay;
+            if (remaining.current === null) setActiveLimit(limit);
+            resume.current = { cue: cIdx, segment: 0 };
+            const freeze = () => {
+              remaining.current = Math.max(1, endAt - Date.now());
+            };
+            ctl.signal.addEventListener('abort', freeze, { once: true });
             await waitWithCountdown(delay, ctl.signal, (sec) =>
               setBeatState(sec > 0 ? { kind: 'think', sec } : null),
             );
+            ctl.signal.removeEventListener('abort', freeze);
             if (ctl.signal.aborted) return;
-            rememberDisclosure(drill);
-            setTimedReveal(drill.id);
-          } else if (cue.pauseKind === 'think' && !hasAnswer) {
-            // A real submission or instructor confirmation owns this transition.
-            resume.current = { cue: 0, segment: 0 };
-            setPlaying(false);
-            return;
+            remaining.current = null;
+            setActiveLimit(undefined);
+            resume.current = { cue: cIdx + 1, segment: 0 };
+            if (run.presenting) rememberDisclosure(drill);
+            checking = bell.current?.close();
           }
         }
 
         if (ctl.signal.aborted) return;
-        if (slideIdx < slides.length - 1) {
-          await waitWithCountdown(
-            PACE_CONFIG[paceRef.current].slideGapMs,
-            ctl.signal,
-            () => undefined,
-          );
-          if (!ctl.signal.aborted) jumpToSlide(slideIdx + 1);
-        } else {
-          resume.current = { cue: 0, segment: 0 };
-          setPlaying(false);
-        }
+        // Play the answer immediately. Only the transition to the next page waits
+        // for outstanding speech recognition / review, both with a bounded deadline.
+        if (checking) await checking;
+        if (ctl.signal.aborted) return;
+        const gap = currentTiming().slideSeconds;
+        const gapMs =
+          gap === undefined
+            ? Math.max(checking ? 1600 : 0, PACE_CONFIG[paceRef.current].slideGapMs)
+            : gap * 1000;
+        await waitWithCountdown(gapMs, ctl.signal, () => undefined);
+        if (!ctl.signal.aborted) advanceAfterSpeech();
       } catch {
         if (!ctl.signal.aborted) stopAutoPlay();
       }
@@ -376,10 +455,9 @@ export function BigScreenStage({
     run.paused,
     slideIdx,
     activeSlide,
-    slides.length,
-    jumpToSlide,
-    hasAnswer,
+    run.presenting,
     rememberDisclosure,
+    opening,
     timed,
     drill,
     stopAutoPlay,
@@ -560,8 +638,7 @@ export function BigScreenStage({
           <div className={styles.directorRightControls}>
             {expanded && <ReadingControls />}
 
-            <label className={styles.paceSelectWrap} title="按句长和语速调整跟读时间，答题等待提交">
-              <Timer size={14} />
+            <label className={styles.paceSelectWrap} title="按句长和语速调整跟读时间">
               <select
                 value={pace}
                 onChange={(e) => setPace(e.target.value as ClassroomPacePreset)}
@@ -577,6 +654,15 @@ export function BigScreenStage({
 
             <button
               type="button"
+              aria-expanded={editTiming}
+              onClick={() => setEditTiming(!editTiming)}
+              title="设置板书切换延迟和答题倒计时"
+            >
+              <Timer size={15} /> 时长设置
+            </button>
+
+            <button
+              type="button"
               onClick={() => void toggleFullscreen()}
               title="教室投影大屏全屏 (快捷键 F)"
             >
@@ -586,6 +672,53 @@ export function BigScreenStage({
           </div>
         </div>
 
+        {editTiming && (
+          <form
+            className={styles.timingForm}
+            aria-label="课堂时长设置"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const seconds = (name: string) =>
+                data.get(name) ? Number(data.get(name)) : undefined;
+              applyTiming({ slideSeconds: seconds('slide'), answerSeconds: seconds('answer') });
+            }}
+          >
+            <label>
+              板书切换延迟
+              <input
+                aria-label="板书切换延迟"
+                name="slide"
+                type="number"
+                min={0}
+                max={60}
+                step={0.1}
+                placeholder="自动"
+                defaultValue={timing.slideSeconds}
+              />{' '}
+              秒
+            </label>
+            <label>
+              答题倒计时
+              <input
+                aria-label="答题倒计时"
+                name="answer"
+                type="number"
+                min={1}
+                max={300}
+                placeholder="按题型"
+                defaultValue={timing.answerSeconds}
+              />{' '}
+              秒
+            </label>
+            <button type="submit">保存</button>
+            <button type="button" onClick={() => applyTiming({})}>
+              恢复默认
+            </button>
+            <small>留空沿用默认时长。保存后从下一次计时生效。</small>
+          </form>
+        )}
+        {timingError && <div role="alert">浏览器无法保存时长设置，本次授课仍可使用。</div>}
         <TrainingNav run={run} stop={stopAutoPlay} />
       </div>
       {/* Progress Scrubber Bar */}
@@ -780,6 +913,30 @@ export function BigScreenStage({
         )}
 
         {/* SLIDE KIND 5: GRAMMAR BLACKBOARD */}
+        {activeSlide.kind === 'discourse_board' && (
+          <div className={styles.bigGrammarStage}>
+            <div className={styles.bigGrammarTop}>
+              <div className={styles.bigFormulaPill}>{activeSlide.badgeZh}</div>
+              <div className={styles.bigGrammarMeaning}>{activeSlide.registerTipZh}</div>
+            </div>
+            <div className={styles.bigExampleList}>
+              {activeSlide.paragraphs.map((p, idx) => (
+                <div key={idx} className={styles.bigExampleCard} data-focused={focusIdx === idx}>
+                  <div className={styles.bigExampleJa} lang="ja">
+                    <JapaneseText text={p.ja} />
+                  </div>
+                  <div className={styles.bigExampleZh}>{p.zh}</div>
+                  {p.focusNoteZh && (
+                    <div className={styles.bigAiTipBanner}>
+                      <strong>观察重点：</strong>
+                      {p.focusNoteZh}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {activeSlide.kind === 'paired_examples' && (
           <ContrastExamples pair={activeSlide.pair} active={focusIdx} dark />
         )}
@@ -934,6 +1091,7 @@ export function BigScreenStage({
           <TrainingQuestion
             key={drill.id + run.style}
             drill={drill}
+            focusIndex={focusIdx}
             course={course}
             audio={{
               play: playClip,
@@ -942,11 +1100,15 @@ export function BigScreenStage({
               teachingMode: voicePrefs.teachingMode,
               showTranslation: voicePrefs.showLiveTranslation !== false,
             }}
-            show={timed && timedReveal === drill.id}
+            bell={bell}
+            answerSeconds={activeLimit ?? (timed ? timing.answerSeconds : undefined)}
+            clocked={timed && (playing || thinking) && (run.style === 'timed' || !hasAnswer)}
+            answering={playing && beatState?.kind === 'think'}
             run={run}
             stop={stopAutoPlay}
             advance={lectureFeedback}
-            suspended={suspended}
+            retry={retryQuestion}
+            suspended={suspended || (thinking && !playing)}
             onGrade={onGrade}
           />
         )}
@@ -1019,7 +1181,8 @@ export function BigScreenStage({
               </>
             ) : (
               <>
-                <Timer size={18} /> 全班练习 · 剩余 {beatState.sec} 秒
+                <Timer size={18} /> {run.presenting ? '全班练习' : '限时回答'} · 剩余{' '}
+                {beatState.sec} 秒
               </>
             )}
           </div>

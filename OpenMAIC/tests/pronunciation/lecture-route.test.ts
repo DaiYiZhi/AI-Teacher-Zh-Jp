@@ -42,6 +42,96 @@ async function request(extra: Record<string, unknown> = {}) {
 }
 
 describe('lecture endpoint', () => {
+  it('checks other possible gap answers with the classroom assistant and rejects an empty response', async () => {
+    const check = (answer: string) =>
+      POST(
+        new NextRequest('http://localhost/api/japanese-classroom/lecture-ask', {
+          method: 'POST',
+          body: JSON.stringify({
+            judge: true,
+            kind: 'word',
+            classroom: true,
+            teachingMode: 'ja_only',
+            task: '今日は（　）で行きます。',
+            reference: '地下鉄',
+            answer,
+            private: 'PRIVATE',
+          }),
+        }),
+        { params: Promise.resolve({ action: 'lecture-ask' }) },
+      );
+    expect((await check('')).status).toBe(400);
+    expect(callLLM).not.toHaveBeenCalled();
+    const judgment = { verdict: 'correct', noteJa: 'バスも使えます。', noteZh: '巴士也可以。' };
+    callLLM.mockResolvedValue({ text: JSON.stringify(judgment) });
+    expect((await (await check('バス')).json()).result).toEqual(judgment);
+    const { system, prompt } = callLLM.mock.calls[0][0];
+    expect(system).toContain('自然替代词');
+    expect(JSON.parse(prompt)).toMatchObject({
+      answer: 'バス',
+      reference: '地下鉄',
+      classroom: true,
+    });
+    expect(prompt).not.toContain('PRIVATE');
+  });
+  it('directs a lesson using bounded personal context and rejects Chinese-only classroom speech', async () => {
+    const direct = (stage = 2) =>
+      POST(
+        new NextRequest('http://localhost/api/japanese-classroom/lecture-ask', {
+          method: 'POST',
+          body: JSON.stringify({
+            direct: true,
+            unitId: 'N4-01',
+            part: 1,
+            stage,
+            teachingMode: 'ja_only',
+            recent: [],
+            remainingSeconds: 120,
+            previousQuestions: [],
+            upcoming: ['次の場面'],
+            current: {
+              term: 'んです',
+              task: 'どうしたんですか。',
+              answer: '今日は休みだんです。',
+              mark: 'again',
+              hint: false,
+              reference: '今日は休みなんです。',
+              rationale: '名词接续',
+            },
+            profile: 'PRIVATE',
+          }),
+        }),
+        { params: Promise.resolve({ action: 'lecture-ask' }) },
+      );
+    expect((await direct(6)).status).toBe(400);
+    expect(callLLM).not.toHaveBeenCalled();
+    const activity = {
+      action: 'extend',
+      board: [],
+      question: { ja: '明日は何の日ですか。', zh: '明天是什么日子？' },
+      example: { ja: '明日は休みなんです。', zh: '明天休息。' },
+      reason: { ja: '休みは名詞です。', zh: '休息是名词。' },
+    };
+    callLLM
+      .mockResolvedValueOnce({
+        text: JSON.stringify({ ...activity, reason: { ja: '这里要用な。', zh: '这里要用な。' } }),
+      })
+      .mockResolvedValueOnce({ text: JSON.stringify(activity) });
+    expect((await (await direct()).json()).result).toEqual(activity);
+    const prompt = JSON.parse(callLLM.mock.calls[0][0].prompt);
+    expect(prompt).toMatchObject({
+      teachingMode: 'ja_only',
+      level: 'N4',
+      current: { mark: 'again' },
+      phase: '语法精讲',
+    });
+    expect(prompt.grammar.length).toBeGreaterThan(0);
+    expect(JSON.stringify(prompt)).not.toContain('PRIVATE');
+    expect(callLLM).toHaveBeenCalledTimes(2);
+    callLLM.mockResolvedValueOnce({ text: '{"action":"continue"}' });
+    expect((await (await direct()).json()).result).toEqual({ action: 'continue' });
+  });
+
   it('does not call a provider for local papers or malformed ranges', async () => {
     const local = await (await request({ engine: 'local' })).json();
     expect(local.result.paper.questions).toHaveLength(20);

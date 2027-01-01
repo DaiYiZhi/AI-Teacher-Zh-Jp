@@ -1,4 +1,5 @@
 import type { LectureCourse, LectureDrill, LectureSlide } from './lecture-course';
+import type { LiveInsertion } from './lecture-director';
 import {
   productionInstead,
   enrichment,
@@ -22,6 +23,10 @@ export interface PracticeLog {
   position?: string;
   extras?: Record<number, number>;
   hints?: Record<string, true>;
+  live?: LiveInsertion[];
+  recent?: string[];
+  decisions?: Record<number, string[]>;
+  directorEnabled?: boolean;
 }
 export function emptyLog(): PracticeLog {
   return { answers: {}, seen: {}, seconds: Array(7).fill(0) };
@@ -72,6 +77,9 @@ export function retryFor(c: LectureCourse, d: LectureDrill): LectureDrill {
     next = {
       ...d,
       category: 'kana',
+      wordClue: undefined,
+      instructionJa: undefined,
+      reasonJa: undefined,
       prompt: { ja: card.word, zh: '换个方向。写出这个词的假名，再说出搭配。' },
       choices: undefined,
       testsReading: true,

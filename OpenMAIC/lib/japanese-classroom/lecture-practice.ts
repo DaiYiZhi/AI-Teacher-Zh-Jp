@@ -1,4 +1,5 @@
 import { speakingScene } from './lecture-roles';
+import { coreRecall, isWordGap } from './lecture-recall';
 import type {
   LectureCourse,
   LectureDrill,
@@ -581,6 +582,10 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
     if (s.step === 'warmup' && s.kind === 'quiz_board')
       out.push({ ...s, drill: { ...s.drill, round: 'diagnosis' } });
   // Two encounters per core word: retrieval after the group, then after grammar.
+  const sentences = [
+    ...c.dialogue.lines.map((line) => line.ja),
+    ...c.grammar.points.flatMap((point) => point.examples.map((e) => e.ja)),
+  ];
   const chunks = base.filter((s) => s.kind === 'vocab_chunk');
   for (let i = 0; i < core.length; i += 4) {
     const items = core.slice(i, i + 4);
@@ -594,14 +599,15 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
       cards: items,
       cues: [...(i === 0 ? page.cues.slice(0, 1) : []), ...items.map(vocabularyCue)],
     });
-    items.forEach((v, j) =>
+    items.forEach((v, j) => {
+      const id = 'word-' + (j % 2 ? 'recall' : 'sense') + '-' + v.id;
       add(
-        vocabDrill(v, words, j % 2 ? 'recall' : 'sense'),
+        coreRecall(v, id, sentences, items, c.program?.tasks[id]),
         'vocab',
         'words',
-        j % 2 ? '看意思，找回日语词' : '把词和意思连起来',
-      ),
-    );
+        '语境填空 · 回忆核心词',
+      );
+    });
     add(vocabDrill(items[0], words, 'use'), 'vocab', 'words', '搭配换成自己的话');
   }
   out.push(...base.filter((s) => s.kind === 'kanji_board'));
@@ -905,6 +911,7 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
   const active = out.map((slide) => {
     const d = question(slide);
     if (!d || !d.round || slide.kind !== 'quiz_board') return slide;
+    if (isWordGap(d)) return slide;
     const authored = c.program?.tasks[d.id];
     const candidate = authored ?? d;
     if (

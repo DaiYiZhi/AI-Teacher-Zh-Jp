@@ -1491,6 +1491,40 @@
   color: #163028;
   background: #fff;
 }
+.timingForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: #132c24;
+  color: #e9f5ee;
+  font-size: 14px;
+}
+.timingForm label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.timingForm input {
+  width: 84px;
+  padding: 6px 8px;
+  background: #0d211b;
+  color: inherit;
+  border: 1px solid #517567;
+  border-radius: 7px;
+  font: inherit;
+  color-scheme: dark;
+}
+.timingForm input::placeholder,
+.timingForm small {
+  color: #b9d6c8;
+}
+.timingForm button[type='submit'] {
+  background: #a7edc7;
+  border-color: #a7edc7;
+  color: #102d22;
+}
 
 .slideProgressTrack {
   height: 5px;
@@ -2511,6 +2545,22 @@
 }
 .runControls > span {
   margin-left: auto;
+}
+.runControls button[aria-pressed='true'] {
+  color: #baffd8;
+  border-color: #81d9af;
+}
+.liveLine {
+  padding: 6px 12px;
+  border-left: 3px solid #52776b;
+  font-size: clamp(17px, 1.5vw, 24px);
+}
+.liveLine small {
+  color: #c0d8cf;
+}
+.liveLine[data-focused='true'] {
+  background: #265244;
+  border-color: #a6edc4;
 }
 .phaseTabs {
   display: grid;

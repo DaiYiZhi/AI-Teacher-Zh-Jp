@@ -50,6 +50,8 @@ export interface LectureInflectionRow {
 
 export interface LectureDrill extends Exercise {
   ai?: boolean;
+  wordClue?: { ja: string; zh: string };
+  live?: { board: { ja: string; zh: string }[]; translation: string };
   instructionJa?: string;
   answerGuide?: AnswerGuide;
   reasonJa?: string;
@@ -144,9 +146,14 @@ export interface TeachingDesign {
   closeZh: string;
   core: string[];
 }
+import type { CourseTopologyPayload, HarnessSummary } from './harness/schema';
+import { buildArchetypeLectureSlides } from './harness/topology';
+export type { CourseTopologyPayload, HarnessSummary } from './harness/schema';
 export interface LectureProgram {
   version: 1 | 2;
   review?: { approved: number; rewritten: number; omitted: number; pairs: number };
+  harness?: HarnessSummary;
+  topology?: CourseTopologyPayload;
   design?: TeachingDesign;
   tasks: Record<string, LectureDrill>;
   retries: Record<string, LectureDrill>;
@@ -1431,6 +1438,7 @@ export const lectureScriptInput = z.object({
   force: z.boolean().optional(),
   preferCachedAi: z.boolean().optional(),
   fullPrep: z.boolean().optional(),
+  harness: z.boolean().optional(),
   stream: z.boolean().optional(),
   focus: z.string().trim().max(240).optional(),
 });
@@ -1679,6 +1687,17 @@ export type LectureSlide =
       title: string;
       badgeLabel: string;
       drill: LectureDrill;
+      cues: LectureCue[];
+    }
+  | {
+      id: string;
+      step: LectureStepId;
+      phaseLabel: string;
+      kind: 'discourse_board';
+      title: string;
+      badgeZh: string;
+      paragraphs: { ja: string; zh: string; focusNoteZh?: string }[];
+      registerTipZh: string;
       cues: LectureCue[];
     }
   | {
@@ -2097,6 +2116,9 @@ function cleanPatternNameForJa(rawTitle: string): string {
 }
 
 export function buildLectureSlides(course: LectureCourse): LectureSlide[] {
+  if (course.program?.topology) {
+    return buildArchetypeLectureSlides(course);
+  }
   const slides: LectureSlide[] = [];
   const design = course.program?.design;
   const jaPatterns = course.grammar.points

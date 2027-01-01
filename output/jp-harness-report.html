@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>日语 AI 课程生成 Harness 结构诊断报告</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8f6;color:#172a2e;font:15px/1.65 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+main{width:min(94%,1080px);margin:auto;padding:36px 20px 64px}
+header{border-top:5px solid #14574e;padding:20px 0 24px;border-bottom:1px solid #cdd7d4}
+h1{margin:6px 0 10px;font-size:30px;letter-spacing:-.02em}
+h2{margin:28px 0 12px;font-size:20px}h3{margin:8px 0 4px;font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}
+.kpis div{background:#fff;border:1px solid #d7dfdd;border-radius:8px;padding:14px}
+.kpis b{display:block;font:600 28px/1.3 Consolas,sans-serif;color:#14574e}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #d7dfdd;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid #e5ebe9;text-align:left}th{background:#edf2f0;color:#274744}
+.card{background:#fff;border:1px solid #d7dfdd;border-radius:10px;padding:18px 20px;margin:16px 0}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.badge{display:inline-block;background:#14574e;color:#fff;font-size:12px;padding:2px 8px;border-radius:4px;margin-right:6px}
+.badge.soft{background:#e7efec;color:#1c4b45}
+.score{font:700 32px/1 Consolas,sans-serif;color:#14574e;white-space:nowrap}.score span{font-size:14px;color:#5a7174}
+.story{color:#41565a;margin:8px 0 12px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:10px 0}
+.grid div{background:#f4f7f5;border-radius:6px;padding:9px 10px}
+.grid label{display:block;font-size:12px;color:#50686c}.grid strong{display:block;font-size:18px;color:#134e47}.grid small{font-size:11px;color:#5f7477}
+.bar{display:flex;height:10px;border-radius:99px;overflow:hidden;background:#e4e9e7;margin:10px 0}.bar .tts{background:#2d6d63}.bar .act{background:#c57335}
+.issues{margin-top:8px;font-size:13px;color:#783d16;background:#fbf2ea;border-left:3px solid #c57335;padding:7px 10px;border-radius:3px}
+.chip{display:inline-block;padding:1px 6px;border-radius:3px;font-size:12px;margin:2px 4px 2px 0}.chip.warn{background:#f3d8c2;color:#6c320d}
+@media(max-width:760px){.kpis,.grid{grid-template-columns:1fr 1fr}}
+</style></head><body><main>
+<header>
+  <div>AI TEACHER JP-ZH · COURSE GENERATION HARNESS</div>
+  <h1>日语课程结构与质量诊断评分卡</h1>
+  <p>评估时间：2026-12-31 14:39:43 · 样本数：5 讲（条形图：青色=讲授音频，橙色=学生主动跟读与作答）。</p>
+  <div class="kpis">
+    <div><span>样本均分</span><b>80</b></div>
+    <div><span>i+1 词表合规均值</span><b>99%</b></div>
+    <div><span>学生主动时长占比</span><b>52%</b></div>
+    <div><span>检出超纲词项</span><b>14</b></div>
+  </div>
+</header>
+<section>
+      <h2>全课库词性均衡分课体检（260 单元 / 520 讲）</h2>
+      <p>在包含至少 N 个动词的单元中，出现“0 动词课次”的问题讲次：<strong>0</strong> 讲。</p>
+      <table><thead><tr><th>级别</th><th>课型拓扑</th><th>单元 / 讲次</th><th>平均动词/讲</th><th>平均词数/讲</th><th>1语法薄讲</th><th>双语体讲</th><th>0动词失衡讲</th></tr></thead><tbody>
+      <tr><td><strong>N5</strong></td><td>日常生存交际课</td><td>24 / 48</td><td>2.65</td><td>14</td><td>2</td><td>0</td><td>0</td></tr><tr><td><strong>N4</strong></td><td>日常生存交际课</td><td>23 / 46</td><td>5.11</td><td>13.7</td><td>1</td><td>0</td><td>0</td></tr><tr><td><strong>N3</strong></td><td>口语—书面语体衔接课</td><td>55 / 110</td><td>4.84</td><td>15.1</td><td>16</td><td>110</td><td>0</td></tr><tr><td><strong>N2</strong></td><td>高阶语篇与语用课</td><td>59 / 118</td><td>5.46</td><td>15.1</td><td>11</td><td>1</td><td>0</td></tr><tr><td><strong>N1</strong></td><td>高阶语篇与语用课</td><td>99 / 198</td><td>6.03</td><td>15.5</td><td>144</td><td>4</td><td>0</td></tr>
+      </tbody></table>
+    </section>
+<section>
+  <h2>单讲结构与质量明细</h2>
+  <article class="card">
+        <div class="head">
+          <div>
+            <span class="badge">N5-04 · 第 1 讲</span>
+            <span class="badge soft">日常生存交际课</span>
+            <span class="badge soft">旧版缓存</span>
+            <h3>N5-04 · 第 1 讲（喫茶店で会いましょう）</h3>
+          </div>
+          <div class="score">64<span>/100</span></div>
+        </div>
+        <p class="story">林和田中约好在车站里的咖啡店见面，店里人很多，林打电话向田中确认位置。</p>
+        <div class="grid">
+          <div><label>概念螺旋覆盖</label><strong>86%</strong><small>语法 4/4 · 词 8/10</small></div>
+          <div><label>i+1 词表合规</label><strong>99%</strong><small>超纲词 2 个</small></div>
+          <div><label>盲测审题通过</label><strong>100%</strong><small>首轮 100% · 对比例 0 组</small></div>
+          <div><label>跨轮听辨质量</label><strong>50%</strong><small>跨阶段词块复现 90% · 隔离 0</small></div>
+          <div><label>核心必做 / 拓展池</label><strong>91.7 分</strong><small>拓展池 +0m · 主动 57% · 待调</small></div>
+        </div>
+        <div class="bar"><i class="tts" style="width:43%"></i><i class="act" style="width:57%"></i></div>
+        <div class="issues"><strong>超纲词样本：</strong><span class="chip warn">振る (N3)</span> <span class="chip warn">ベンチ (N3)</span></div>
+        <div class="issues"><strong>接触链缺口：</strong>核心词「引く」缺少间隔复现；核心词「今年」缺少间隔复现</div>
+      </article>
+<article class="card">
+        <div class="head">
+          <div>
+            <span class="badge">N5-04 · 第 2 讲</span>
+            <span class="badge soft">日常生存交际课</span>
+            <span class="badge soft">旧版缓存</span>
+            <h3>N5-04 · 第 2 讲（図書館への行き方）</h3>
+          </div>
+          <div class="score">86<span>/100</span></div>
+        </div>
+        <p class="story">林和田中商量周六的安排，林不知道去图书馆的路，两人最后约好在书店门口见面，一起过去。</p>
+        <div class="grid">
+          <div><label>概念螺旋覆盖</label><strong>77%</strong><small>语法 3/3 · 词 7/10</small></div>
+          <div><label>i+1 词表合规</label><strong>100%</strong><small>超纲词 1 个</small></div>
+          <div><label>盲测审题通过</label><strong>100%</strong><small>首轮 67% · 对比例 6 组</small></div>
+          <div><label>跨轮听辨质量</label><strong>50%</strong><small>跨阶段词块复现 90% · 隔离 0</small></div>
+          <div><label>核心必做 / 拓展池</label><strong>80.3 分</strong><small>拓展池 +0m · 主动 52% · 待调</small></div>
+        </div>
+        <div class="bar"><i class="tts" style="width:48%"></i><i class="act" style="width:52%"></i></div>
+        <div class="issues"><strong>超纲词样本：</strong><span class="chip warn">友人 (N3)</span></div>
+        <div class="issues"><strong>接触链缺口：</strong>核心词「家庭」缺少间隔复现；核心词「去年」缺少间隔复现；核心词「一昨日」缺少间隔复现</div>
+      </article>
+<article class="card">
+        <div class="head">
+          <div>
+            <span class="badge">N5-05 · 第 1 讲</span>
+            <span class="badge soft">日常生存交际课</span>
+            <span class="badge soft">旧版缓存</span>
+            <h3>N5-05 · 第 1 讲（公園まであと十分）</h3>
+          </div>
+          <div class="score">87<span>/100</span></div>
+        </div>
+        <p class="story">林和田中要去新公园上画画课，离上课只剩十分钟了，两人在学校门口商量怎么去。</p>
+        <div class="grid">
+          <div><label>概念螺旋覆盖</label><strong>86%</strong><small>语法 4/4 · 词 8/10</small></div>
+          <div><label>i+1 词表合规</label><strong>98%</strong><small>超纲词 2 个</small></div>
+          <div><label>盲测审题通过</label><strong>100%</strong><small>首轮 40% · 对比例 8 组</small></div>
+          <div><label>跨轮听辨质量</label><strong>50%</strong><small>跨阶段词块复现 80% · 隔离 2</small></div>
+          <div><label>核心必做 / 拓展池</label><strong>92.8 分</strong><small>拓展池 +0m · 主动 50% · 待调</small></div>
+        </div>
+        <div class="bar"><i class="tts" style="width:50%"></i><i class="act" style="width:50%"></i></div>
+        <div class="issues"><strong>超纲词样本：</strong><span class="chip warn">描く (N3)</span> <span class="chip warn">看護 (N1)</span></div>
+        <div class="issues"><strong>接触链缺口：</strong>核心词「有名」缺少间隔复现；核心词「汚い」缺少间隔复现</div>
+      </article>
+<article class="card">
+        <div class="head">
+          <div>
+            <span class="badge">N5-08 · 第 1 讲</span>
+            <span class="badge soft">日常生存交际课</span>
+            <span class="badge soft">旧版缓存</span>
+            <h3>N5-08 · 第 1 讲（妹妹想学唱歌）</h3>
+          </div>
+          <div class="score">77<span>/100</span></div>
+        </div>
+        <p class="story">小林的妹妹想学唱歌，小林和音乐老师商量见面的日期、时间和需要准备的东西。</p>
+        <div class="grid">
+          <div><label>概念螺旋覆盖</label><strong>69%</strong><small>语法 3/3 · 词 6/10</small></div>
+          <div><label>i+1 词表合规</label><strong>98%</strong><small>超纲词 6 个</small></div>
+          <div><label>盲测审题通过</label><strong>100%</strong><small>首轮 53% · 对比例 4 组</small></div>
+          <div><label>跨轮听辨质量</label><strong>50%</strong><small>跨阶段词块复现 70% · 隔离 6</small></div>
+          <div><label>核心必做 / 拓展池</label><strong>84.5 分</strong><small>拓展池 +0m · 主动 51% · 待调</small></div>
+        </div>
+        <div class="bar"><i class="tts" style="width:49%"></i><i class="act" style="width:51%"></i></div>
+        <div class="issues"><strong>超纲词样本：</strong><span class="chip warn">ゲーム (N3)</span> <span class="chip warn">したがって (N3)</span> <span class="chip warn">行 (N1)</span> <span class="chip warn">弾 (N3)</span> <span class="chip warn">一時 (N3)</span> <span class="chip warn">ボール (N3)</span></div>
+        <div class="issues"><strong>接触链缺口：</strong>核心词「消える」缺少间隔复现；核心词「きれい」缺少间隔复现；核心词「嫌い」缺少间隔复现；核心词「嫌」缺少间隔复现</div>
+      </article>
+<article class="card">
+        <div class="head">
+          <div>
+            <span class="badge">N5-13 · 第 1 讲</span>
+            <span class="badge soft">日常生存交际课</span>
+            <span class="badge soft">旧版缓存</span>
+            <h3>N5-13 · 第 1 讲（写真を撮りに行きます）</h3>
+          </div>
+          <div class="score">85<span>/100</span></div>
+        </div>
+        <p class="story">星期六早上，林要和家人去照相馆拍照，可是准备好的裤子太长了，她在朋友小川家试穿了另一条裤子。</p>
+        <div class="grid">
+          <div><label>概念螺旋覆盖</label><strong>77%</strong><small>语法 3/3 · 词 7/10</small></div>
+          <div><label>i+1 词表合规</label><strong>99%</strong><small>超纲词 3 个</small></div>
+          <div><label>盲测审题通过</label><strong>100%</strong><small>首轮 53% · 对比例 6 组</small></div>
+          <div><label>跨轮听辨质量</label><strong>50%</strong><small>跨阶段词块复现 70% · 隔离 0</small></div>
+          <div><label>核心必做 / 拓展池</label><strong>82 分</strong><small>拓展池 +0m · 主动 50% · 待调</small></div>
+        </div>
+        <div class="bar"><i class="tts" style="width:50%"></i><i class="act" style="width:50%"></i></div>
+        <div class="issues"><strong>超纲词样本：</strong><span class="chip warn">ハンガー (N1)</span> <span class="chip warn">床 (N3)</span> <span class="chip warn">弁当 (N3)</span></div>
+        <div class="issues"><strong>接触链缺口：</strong>核心词「吸う」缺少间隔复现；核心词「太い」缺少间隔复现；核心词「弱い」缺少间隔复现</div>
+      </article>
+</section>
+</main></body></html>

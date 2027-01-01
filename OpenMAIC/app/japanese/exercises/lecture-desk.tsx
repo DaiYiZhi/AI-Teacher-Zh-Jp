@@ -474,6 +474,8 @@ export function LectureDesk({
     slideIndex,
     setSlideIndex,
     bigscreen && !panel && !voiceModalOpen && !settingsSection && !busy,
+    voicePrefs,
+    localVoices?.backendStatus === 'ok',
   );
   const slides = training.slides;
   const activeStep =
@@ -884,7 +886,14 @@ export function LectureDesk({
         askTeacher<GeneratedCourse>(
           'lecture-script',
           prepareOnSwitch
-            ? { unitId: targetUnitId, part: targetPart, engine: 'ai', fullPrep: true, stream: true }
+            ? {
+                unitId: targetUnitId,
+                part: targetPart,
+                engine: 'ai',
+                fullPrep: true,
+                harness: true,
+                stream: true,
+              }
             : { unitId: targetUnitId, part: targetPart, engine: 'local', preferCachedAi: true },
           ctl.signal,
           { onProgress: setWriting },
@@ -949,6 +958,7 @@ export function LectureDesk({
           part: course.part,
           engine: 'ai',
           fullPrep: true,
+          harness: true,
           stream: true,
           focus: prepFocus.trim() || undefined,
           ...(opts?.force ? { force: true } : {}),
@@ -1718,85 +1728,141 @@ export function LectureDesk({
                         </div>
                       </div>
 
-                      <div>
-                        <h3 className={styles.clusterTitle}>本讲核心动词 / 形容词活用速查盘</h3>
-                        <div className={styles.tableWrap} style={{ marginTop: 10 }}>
-                          <table className={styles.dataTable}>
-                            <thead>
-                              <tr>
-                                <th>原形（辞书形）</th>
-                                <th>词类身份</th>
-                                <th>ます形（礼貌）</th>
-                                <th>て形（连接/请求）</th>
-                                <th>た形（过去/たら）</th>
-                                <th>ない形（否定）</th>
-                                <th>朗读</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {course.warmup.inflectionTable.map((row) => (
-                                <tr key={row.id}>
-                                  <td lang="ja">
-                                    <strong>
-                                      <JapaneseText text={row.word} kana={row.reading} />
-                                    </strong>
-                                    <span
-                                      style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 5 }}
-                                    >
-                                      （{row.reading} · {row.meaningZh}）
-                                    </span>
-                                  </td>
-                                  <td>
-                                    <span className={styles.posBadge}>{row.badgeZh}</span>
-                                  </td>
-                                  <td lang="ja">
-                                    <JapaneseText
-                                      text={row.forms.polite}
-                                      kana={row.kanaForms.polite}
-                                    />
-                                  </td>
-                                  <td lang="ja">
-                                    <strong>
-                                      <JapaneseText text={row.forms.te} kana={row.kanaForms.te} />
-                                    </strong>
-                                  </td>
-                                  <td lang="ja">
-                                    <JapaneseText text={row.forms.ta} kana={row.kanaForms.ta} />
-                                  </td>
-                                  <td lang="ja">
-                                    <JapaneseText text={row.forms.nai} kana={row.kanaForms.nai} />
-                                  </td>
-                                  <td>
-                                    <button
-                                      type="button"
-                                      className={styles.smallBtn}
-                                      title="逐项慢速清晰朗读五种活用变形（含自然停顿）"
-                                      onClick={() =>
-                                        playLines(
-                                          `inf-${row.id}`,
-                                          buildInflectionSpeechLines({
-                                            word: row.word,
-                                            polite: row.forms.polite,
-                                            te: row.forms.te,
-                                            ta: row.forms.ta,
-                                            nai: row.forms.nai,
-                                          }),
-                                        )
-                                      }
-                                    >
-                                      {speakingTag === `inf-${row.id}` ? (
-                                        <Square size={12} />
-                                      ) : (
-                                        <Volume2 size={13} />
-                                      )}
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                      {course.program?.topology?.replaceInflectionWarmupWithDiscourse &&
+                      course.program.topology.warmupDiscourseBoard ? (
+                        <div className={styles.clusterBlock}>
+                          <div className={styles.sectionBannerHead}>
+                            <h3 className={styles.clusterTitle}>
+                              {course.program.topology.warmupDiscourseBoard.title}
+                            </h3>
+                            <button
+                              type="button"
+                              className={styles.smallBtn}
+                              onClick={() =>
+                                playLines(
+                                  'warmup-discourse',
+                                  course.program!.topology!.warmupDiscourseBoard!.paragraphs.flatMap(
+                                    (p) =>
+                                      isJaOnlyMode
+                                        ? [{ lang: 'ja' as const, text: p.ja, pauseAfterMs: 420 }]
+                                        : [
+                                            { lang: 'ja' as const, text: p.ja, pauseAfterMs: 280 },
+                                            { lang: 'zh' as const, text: p.zh, pauseAfterMs: 360 },
+                                          ],
+                                  ),
+                                )
+                              }
+                            >
+                              {speakingTag === 'warmup-discourse' ? (
+                                <Square size={12} />
+                              ) : (
+                                <Volume2 size={13} />
+                              )}
+                              {speakingTag === 'warmup-discourse' ? '停止' : '朗读导入对照'}
+                            </button>
+                          </div>
+                          <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>
+                            {course.program.topology.warmupDiscourseBoard.registerTipZh}
+                          </p>
+                          <div style={{ display: 'grid', gap: 10 }}>
+                            {course.program.topology.warmupDiscourseBoard.paragraphs.map(
+                              (p, idx) => (
+                                <div key={idx} className={styles.infoCard}>
+                                  <div lang="ja" style={{ fontSize: 16, fontWeight: 600 }}>
+                                    <JapaneseText text={p.ja} />
+                                  </div>
+                                  <p style={{ marginTop: 4 }}>{p.zh}</p>
+                                  {p.focusNoteZh && (
+                                    <p style={{ marginTop: 4, color: 'var(--accent)', fontSize: 12.5 }}>
+                                      {p.focusNoteZh}
+                                    </p>
+                                  )}
+                                </div>
+                              ),
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div>
+                          <h3 className={styles.clusterTitle}>本讲核心动词 / 形容词活用速查盘</h3>
+                          <div className={styles.tableWrap} style={{ marginTop: 10 }}>
+                            <table className={styles.dataTable}>
+                              <thead>
+                                <tr>
+                                  <th>原形（辞书形）</th>
+                                  <th>词类身份</th>
+                                  <th>ます形（礼貌）</th>
+                                  <th>て形（连接/请求）</th>
+                                  <th>た形（过去/たら）</th>
+                                  <th>ない形（否定）</th>
+                                  <th>朗读</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {course.warmup.inflectionTable.map((row) => (
+                                  <tr key={row.id}>
+                                    <td lang="ja">
+                                      <strong>
+                                        <JapaneseText text={row.word} kana={row.reading} />
+                                      </strong>
+                                      <span
+                                        style={{ color: 'var(--muted)', fontSize: 12, marginLeft: 5 }}
+                                      >
+                                        （{row.reading} · {row.meaningZh}）
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <span className={styles.posBadge}>{row.badgeZh}</span>
+                                    </td>
+                                    <td lang="ja">
+                                      <JapaneseText
+                                        text={row.forms.polite}
+                                        kana={row.kanaForms.polite}
+                                      />
+                                    </td>
+                                    <td lang="ja">
+                                      <strong>
+                                        <JapaneseText text={row.forms.te} kana={row.kanaForms.te} />
+                                      </strong>
+                                    </td>
+                                    <td lang="ja">
+                                      <JapaneseText text={row.forms.ta} kana={row.kanaForms.ta} />
+                                    </td>
+                                    <td lang="ja">
+                                      <JapaneseText text={row.forms.nai} kana={row.kanaForms.nai} />
+                                    </td>
+                                    <td>
+                                      <button
+                                        type="button"
+                                        className={styles.smallBtn}
+                                        title="逐项慢速清晰朗读五种活用变形（含自然停顿）"
+                                        onClick={() =>
+                                          playLines(
+                                            `inf-${row.id}`,
+                                            buildInflectionSpeechLines({
+                                              word: row.word,
+                                              polite: row.forms.polite,
+                                              te: row.forms.te,
+                                              ta: row.forms.ta,
+                                              nai: row.forms.nai,
+                                            }),
+                                          )
+                                        }
+                                      >
+                                        {speakingTag === `inf-${row.id}` ? (
+                                          <Square size={12} />
+                                        ) : (
+                                          <Volume2 size={13} />
+                                        )}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
 
                       <div>
                         <h3 className={styles.clusterTitle}>
@@ -2395,6 +2461,58 @@ export function LectureDesk({
                         </p>
                       </div>
 
+                      {course.program?.topology?.writtenBoard && (
+                        <div className={styles.clusterBlock}>
+                          <div className={styles.sectionBannerHead}>
+                            <h4 className={styles.clusterTitle}>
+                              {course.program.topology.writtenBoard.title}
+                            </h4>
+                            <button
+                              type="button"
+                              className={styles.smallBtn}
+                              onClick={() =>
+                                playLines(
+                                  'written-board',
+                                  course.program!.topology!.writtenBoard!.paragraphs.flatMap((p) =>
+                                    isJaOnlyMode
+                                      ? [{ lang: 'ja' as const, text: p.ja, pauseAfterMs: 420 }]
+                                      : [
+                                          { lang: 'ja' as const, text: p.ja, pauseAfterMs: 280 },
+                                          { lang: 'zh' as const, text: p.zh, pauseAfterMs: 360 },
+                                        ],
+                                  ),
+                                )
+                              }
+                            >
+                              {speakingTag === 'written-board' ? (
+                                <Square size={12} />
+                              ) : (
+                                <Volume2 size={13} />
+                              )}
+                              {speakingTag === 'written-board' ? '停止' : '朗读书面材料'}
+                            </button>
+                          </div>
+                          <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>
+                            {course.program.topology.writtenBoard.registerTipZh}
+                          </p>
+                          <div style={{ display: 'grid', gap: 10 }}>
+                            {course.program.topology.writtenBoard.paragraphs.map((p, idx) => (
+                              <div key={idx} className={styles.infoCard}>
+                                <div lang="ja" style={{ fontSize: 15.5, fontWeight: 600 }}>
+                                  <JapaneseText text={p.ja} />
+                                </div>
+                                <p style={{ marginTop: 4 }}>{p.zh}</p>
+                                {p.focusNoteZh && (
+                                  <p style={{ marginTop: 4, color: 'var(--accent)', fontSize: 12.5 }}>
+                                    {p.focusNoteZh}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {course.dialogue.listeningChecks.map((chk) => (
                         <InlineDrillCard
                           voice={answerVoice}
@@ -2833,6 +2951,21 @@ export function LectureDesk({
                 {course.program && (
                   <div className={styles.aiOverview}>
                     {course.program.design && <p>{course.program.design.goalZh}</p>}
+                    {course.program.harness && (
+                      <p>
+                        课型：{course.program.harness.archetypeLabelZh} · 综合评分{' '}
+                        {course.program.harness.overallScore}/100 · 概念螺旋覆盖{' '}
+                        {Math.round(course.program.harness.encounterChainCoverage * 100)}% · 跨阶段词块复现{' '}
+                        {Math.round((course.program.harness.crossPhaseBindingRate ?? 0) * 100)}% · i+1
+                        词表合规{' '}
+                        {Math.round(course.program.harness.i1LexicalComplianceRate * 100)}% ·
+                        预计学时 {course.program.harness.estimatedMinutes} 分钟
+                        {(course.program.harness.extensionBufferMinutes ?? 0) > 0
+                          ? `（弹性拓展池 +${course.program.harness.extensionBufferMinutes} 分钟）`
+                          : ''}
+                        （主动交互 {Math.round(course.program.harness.activeStudentRatio * 100)}%）
+                      </p>
+                    )}
                     {course.program.review ? (
                       <p>
                         易混对比 {course.program.review.pairs} 组 · 语法选择题通过独立审题{' '}

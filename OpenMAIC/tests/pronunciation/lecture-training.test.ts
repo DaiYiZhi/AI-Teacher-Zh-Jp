@@ -32,6 +32,18 @@ const catalog: WorkspaceUnitSummary[] = read('index.json').units.filter(
 const station = buildLectureCourse(read('N4/N4-01.json'), 1, catalog);
 const deck = buildLectureSlides(station);
 describe('Japanese lecture classroom practice', () => {
+  it('does not give away a homograph when the old card has no example or collocation', () => {
+    const c = buildLectureCourse(read('N3/N3-51.json'), 2, catalog);
+    const slide = buildLectureSlides(c).find(
+      (s) => question(s)?.round === 'words' && question(s)?.term === '偶然' && !question(s)?.open,
+    )!;
+    const d = question(slide)!;
+    expect(d.wordClue?.ja).toBeTruthy();
+    expect(JSON.stringify([d.prompt, d.wordClue, d.hintZh, slide.cues[0]])).not.toMatch(
+      /偶然|ぐうぜん/,
+    );
+    expect(d.accept).toEqual(['偶然', 'ぐうぜん']);
+  });
   it('schedules distinct guided, delayed and independent practice across the catalog', () => {
     const issues: string[] = [],
       counts: number[] = [],
@@ -63,6 +75,22 @@ describe('Japanese lecture classroom practice', () => {
           'recall',
         );
         const seen = new Set<string>();
+        const recalls = drills.filter((d) => d.round === 'words' && !d.open);
+        check(recalls.length === orderedWords(c).slice(0, 10).length, 'recall count');
+        for (const d of recalls) {
+          if (/^(?:(?:この|とても|それが|それを)\s*)?（　）$/u.test(d.prompt.ja))
+            check(!!d.wordClue?.ja, 'unconstrained recall ' + d.id);
+          check(
+            !d.choices && !d.choiceNotes && d.prompt.ja.split('（　）').length === 2,
+            'word gap ' + d.id,
+          );
+          check(
+            d.accept.includes(d.term) &&
+              d.accept.includes(d.reading!) &&
+              secondsForAnswer(d) === 12,
+            'word forms ' + d.id,
+          );
+        }
         for (const d of drills) {
           const id = JSON.stringify([d.prompt, d.accept[0], d.audioOnly, d.partner]);
           check(!seen.has(id), 'same exercise ' + d.id);

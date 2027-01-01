@@ -1,5 +1,6 @@
 import { briefReason, japaneseReason, referenceSentence, type AnswerGuide } from './answer-guide';
 import type { LectureDrill, LectureInflectionRow, LectureVocabCard } from './lecture-course';
+import { isWordGap } from './lecture-recall';
 import {
   buildInflectionSpeechLines,
   buildVocabCollocationSpeechLines,
@@ -174,7 +175,7 @@ export function answerCue(
   if (sentence) {
     const line = ja(
       sentence.length === 1 ? '「' + sentence + '」です。' : sentence,
-      guide?.translation || zhReason || drill.explanation,
+      guide?.translation || drill.live?.translation || zhReason || drill.explanation,
       300,
     );
     jp.push(line);
@@ -192,6 +193,14 @@ export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string):
   return [questionCue(drill, labelJa, labelZh), answerCue(drill)];
 }
 function questionCue(drill: LectureDrill, labelJa: string, labelZh: string): LectureCue {
+  if (isWordGap(drill)) {
+    const clue = drill.wordClue ? [ja(drill.wordClue.ja, drill.wordClue.zh)] : [];
+    return cue(
+      [...clue, ja('かっこに入る言葉を答えてください。', '请说出空格里的词。')],
+      [...clue, zh(drill.prompt.zh)],
+      { pauseKind: 'think', revealAnswer: false },
+    );
+  }
   const question = [ja(labelJa + 'です。', labelZh + '。')];
   if (drill.audioOnly) {
     const line = ja(drill.audioOnly, null);

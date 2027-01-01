@@ -12,6 +12,11 @@ import {
   lectureStart,
   loadLecture,
 } from '@/lib/japanese-classroom/lecture-workspace';
+import {
+  compileArtifactToLectureCourse,
+  partitionSignature,
+  readHarnessArtifact,
+} from '@/lib/japanese-classroom/harness';
 import { LectureDesk } from '../exercises/lecture-desk';
 
 export const metadata: Metadata = { title: '大课讲堂 · 日语课堂' };
@@ -52,7 +57,12 @@ export default async function LecturePage({
     query.engine === 'ai'
       ? await lectureCache(paper, planLectureAI(paper, catalog.units, files)).read()
       : null;
-  const savedCourse = await lectureCourseCache(course).read();
+  const savedArtifact = shared
+    ? null
+    : await readHarnessArtifact(course.unitId, course.part, partitionSignature(course));
+  const savedCourse = savedArtifact
+    ? compileArtifactToLectureCourse(savedArtifact, course)
+    : await lectureCourseCache(course).read();
   const units = catalog.units.map((u) => ({
     id: u.unit_id,
     level: u.level,
