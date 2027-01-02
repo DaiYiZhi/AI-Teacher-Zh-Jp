@@ -1000,10 +1000,10 @@ describe('Japanese AI Course Generation & Verification Harness', () => {
     const n010Slides = buildLectureSlides(n010Res.course);
     expect(n010Slides.some((s) => s.kind === 'inflection_board')).toBe(true);
 
-    // Verify 2-act grammar boards, paginated kanji/contrast boards, clean JA cues, and <=60 min pacing
+    // Verify 2-act grammar boards, paginated kanji/contrast boards, clean JA cues, and <=95 min N0 pacing
     for (const res of [n002Res, n010Res]) {
       const builtSlides = buildLectureSlides(res.course);
-      expect(res.artifact.scorecard.pacing.totalEstimatedMinutes).toBeLessThanOrEqual(60);
+      expect(res.artifact.scorecard.pacing.totalEstimatedMinutes).toBeLessThanOrEqual(95);
       for (const pt of res.course.grammar.points) {
         const boards = builtSlides.filter((s) => s.kind === 'grammar_board' && s.board.id === pt.id);
         expect(boards.some((b) => b.kind === 'grammar_board' && b.act === 'rules')).toBe(true);

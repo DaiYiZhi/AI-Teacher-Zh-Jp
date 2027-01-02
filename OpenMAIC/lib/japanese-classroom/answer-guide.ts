@@ -75,7 +75,7 @@ export function validDetail(
 
 type Source = Pick<
   Exercise,
-  'prompt' | 'accept' | 'choices' | 'japaneseChoices' | 'testsReading' | 'explanation'
+  'prompt' | 'accept' | 'choices' | 'japaneseChoices' | 'testsReading' | 'explanation' | 'fullSentenceChoice'
 > &
   Partial<
     Pick<
@@ -89,6 +89,7 @@ type Source = Pick<
 export function referenceSentence(d: Source): string {
   const key = d.accept[0];
   if (d.audioOnly) return d.audioOnly;
+  if (d.fullSentenceChoice) return key;
   if (d.starMeta) return d.starMeta.prefix + d.starMeta.orderedChunks.join('') + d.starMeta.suffix;
   if (d.listening) return d.explanation.match(/第\s*\d+\s*句\s*「([^」]+)」/u)?.[1] ?? '';
   if (d.open) return key;

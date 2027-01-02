@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { validDetail } from '../answer-guide';
-import { auditChoices, pairInstructions, parseContrasts, questionInstructions } from '../grammar-review';
+import { auditChoices, fullSentenceQuestionInstructions, pairInstructions, parseContrasts, questionInstructions } from '../grammar-review';
 import { CLEAN_JA_LEAK_RE } from '../board-script';
+import { isBeginnerGrammarLevel } from '../lesson';
 import {
   buildLectureSlides,
   isCleanJapaneseScript,
@@ -12,8 +13,9 @@ import {
   type TeachingSlot,
 } from '../lecture-authoring';
 import { recallInstruction, wordClueOK } from '../lecture-recall';
-import { periods, productionInstead } from '../lecture-practice';
+import { beginnerPeriods, periods, productionInstead } from '../lecture-practice';
 import { sampler } from '../lecture-exercises';
+import { buildBeginnerGrammarPack } from '../beginner-grammar-drills';
 import type { DueReviewHint } from '../lesson';
 import type { WorkspaceUnitFile, WorkspaceUnitSummary } from '../workspace-bridge';
 import {
@@ -22,6 +24,7 @@ import {
 } from './compilers';
 import {
   auditLexicalCompliance,
+  auditOnboardingFormLocks,
   extractTargetBlank,
   generateInflectedSurfaceForms,
   matchesVocabLemma,
@@ -109,8 +112,11 @@ function kindForSlot(slot: TeachingSlot): HarnessActivity['kind'] {
   if (slot.drill.id.startsWith('retell-')) return 'discourse_retell';
   if (slot.kind === 'role') return 'roleplay_turn';
   if (slot.drill.round === 'exit') return slot.kind === 'open' ? 'exit_open' : 'exit_mcq';
-  if (slot.kind === 'repair') return 'error_repair';
-  if (slot.drill.id.startsWith('register-rewrite-')) return 'register_rewrite';
+  if (slot.drill.drillStage === 'full_choice') return 'full_sentence_choice';
+  if (slot.drill.drillStage === 'mixed_choice') return 'mixed_sentence_choice';
+  if (slot.drill.drillStage === 'progressive_fill') return 'progressive_fill';
+  if (slot.drill.drillStage === 'error_repair' || slot.kind === 'repair') return 'error_repair';
+  if (slot.drill.drillStage === 'independent_output') return 'independent_output';
   if (slot.drill.starMeta) return 'star_scramble';
   return slot.kind === 'open' ? 'grammar_open' : 'grammar_mcq';
 }
@@ -141,8 +147,11 @@ function blueprintSystemPrompt(partition: UnitPartitionPlan): string {
   const companionHint = partition.contrastCompanions.length
     ? `薄讲次对照强化：本讲附带对照表达「${partition.contrastCompanions.map((c) => c.title).join('、')}」，请在 encounterPlan 中体现与它的边界对比。`
     : '';
+  const isBeginner = isBeginnerGrammarLevel(partition.level);
   return [
-    '你是日语全 AI 课程蓝图架构师。请严格根据给定的课纲分片（partition）设计整堂 60 分钟课程的结构蓝图。',
+    isBeginner
+      ? '你是日语全 AI 课程蓝图架构师。请严格根据给定的课纲分片（partition）设计整堂 90 分钟初级语法强化课的结构蓝图（P3+P4 合计 55 分钟：先整句选择并朗读正确句，分清后再渐进填空与改写）。'
+      : '你是日语全 AI 课程蓝图架构师。请严格根据给定的课纲分片（partition）设计整堂 60 分钟课程的结构蓝图。',
     `本讲课型拓扑：${meta.labelZh}（${meta.levelBand}）。要求：${meta.discourseFormatZh}。认知重点：${meta.cognitiveFocusZh}。`,
     beginnerRule,
     regRule,
@@ -160,6 +169,7 @@ function blueprintSystemPrompt(partition: UnitPartitionPlan): string {
 
 function discourseSystemPrompt(partition: UnitPartitionPlan): string {
   const meta = ARCHETYPE_META[partition.archetype];
+  const isBeginner = isBeginnerGrammarLevel(partition.level);
   const beginnerRule = beginnerOnboardingGuardrails(partition);
   const companionHint = partition.contrastCompanions.length
     ? `【强制对比要求】本讲 grammarGuides 必须至少有 1 组 minimalPairs 直接将本讲语法与对照表达「${partition.contrastCompanions.map((c) => c.title).join('、')}」放在对齐骨架中对比！`
@@ -179,7 +189,9 @@ function discourseSystemPrompt(partition: UnitPartitionPlan): string {
     companionHint,
     'STRICT i+1：除本讲目标词、目标语法、spiralAnchors 和 allowedStoryNounsJa 外，所有日语只能使用本级及以下最常见基础词，绝不夹带超纲生僻词，绝不出现中文简化字。',
     pairInstructions,
-    '每个 grammarGuides 元素须按原始 id 返回：teacherTipZh（简洁口语中文直击接续红线，最多 2 句、40–110 字）、teacherTipJa（100% 纯日语温和点拨，最多 2 句，严禁中文）、teacherTipTranslationZh（准确译文）、meaningJa（纯日语一句话核心含义）、structureJa（纯日语接续公式）、pitfallZh（中文一句避坑红线）、pitfallJa（纯日语一句避坑提醒，严禁中文）、ruleCards（最多 4 张接续卡片，含 posJa/posZh/ruleJa/ruleZh/highlight，*Ja 字段严禁夹带中文简化字）、examples（2 组不同人物/时态/场景的短例句）、comparisons（2 组骨架严格对齐的最小对比）。',
+    isBeginner
+      ? '每个 grammarGuides 元素须按原始 id 返回：teacherTipZh（简洁口语中文直击接续红线，最多 2 句、40–110 字）、teacherTipJa（100% 纯日语温和点拨，最多 2 句，严禁中文）、teacherTipTranslationZh（准确译文）、meaningJa（纯日语一句话核心含义）、structureJa（纯日语接续公式）、pitfallZh（中文一句避坑红线）、pitfallJa（纯日语一句避坑提醒，严禁中文）、ruleCards（最多 4 张接续卡片）、examples（3–5 组涵盖正例与形态变化的短例句）、comparisons（2–4 组骨架严格对齐的最小对比）。'
+      : '每个 grammarGuides 元素须按原始 id 返回：teacherTipZh（简洁口语中文直击接续红线，最多 2 句、40–110 字）、teacherTipJa（100% 纯日语温和点拨，最多 2 句，严禁中文）、teacherTipTranslationZh（准确译文）、meaningJa（纯日语一句话核心含义）、structureJa（纯日语接续公式）、pitfallZh（中文一句避坑红线）、pitfallJa（纯日语一句避坑提醒，严禁中文）、ruleCards（最多 4 张接续卡片，含 posJa/posZh/ruleJa/ruleZh/highlight，*Ja 字段严禁夹带中文简化字）、examples（2 组不同人物/时态/场景的短例句）、comparisons（2 组骨架严格对齐的最小对比）。',
     'vocabCollocations 为 coreVocabIds 中每个词提供地道 2–3 词助词搭配块。',
     '只返回纯 JSON 对象：{"title":"","sceneZh":"","complicationTurnIndex":3,"lines":[{"speaker":"","role":"A","ja":"","kana":"","zh":"","grammarNote":"","patternBadge":""}],"writtenNote":{"labelZh":"","ja":"","zh":"","registerTipZh":"","registerTipJa":"","paragraphs":[{"ja":"","zh":"","focusNoteZh":"","focusNoteJa":""}]},"grammarGuides":[{"id":"","teacherTipZh":"","teacherTipJa":"","teacherTipTranslationZh":"","meaningJa":"","structureJa":"","pitfallZh":"","pitfallJa":"","ruleCards":[{"posJa":"","posZh":"","ruleJa":"","ruleZh":"","highlight":false}],"examples":[{"ja":"","zh":""}],"comparisons":[]}],"vocabCollocations":[{"id":"","ja":"","kana":"","zh":""}]}',
   ]
@@ -189,11 +201,19 @@ function discourseSystemPrompt(partition: UnitPartitionPlan): string {
 
 function activitiesSystemPrompt(partition: UnitPartitionPlan): string {
   const beginnerRule = beginnerOnboardingGuardrails(partition);
+  const isBeginner = isBeginnerGrammarLevel(partition.level);
   return [
     `你是 ${partition.level} 级日语课的出题与情景编排老师。只输出 {"items":[...]}。每个任务按 slots 中的 n 原样返回一次，不得合并。`,
     beginnerRule,
     '严格遵循 storyWorld、encounterPlan 和 discourse，但例句不得照搬课文或语法示例原句。STRICT i+1：除目标词/语法与 allowedStoryNounsJa 外，只用本级及以下基础词。',
-    '【重要结构升级 · 方括号精确挖空】gap、repair、word 题一律优先使用 markedJa 字段，用一对英文方括号 [...] 精确包住要挖空的那唯一一处目标词块（例如："日曜日に友達と公園[に]行きます。" 或 "この機械が[動かない]んです。"）！即使句中别处也出现「に/で/は」，只要用方括号标出就不会歧义！',
+    ...(isBeginner
+      ? [
+          '【N0–N4 整句选择优先规范】凡 slot 标注 fullSentenceChoice=true 时，必须设置 "fullSentenceChoice":true，"ja" 填唯一符合本题情境的完整日语句子，"wrong" 填 1–2 个在另一场景下完全自然的完整日语干扰句，同时填 "decisiveClueZh" 说明决定答案的条件。' +
+            fullSentenceQuestionInstructions,
+          '【渐进无选项填空 · progressive_fill】不要输出 wrong 数组！用 markedJa 精确标出挖空处，同时提供 shortMarkedJa 作为卡壳时缩短空格的脚手架；长空题请挖空句尾或否定谓语，轮换挖空位置。',
+        ]
+      : []),
+    '【重要结构升级 · 方括号精确挖空】普通 gap、repair、word 题一律优先使用 markedJa 字段，用一对英文方括号 [...] 精确包住要挖空的那唯一一处目标词块（例如："日曜日に友達と公園[に]行きます。" 或 "この機械が[動かない]んです。"）！即使句中别处也出现「に/で/は」，只要用方括号标出就不会歧义！',
     'word（无选项回忆填空）：目标词在句中可用词典原形，也可用该词的自然活用形（如 動かない / 買った）。同时写 say（不泄露目标词/读音的日语线索）、zh（线索中文译文）、why（中文搭配解释）。禁止写 wrong 或选择指令！',
     'gap / repair（选择题）：同时给 wrong（2–3 个同粒度、真实存在但本语境不成立的干扰项）。' +
       questionInstructions,
@@ -491,6 +511,13 @@ function validateAndBuildActivity(
     expectedSeconds: d.expectedSeconds,
     instructionJa: a.say && cleanJa(a.say) ? a.say : undefined,
     hintZh: d.round === 'exit' ? undefined : a.hint || undefined,
+    drillStage: d.drillStage,
+    fullSentenceChoice: d.fullSentenceChoice,
+    contrastGroupId: a.contrastGroupId || d.contrastGroupId,
+    contrastDirection: a.contrastDirection || d.contrastDirection,
+    decisiveClueZh: a.decisiveClueZh || d.decisiveClueZh,
+    requiresReadAloud: d.requiresReadAloud,
+    crossLessonRetest: d.crossLessonRetest,
   };
 
   let evidenceLines: number[] | undefined;
@@ -561,7 +588,41 @@ function validateAndBuildActivity(
     } else if (d.round === 'guided' && !hitsGrammarTerm(d.term, ja)) {
       return { error: `[Gate A] 参考回答未包含目标语法「${d.term}」。`, draft: raw };
     }
-  } else {
+    } else if (d.fullSentenceChoice || a.fullSentenceChoice) {
+      const correctJa = (a.ja ?? a.markedJa?.replace(/[[\]［］]/gu, '') ?? '').trim();
+      const wrong = (a.wrong ?? []).map((w) => w.trim()).filter(Boolean);
+      if (!cleanJa(correctJa) || correctJa.length > (course.level === 'N5' ? 68 : course.level === 'N4' ? 96 : 150)) {
+        return { error: '[Gate A] 整句选择题正确句须为适合当前级别的完整自然日语句子。', draft: raw };
+      }
+      if (wrong.length < 1 || !wrong.every(cleanJa)) {
+        return { error: '[Gate A] 整句选择题至少需要 1–2 个完整的自然日语干扰句。', draft: raw };
+      }
+      if (used.has(norm(correctJa))) {
+        return { error: '[Gate A] 与课文、示范或其他题重复，请换新情境。', draft: raw };
+      }
+      const mcq = auditJapaneseMcqHeuristics({
+        stemJa: '',
+        promptZh: a.zh,
+        key: correctJa,
+        wrong,
+        isJapaneseChoices: true,
+      });
+      const filteredReasons =
+        wrong.length === 1
+          ? mcq.reasons.filter((r) => !r.includes('至少需要 2 个'))
+          : mcq.reasons;
+      if (filteredReasons.length) {
+        return { error: `[Gate A] ${filteredReasons.join('；')}`, draft: raw };
+      }
+      out.fullSentenceChoice = true;
+      out.japaneseChoices = true;
+      out.requiresReadAloud = true;
+      out.choices = sampler(a.n * 37 + 5)([correctJa, ...wrong.slice(0, 2)]);
+      out.accept = [correctJa];
+      out.prompt.ja = '';
+      out.explanation = `${correctJa} ${a.why}`;
+      jaForLexicalCheck.push(correctJa, ...wrong);
+    } else {
     const extracted = extractTargetBlank({
       markedJa: a.markedJa,
       ja: a.ja,
@@ -613,7 +674,8 @@ function validateAndBuildActivity(
         return { error: `[Gate A] 挖空位置未准确考查目标语法「${d.term}」。`, draft: raw };
       }
       const wrong = a.wrong ?? [];
-      if (wrong.length) {
+      const isProgressiveFill = d.drillStage === 'progressive_fill';
+      if (wrong.length && !isProgressiveFill) {
         if (!wrong.every(jpOption) || wrong.some((w) => a.alt?.includes(w))) {
           return { error: '[Gate A] 干扰项必须为纯日文且不可与可接受答案重合。', draft: raw };
         }
@@ -627,11 +689,21 @@ function validateAndBuildActivity(
         if (!mcq.ok) return { error: `[Gate A] ${mcq.reasons.join('；')}`, draft: raw };
         out.choices = sampler(a.n * 37 + 2)([key, ...wrong.slice(0, 3)]);
         out.japaneseChoices = true;
-      } else if (d.round !== 'exit' || slot.backup) {
+      } else if (!isProgressiveFill && (d.round !== 'exit' || slot.backup)) {
         return { error: '[Gate A] 随堂与备用选择题缺少干扰项 wrong。', draft: raw };
       }
+      if (isProgressiveFill && a.shortMarkedJa) {
+        const sb = extractTargetBlank({ markedJa: a.shortMarkedJa });
+        if (!('error' in sb)) {
+          out.shortBlank = {
+            promptJa: sb.maskedJa,
+            accept: [sb.key],
+            hintZh: a.hint || undefined,
+          };
+        }
+      }
       out.prompt.ja = maskedJa;
-      out.accept = wrong.length ? [key] : [key, ...(a.alt ?? []).filter(jpOption)];
+      out.accept = wrong.length && !isProgressiveFill ? [key] : [key, ...(a.alt ?? []).filter(jpOption)];
       out.explanation = `「${fullJa}」${a.why}`;
     }
   }
@@ -649,7 +721,11 @@ function validateAndBuildActivity(
     }
   }
 
-  // Gate B: Morphological i+1 Lexical & Script Compliance
+  // Gate B: Morphological i+1 Lexical, Script Compliance & N0 Unlocked-Form Locks
+  const onboardingViolations = auditOnboardingFormLocks(jaForLexicalCheck, unit.onboarding);
+  if (onboardingViolations.length) {
+    return { error: `[Gate A] ${onboardingViolations[0]}`, draft: raw };
+  }
   const lexical = auditLexicalCompliance(
     jaForLexicalCheck,
     course.level,
@@ -918,7 +994,7 @@ export async function runJapaneseLessonHarness(opts: {
     spiralAnchors: partition.spiralAnchors,
     contrastCompanions: partition.contrastCompanions,
     focus,
-    periods,
+    periods: isBeginnerGrammarLevel(unit.level) ? beginnerPeriods : periods,
     vocab: partition.coreVocab.map((v) => v.word),
     grammar: partition.grammarTargets.map((g) => ({
       title: g.title,
@@ -1000,29 +1076,36 @@ export async function runJapaneseLessonHarness(opts: {
           ? '本波负责交错纠错与 3 遍递进听辨。请尽量把 priorWaveContext.vocabSentences 中的核心词复现进 error_repair 题干；3 遍听辨必须层层推进（初始目的 → 中段转折/书面对照 → 最终共识）。'
           : '本波负责 6 轮递进对话、冷迁移统考与备用回练。请承接 priorWaveContext.repairedTraps 与 listeningFocus，在对话第 3–4 轮嵌入突发条件变更或语体切换，第 5–6 轮撤除提示并迁移至 transferSettingZh，exit 题必须回收核心词且不泄题！';
     try {
-      const res = await caller({
-        stageName: `activities-wave-${wave.wave}`,
-        system: activitiesSystemPrompt(partition),
-        input: {
-          ...baseDraftContext,
-          wave: wave.wave,
-          phase: wave.label,
-          waveGuidance,
-          ...(priorWaveContext ? { priorWaveContext } : {}),
-          slots: wave.slots.map(({ n, kind, goal, drill }) => ({
-            n,
-            kind,
-            goal,
-            target: drill.term,
-            meaning: drill.meaningZh,
-            round: drill.round,
-            ...(kind === 'listen' ? { listenFocus: drill.focusLine } : {}),
-          })),
-        },
-      });
-      for (const row of asItemArray(res)) {
-        const n = Number((row as { n?: unknown } | null)?.n);
-        if (Number.isInteger(n) && n > 0) rawDraftMap[String(n)] = row;
+      const BATCH_SIZE = 12;
+      for (let offset = 0; offset < wave.slots.length; offset += BATCH_SIZE) {
+        const chunk = wave.slots.slice(offset, offset + BATCH_SIZE);
+        const res = await caller({
+          stageName: `activities-wave-${wave.wave}`,
+          system: activitiesSystemPrompt(partition),
+          input: {
+            ...baseDraftContext,
+            wave: wave.wave,
+            phase: wave.label,
+            waveGuidance,
+            ...(priorWaveContext ? { priorWaveContext } : {}),
+            slots: chunk.map(({ n, kind, goal, drill }) => ({
+              n,
+              kind,
+              goal,
+              target: drill.term,
+              meaning: drill.meaningZh,
+              round: drill.round,
+              ...(drill.drillStage ? { drillStage: drill.drillStage } : {}),
+              ...(drill.fullSentenceChoice ? { fullSentenceChoice: true } : {}),
+              ...(drill.contrastDirection ? { contrastDirection: drill.contrastDirection } : {}),
+              ...(kind === 'listen' ? { listenFocus: drill.focusLine } : {}),
+            })),
+          },
+        });
+        for (const row of asItemArray(res)) {
+          const n = Number((row as { n?: unknown } | null)?.n);
+          if (Number.isInteger(n) && n > 0) rawDraftMap[String(n)] = row;
+        }
       }
       completedWaves.add(wave.wave);
       await persistWaveState();
@@ -1179,7 +1262,18 @@ export async function runJapaneseLessonHarness(opts: {
     await evaluatePending(failedSlots, repairPass);
   }
 
-  // Finalize activities: keep roleplay pairs intact; quarantine unrecovered items as open production prompts
+  // Finalize activities: keep roleplay pairs intact; for failed full-sentence choices,
+  // prefer vetted local/minimal-pair full-sentence contrast drills before quarantining to open production.
+  const beginnerPack = isBeginnerGrammarLevel(unit.level)
+    ? buildBeginnerGrammarPack(unit, part, stage2Course.grammar.points)
+    : null;
+  const localChoiceFallbackPool: LectureDrill[] = beginnerPack
+    ? [...beginnerPack.guided, ...beginnerPack.mixed, ...Object.values(beginnerPack.backupByItem).flat()].filter(
+        (d) => d.fullSentenceChoice && Boolean(d.choices?.length),
+      )
+    : [];
+  const usedLocalFallbackIds = new Set<string>();
+
   const finalizedActivities: HarnessActivity[] = [];
   const roleSlots = allSlots.filter((s) => s.kind === 'role');
   for (const slot of allSlots) {
@@ -1193,21 +1287,68 @@ export async function runJapaneseLessonHarness(opts: {
       finalizedActivities.push(act);
     } else {
       const point = stage2Course.grammar.points.find((g) => g.id === slot.drill.itemId);
-      const fallbackDrill =
-        point && !slot.drill.listening && slot.kind !== 'word' && slot.kind !== 'role'
-          ? productionInstead(point, { ...slot.drill, round: slot.backup ? 'retry' : slot.drill.round })
-          : slot.drill;
-      finalizedActivities.push({
-        slotId: slot.drill.id,
-        phase: phaseForDrill(slot.drill),
-        kind: kindForSlot(slot),
-        itemId: slot.drill.itemId,
-        term: slot.drill.term,
-        ...(slot.backup ? { isBackup: true } : {}),
-        provenance: 'quarantined_fallback',
-        gateNotes: [failures.get(slot.n)?.error ?? '[Gate A] 缺失或成对不完整，已隔离为开放改写/本地回退。'],
-        drill: fallbackDrill,
-      });
+      let choiceReplacement: LectureDrill | undefined;
+      if (slot.drill.fullSentenceChoice && localChoiceFallbackPool.length) {
+        choiceReplacement = localChoiceFallbackPool.find(
+          (cand) => cand.itemId === slot.drill.itemId && !usedLocalFallbackIds.has(cand.id),
+        );
+        if (!choiceReplacement) {
+          const guide = discourse.grammarGuides.find((gg) => gg.id === slot.drill.itemId);
+          const pair = guide?.minimalPairs?.[0];
+          if (pair) {
+            const pickRight = slot.drill.contrastDirection === 'counterpart';
+            const correct = pickRight ? pair.right : pair.left;
+            const wrong = pickRight ? pair.left : pair.right;
+            choiceReplacement = {
+              ...slot.drill,
+              prompt: { ja: '', zh: `情境判断：${correct.zh}。选出合适的一句并完整朗读。` },
+              choices: sampler(slot.n * 19 + 3)([correct.ja, wrong.ja]),
+              accept: [correct.ja],
+              japaneseChoices: true,
+              fullSentenceChoice: true,
+              requiresReadAloud: true,
+              explanation: `${correct.ja} ${pair.differenceZh}`,
+              reasonJa: pair.differenceJa,
+            };
+          }
+        } else {
+          usedLocalFallbackIds.add(choiceReplacement.id);
+          choiceReplacement = {
+            ...choiceReplacement,
+            id: slot.drill.id,
+            round: slot.backup ? 'retry' : slot.drill.round,
+          };
+        }
+      }
+      if (choiceReplacement) {
+        finalizedActivities.push({
+          slotId: slot.drill.id,
+          phase: phaseForDrill(slot.drill),
+          kind: kindForSlot(slot),
+          itemId: slot.drill.itemId,
+          term: slot.drill.term,
+          ...(slot.backup ? { isBackup: true } : {}),
+          provenance: 'ai_repaired',
+          gateNotes: [failures.get(slot.n)?.error ?? '[Gate C] 已从已审整句对比池替补。'],
+          drill: choiceReplacement,
+        });
+      } else {
+        const fallbackDrill =
+          point && !slot.drill.listening && slot.kind !== 'word' && slot.kind !== 'role'
+            ? productionInstead(point, { ...slot.drill, round: slot.backup ? 'retry' : slot.drill.round })
+            : slot.drill;
+        finalizedActivities.push({
+          slotId: slot.drill.id,
+          phase: phaseForDrill(slot.drill),
+          kind: kindForSlot(slot),
+          itemId: slot.drill.itemId,
+          term: slot.drill.term,
+          ...(slot.backup ? { isBackup: true } : {}),
+          provenance: 'quarantined_fallback',
+          gateNotes: [failures.get(slot.n)?.error ?? '[Gate A] 缺失或成对不完整，已隔离为开放改写/本地回退。'],
+          drill: fallbackDrill,
+        });
+      }
     }
   }
 
@@ -1254,6 +1395,10 @@ export async function runJapaneseLessonHarness(opts: {
       },
       provenance: { aiVerified: acts.length, aiRepaired: 0, quarantinedFallback: 0 },
       missingEncounters: [],
+      missingMandatoryEncounters: [],
+      choiceFallbackGaps: [],
+      deferredGrammarTitles: [],
+      grammarTargetAudits: [],
       overallScore: 0,
     };
     const tempArtifact: JapaneseLessonArtifact = {
@@ -1277,11 +1422,13 @@ export async function runJapaneseLessonHarness(opts: {
     );
   };
 
+  const isBeginner = isBeginnerGrammarLevel(unit.level);
   const regulatedActivities = regulateCorePacingBudget({
     activities: finalizedActivities,
     buildSlidesForActivities: buildDraftSlides,
-    targetMaxMinutes: 56,
-    targetMinMinutes: 45,
+    targetMaxMinutes: isBeginner ? 88 : 56,
+    targetMinMinutes: isBeginner ? 68 : 45,
+    level: unit.level,
   });
 
   // Compute full scorecard
@@ -1387,7 +1534,7 @@ export async function runJapaneseLessonHarness(opts: {
     baseCourse,
     topologyPlan.topology,
   );
-  const pacing = simulateLessonPacing(buildLectureSlides(preliminaryCourse));
+  const pacing = simulateLessonPacing(buildLectureSlides(preliminaryCourse), 1.0, unit.level);
   const overallScore = computeOverallScore({
     encounterChainCoverage: encounter.encounterChainCoverage,
     i1LexicalComplianceRate: lexical.complianceRate,

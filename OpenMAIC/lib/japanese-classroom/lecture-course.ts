@@ -63,6 +63,13 @@ export interface LectureDrill extends Exercise {
   instructionJa?: string;
   answerGuide?: AnswerGuide;
   reasonJa?: string;
+  skillDimension?:
+    | 'recognition'
+    | 'sentence_comprehension'
+    | 'discrimination'
+    | 'live_listening_reading'
+    | 'active_production'
+    | 'cold_transfer';
 
   id: string;
   itemId: string;
@@ -175,6 +182,7 @@ export interface LectureProgram {
   design?: TeachingDesign;
   tasks: Record<string, LectureDrill>;
   retries: Record<string, LectureDrill>;
+  retryPools?: Record<string, LectureDrill[]>;
   groups: { label: string; accepted: number; planned: number }[];
 }
 export interface LectureCourse {

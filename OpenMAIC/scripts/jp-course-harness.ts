@@ -6,6 +6,7 @@ import {
   auditCatalogPartitions,
   auditExistingLectureCourse,
   japaneseLessonArtifactSchema,
+  recomputeArtifactScorecard,
   renderHarnessReportHtml,
   runJapaneseLessonHarness,
   type HarnessModelCaller,
@@ -92,7 +93,7 @@ async function runAuditCached(root: string, reportPath: string) {
         level: a.level,
         title: `${a.unitId} · 第 ${a.part} 讲（${a.discourse.title}）`,
         source: 'harness',
-        scorecard: a.scorecard,
+        scorecard: recomputeArtifactScorecard(a, root),
       });
     }
   }
@@ -124,13 +125,22 @@ async function runAuditCached(root: string, reportPath: string) {
   console.log(`[audit-cached] evaluated ${reports.length} cached course(s):`);
   for (const r of reports) {
     const s = r.scorecard;
+    const allCov = s.allMaterialGrammarCovered ?? s.coreGrammarCovered;
+    const mandCov = s.mandatoryGrammarCovered ?? s.coreGrammarCovered;
+    const fallbackNote = s.choiceFallbackGaps?.length
+      ? ` choiceGap=${s.choiceFallbackGaps.length}`
+      : '';
+    const mandNote = s.missingMandatoryEncounters?.length
+      ? ` missing=[${s.missingMandatoryEncounters.join(' | ')}]`
+      : '';
     console.log(
       `  ${r.unitId}-P${r.part} [${r.source}] score=${s.overallScore}/100 ` +
+        `grammar(all=${allCov}/${s.coreGrammarTotal}, mand=${mandCov}/${s.coreGrammarTotal})${fallbackNote} ` +
         `i+1=${Math.round(s.i1LexicalComplianceRate * 100)}% (ool=${s.outOfLevelTokens.length}) ` +
-        `encounter=${Math.round(s.encounterChainCoverage * 100)}% ` +
         `mcq=${Math.round(s.mcqFinalPassRate * 100)}% ` +
         `listen=${Math.round(s.multiTurnListeningRatio * 100)}% ` +
-        `pace=${s.pacing.totalEstimatedMinutes}m (active=${Math.round(s.pacing.activeStudentRatio * 100)}%)`,
+        `pace=${s.pacing.totalEstimatedMinutes}m (active=${Math.round(s.pacing.activeStudentRatio * 100)}%)` +
+        mandNote,
     );
   }
 

@@ -7,12 +7,14 @@ import {
   type LectureProgram,
 } from '../lecture-course';
 import {
+  isBeginnerGrammarLevel,
   lesson as lessonSchema,
   type DueReviewHint,
   type Example,
   type Exercise,
   type Lesson,
 } from '../lesson';
+import { BEGINNER_MINUTES, MINUTES } from '../hour-lesson';
 import type { WorkspaceUnitFile } from '../workspace-bridge';
 import type { PartitionAuditLevelSummary } from './partitioner';
 import {
@@ -108,6 +110,7 @@ export function compileArtifactToLectureCourse(
 
   const tasks: Record<string, LectureDrill> = {};
   const retries: Record<string, LectureDrill> = {};
+  const retryPools: Record<string, LectureDrill[]> = {};
   const groupStats = new Map<string, { accepted: number; planned: number }>();
   const labelForPhase: Record<string, string> = {
     warmup: '导入与诊断',
@@ -129,16 +132,27 @@ export function compileArtifactToLectureCourse(
     st.planned++;
     if (act.provenance !== 'quarantined_fallback') {
       st.accepted++;
-      if (act.isBackup) retries[act.itemId] = act.drill;
-      else tasks[act.slotId] = act.drill;
+      if (act.isBackup) {
+        if (!retries[act.itemId]) retries[act.itemId] = act.drill;
+        (retryPools[act.itemId] ??= []).push(act.drill);
+      } else {
+        tasks[act.slotId] = act.drill;
+      }
     } else if (act.isBackup) {
-      retries[act.itemId] = act.drill;
+      if (!retries[act.itemId]) retries[act.itemId] = act.drill;
+      (retryPools[act.itemId] ??= []).push(act.drill);
     } else {
       tasks[act.slotId] = act.drill;
     }
     groupStats.set(groupLabel, st);
 
-    if (act.kind === 'grammar_mcq' || act.kind === 'exit_mcq' || act.kind === 'retry_backup') {
+    if (
+      act.kind === 'grammar_mcq' ||
+      act.kind === 'full_sentence_choice' ||
+      act.kind === 'mixed_sentence_choice' ||
+      act.kind === 'exit_mcq' ||
+      act.kind === 'retry_backup'
+    ) {
       if (act.provenance === 'quarantined_fallback') omittedGrammarMcq++;
       else if (act.provenance === 'ai_repaired') {
         approvedGrammarMcq++;
@@ -178,6 +192,7 @@ export function compileArtifactToLectureCourse(
     topology,
     tasks,
     retries,
+    retryPools,
     groups: [...groupStats.entries()].map(([label, stat]) => ({ label, ...stat })),
   };
 
@@ -224,6 +239,14 @@ function toTutorExercise(drill: LectureDrill): Exercise {
   return {
     testsReading: drill.testsReading,
     japaneseChoices: drill.japaneseChoices,
+    ...(drill.drillStage ? { drillStage: drill.drillStage } : {}),
+    ...(drill.fullSentenceChoice ? { fullSentenceChoice: true } : {}),
+    ...(drill.contrastGroupId ? { contrastGroupId: drill.contrastGroupId } : {}),
+    ...(drill.contrastDirection ? { contrastDirection: drill.contrastDirection } : {}),
+    ...(drill.decisiveClueZh ? { decisiveClueZh: drill.decisiveClueZh } : {}),
+    ...(drill.shortBlank ? { shortBlank: drill.shortBlank } : {}),
+    ...(drill.requiresReadAloud ? { requiresReadAloud: true } : {}),
+    ...(drill.crossLessonRetest ? { crossLessonRetest: true } : {}),
     prompt: {
       ja: clamp(promptJa, 260, '答えてください。'),
       zh: clamp(drill.prompt.zh, 600, '请作答。'),
@@ -321,6 +344,14 @@ export function compileArtifactToTutorLesson(
     .filter((ex, idx) => grammarExamples.findIndex((o) => o.ja === ex.ja) === idx)
     .slice(0, 20);
 
+  const stageOrder: Record<string, number> = {
+    full_choice: 0,
+    mixed_choice: 1,
+    vocab_recall: 2,
+    progressive_fill: 3,
+    error_repair: 4,
+    independent_output: 5,
+  };
   const drillActivities = activities
     .filter(
       (a) =>
@@ -328,8 +359,16 @@ export function compileArtifactToTutorLesson(
         !a.drill.open &&
         (a.phase === 'grammar' || a.phase === 'drill' || a.phase === 'vocab'),
     )
-    .sort((a, b) => Number(Boolean(a.drill.bonus)) - Number(Boolean(b.drill.bonus)));
-  const drillExercises = drillActivities.map((a) => toTutorExercise(a.drill)).slice(0, 32);
+    .sort((a, b) => {
+      const bonusDiff = Number(Boolean(a.drill.bonus)) - Number(Boolean(b.drill.bonus));
+      if (bonusDiff !== 0) return bonusDiff;
+      return (stageOrder[a.drill.drillStage ?? ''] ?? 2) - (stageOrder[b.drill.drillStage ?? ''] ?? 2);
+    });
+  const drillExercises = drillActivities.map((a) => toTutorExercise(a.drill)).slice(0, 64);
+  const backupExercises = activities
+    .filter((a) => a.isBackup && a.drill.itemKind === 'grammar')
+    .map((a) => toTutorExercise(a.drill))
+    .slice(0, 32);
 
   const writtenExamples: Example[] = discourse.writtenNote
     ? (discourse.writtenNote.paragraphs?.length
@@ -386,13 +425,15 @@ export function compileArtifactToTutorLesson(
   const goalOf = (idx: number, fallback: string) =>
     preserveGuideGoals ? baseLesson.sections[idx].goal : clamp(fallback, 260, fallback);
 
+  const isBeginner = isBeginnerGrammarLevel(unit.level);
+  const phaseMins = isBeginner ? BEGINNER_MINUTES : MINUTES;
   const compiled: Lesson = {
     ...baseLesson,
     level: unit.level,
     unitId: unit.unit_id,
     part: artifact.part,
     partCount: artifact.partCount,
-    durationMinutes: 60,
+    durationMinutes: isBeginner ? 90 : 60,
     passThreshold: baseLesson.passThreshold,
     dueReviews,
     goals: [
@@ -407,6 +448,7 @@ export function compileArtifactToTutorLesson(
     sections: [
       {
         ...baseLesson.sections[0],
+        durationMinutes: phaseMins[0],
         goal: goalOf(0, `情境导入：${blueprint.storyWorld.settingZh}`),
         teacher: {
           ja: clamp(blueprint.openingJa, 260, baseLesson.sections[0].teacher.ja),
@@ -419,11 +461,13 @@ export function compileArtifactToTutorLesson(
       },
       {
         ...baseLesson.sections[1],
+        durationMinutes: phaseMins[1],
         goal: goalOf(1, `精讲 ${orderedCore.length} 个核心词并结合故事搭配造句，其余作辨认词。`),
         examples: vocabExamples.length ? vocabExamples : baseLesson.sections[1].examples,
       },
       {
         ...baseLesson.sections[2],
+        durationMinutes: phaseMins[2],
         goal: goalOf(2, discourse.grammarGuides.map((g) => g.teacherTipZh).join(' ') || baseLesson.sections[2].goal || ''),
         teacher: {
           ja: clamp(
@@ -443,17 +487,21 @@ export function compileArtifactToTutorLesson(
       },
       {
         ...baseLesson.sections[3],
-        goal: goalOf(3, '完成 Harness 审校通过的受控操练与交错复测题，错题隔题再问。'),
+        durationMinutes: phaseMins[3],
+        goal: goalOf(3, '完成审校通过的整句选择、混合辨析与渐进填空，错题隔题再问。'),
         exercises: drillExercises.length ? drillExercises : baseLesson.sections[3].exercises,
+        ...(backupExercises.length ? { backupExercises } : {}),
         question: drillExercises[0]?.prompt ?? baseLesson.sections[3].question,
       },
       {
         ...baseLesson.sections[4],
+        durationMinutes: phaseMins[4],
         goal: goalOf(4, `听读「${discourse.title}」并留意转折细节（第 ${discourse.complicationTurnIndex} 句附近）。`),
         examples: listenExamples.length >= 2 ? listenExamples : baseLesson.sections[4].examples,
       },
       {
         ...baseLesson.sections[5],
+        durationMinutes: phaseMins[5],
         goal: goalOf(5, `在「${blueprint.storyWorld.settingZh}」完成 6 轮带突发条件对话。`),
         teacher: firstRole?.partner
           ? {
@@ -471,6 +519,7 @@ export function compileArtifactToTutorLesson(
       },
       {
         ...baseLesson.sections[6],
+        durationMinutes: phaseMins[6],
         goal: goalOf(6, `独立完成无提示测验与「${blueprint.storyWorld.transferSettingZh}」迁移输出。`),
         teacher: {
           ja: clamp(blueprint.closeJa, 260, baseLesson.sections[6].teacher.ja),
@@ -560,15 +609,19 @@ export function renderHarnessReportHtml(
         </div>
         <p class="story">${esc(s.storyWorldSummaryZh)}</p>
         <div class="grid">
-          <div><label>概念螺旋覆盖</label><strong>${pct(s.encounterChainCoverage)}</strong><small>语法 ${s.coreGrammarCovered}/${s.coreGrammarTotal} · 词 ${s.coreVocabCovered}/${s.coreVocabTotal}</small></div>
+          <div><label>全部素材 / 必做覆盖</label><strong>${s.allMaterialGrammarCovered ?? s.coreGrammarCovered}/${s.coreGrammarTotal} · ${s.mandatoryGrammarCovered ?? s.coreGrammarCovered}/${s.coreGrammarTotal}</strong><small>词 ${s.coreVocabCovered}/${s.coreVocabTotal}${s.questionCounts ? ` · 主练 ${s.questionCounts.mandatoryMainGrammar}/${s.questionCounts.plannedMainGrammar} · 备用 ${s.questionCounts.backupGrammar}` : ''}</small></div>
           <div><label>i+1 词表合规</label><strong>${pct(s.i1LexicalComplianceRate)}</strong><small>超纲词 ${s.outOfLevelTokens.length} 个</small></div>
           <div><label>盲测审题通过</label><strong>${pct(s.mcqFinalPassRate)}</strong><small>首轮 ${pct(s.mcqFirstPassRate)} · 对比例 ${s.minimalPairCount} 组</small></div>
           <div><label>跨轮听辨质量</label><strong>${pct(s.multiTurnListeningRatio)}</strong><small>跨阶段词块复现 ${pct(s.crossPhaseBindingRate ?? 0)} · 隔离 ${s.provenance.quarantinedFallback}</small></div>
           <div><label>核心必做 / 拓展池</label><strong>${s.pacing.totalEstimatedMinutes} 分</strong><small>拓展池 +${s.pacing.extensionBufferMinutes ?? 0}m · 主动 ${pct(s.pacing.activeStudentRatio)} · ${s.pacing.withinBudget ? '达标' : '待调'}</small></div>
         </div>
+        ${s.grammarTargetAudits?.length ? `<table style="margin:10px 0;font-size:13px"><thead><tr><th>语法目标</th><th>角色</th><th>整句选择</th><th>朗读</th><th>混合辨析</th><th>渐进填空</th><th>独立输出</th><th>双向</th><th>状态</th></tr></thead><tbody>${s.grammarTargetAudits.map((g) => `<tr><td>${esc(g.title)}</td><td>${esc(g.role)}</td><td>${g.mandatoryFullSentenceChoiceCount}/${g.fullSentenceChoiceCount}</td><td>${g.readAloudCount}</td><td>${g.mandatoryMixedDiscriminationCount}/${g.mixedDiscriminationCount}</td><td>${g.progressiveFillCount}</td><td>${g.independentOutputCount}</td><td>${g.bidirectionalCovered ? '是' : '否'}</td><td>${g.choiceFallbackGap ? '选择题缺口' : g.mandatoryCovered ? '达标' : esc(g.missingMandatorySteps.join('、'))}</td></tr>`).join('')}</tbody></table>` : ''}
         <div class="bar"><i class="tts" style="width:${Math.round((1 - s.pacing.activeStudentRatio) * 100)}%"></i><i class="act" style="width:${Math.round(s.pacing.activeStudentRatio * 100)}%"></i></div>
         ${ool ? `<div class="issues"><strong>超纲词样本：</strong>${ool}</div>` : ''}
-        ${s.missingEncounters.length ? `<div class="issues"><strong>接触链缺口：</strong>${s.missingEncounters.slice(0, 6).map(esc).join('；')}</div>` : ''}
+        ${s.choiceFallbackGaps?.length ? `<div class="issues"><strong>选择题回退缺口：</strong>${s.choiceFallbackGaps.map(esc).join('；')}</div>` : ''}
+        ${s.missingMandatoryEncounters?.length ? `<div class="issues"><strong>必做接触链缺口：</strong>${s.missingMandatoryEncounters.slice(0, 6).map(esc).join('；')}</div>` : ''}
+        ${s.deferredGrammarTitles?.length ? `<div class="issues"><strong>待续强化语法：</strong>${s.deferredGrammarTitles.map(esc).join('、')}</div>` : ''}
+        ${s.missingEncounters.length ? `<div class="issues"><strong>素材覆盖提示：</strong>${s.missingEncounters.slice(0, 6).map(esc).join('；')}</div>` : ''}
       </article>`;
     })
     .join('\n');

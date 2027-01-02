@@ -16,7 +16,7 @@ description: >-
 
 ## 2. Live Teaching Session (Main Agent)
 - Follow `AGENTS.md` and `curriculum/shared/teaching-protocol.md` (plus the unit's `lesson_guide` `.md` if present):
-  - Run the seven-stage 60-minute flow (`P1`→`P7`). Most units need two lessons. Track individual tasks and active time. Adapt the difficulty, vary the context for fluent learners, and scaffold then retest errors.
+  - Run the seven-stage flow (`P1`→`P7`): **90 min for N0–N4** (`5/10/25/30/7/8/5` — full-sentence bidirectional choice + read-aloud of the correct Japanese sentence before progressive fill-in-the-blank; defer P7 reveals until all exit items are submitted), and 60 min for N3–N1. Most units need two lessons. Track individual tasks, read-aloud mode (mic vs. self-report), and active time. Never skip required drills just because the timer expires.
   - Weave the due review & weak items naturally into examples and role-play traps (70% new / 30% review).
   - Respect Hard Guardrails vs. Soft Latitude (concise turns, max 1–2 corrections per turn, no fabricated pitch-accent scores, allow real-life substitutions and 1–2 turn cultural detours before steering back).
   - Run the 3-dimension Gate check at `P7` and emit `<lesson_gate_decision>` (`PASS` / `CONDITIONAL_PASS` / `HOLD`, max 2 remediation rounds) to unlock exercises.

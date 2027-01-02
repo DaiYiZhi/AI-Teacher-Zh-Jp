@@ -185,6 +185,7 @@ export function BigScreenStage({
   const [beatState, setBeatState] = useState<{
     kind: 'repeat' | 'think' | 'hold';
     sec: number;
+    reveal?: boolean;
   } | null>(null);
   const [caption, setCaption] = useState<{
     slide: LectureSlide;
@@ -408,17 +409,23 @@ export function BigScreenStage({
           if (ctl.signal.aborted) return;
           const activePace = PACE_CONFIG[paceRef.current];
           if (cue.pauseKind === 'repeat') {
-            const jp = speech
-              .filter((l) => l.lang === 'ja')
-              .map((l) => l.text)
-              .join('');
+            const jp =
+              cue.repeatTargetJa ||
+              speech
+                .filter((l) => l.lang === 'ja')
+                .map((l) => l.text)
+                .join('');
             const minimum = repeatSeconds(jp, prefs.jaSpeed);
             const delay = Math.max(
               activePace.repeatMs,
               minimum * 1000 + activePace.repeatMs - 3000,
             );
             await waitWithCountdown(delay, ctl.signal, (sec) =>
-              setBeatState(sec > 0 ? { kind: 'repeat', sec } : null),
+              setBeatState(
+                sec > 0
+                  ? { kind: 'repeat', sec, reveal: Boolean(cue.revealAnswer) }
+                  : null,
+              ),
             );
             setBeatState(null);
           } else if (cue.pauseKind === 'think' && waitingForAnswer()) {
@@ -1338,7 +1345,10 @@ export function BigScreenStage({
           <div className={styles.beatBanner} data-kind={beatState.kind}>
             {beatState.kind === 'repeat' ? (
               <>
-                <Mic size={18} /> 请全班大声跟读…（{beatState.sec} 秒）
+                <Mic size={18} />{' '}
+                {beatState.reveal
+                  ? `请完整朗读正确句…（${beatState.sec} 秒）`
+                  : `请全班大声跟读…（${beatState.sec} 秒）`}
               </>
             ) : beatState.kind === 'hold' ? (
               <>

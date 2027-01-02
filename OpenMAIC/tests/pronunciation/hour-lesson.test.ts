@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   anchorsMatch,
   evaluateLessonGate,
+  isBeginnerGrammarLevel,
   lesson,
   type RecordedTurn,
 } from '@/lib/japanese-classroom/lesson';
@@ -65,7 +66,9 @@ describe('one-hour lesson scheduling', () => {
         expect(scope.grammar.length).toBeLessThanOrEqual(5);
         expect(scope.vocab.length).toBeLessThanOrEqual(16);
         const m = lesson.parse(makeUnitLesson(u, part, []));
-        expect(m.sections.reduce((sum, s) => sum + s.durationMinutes!, 0)).toBe(60);
+        expect(m.sections.reduce((sum, s) => sum + s.durationMinutes!, 0)).toBe(
+          isBeginnerGrammarLevel(u.level) ? 90 : 60,
+        );
         expect(m.sections[3].exercises!.length).toBeGreaterThanOrEqual(8);
         expect(m.sections[6].exercises!.length).toBeGreaterThanOrEqual(4);
         expect(m.sections[4].examples.length).toBe(6);
@@ -101,16 +104,18 @@ describe('one-hour lesson scheduling', () => {
     expect(studyState(material, slow, 2, {}).mode).toBe('support');
     const work = record(Array.from({ length: 6 }, (_, i) => turn(5, i)));
     expect(studyState(material, work, 5, { 3: 1000 }).extension).toBe(true);
-    expect(studyState(material, work, 5, { 3: 3300 }).extension).toBe(false);
-    expect(studyState(material, work, 5, { 3: 3400 }).mode).toBe('compact');
+    expect(studyState(material, work, 5, { 3: 5100 }).extension).toBe(false);
+    expect(studyState(material, work, 5, { 3: 5200 }).mode).toBe('compact');
     const struggled = { ...record(), errors: { '3/0': 2, '3/3': 1 } };
-    expect(studyState(material, struggled, 5, {}).pacing.instruction).toContain('初めて');
+    expect(studyState(material, struggled, 5, {}).pacing.instruction).toContain('動かない');
   });
 
   it('separates choice, free fill, retry and independent speech', () => {
     const drill = material.sections[3];
-    expect(checkAnswer(drill.exercises![1], 'ウゴカナイ。')).toBe(true);
-    expect(checkAnswer(drill.exercises![1], '動きません')).toBe(false);
+    const fillIdx = drill.exercises!.findIndex((e) => !e.choices && e.prompt.zh.includes('動きません'));
+    expect(fillIdx).toBeGreaterThanOrEqual(0);
+    expect(checkAnswer(drill.exercises![fillIdx], 'ウゴカナイ。')).toBe(true);
+    expect(checkAnswer(drill.exercises![fillIdx], '動きません')).toBe(false);
     const answers: Record<string, number> = { '3/0': 0 };
     expect(nextQuestion(drill, 3, answers, 0)).toBe(1);
     drill.exercises!.forEach((_, i) => {

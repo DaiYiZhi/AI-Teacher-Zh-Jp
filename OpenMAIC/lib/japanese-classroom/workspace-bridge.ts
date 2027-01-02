@@ -460,7 +460,7 @@ export async function loadWorkspaceUnit(
   // A single part is the boundary for both re-preparation and saved courses.
   const outlineText = [
     compiled ? guideOutline(compiled.guide, part) : '# ' + instantLesson.title,
-    `第 ${part}/${instantLesson.partCount} 课，每课 60 分钟。只教本课范围。级别 ${unit.level}，主题 ${unit.theme}。`,
+    `第 ${part}/${instantLesson.partCount} 课，每课 ${instantLesson.durationMinutes ?? 60} 分钟。只教本课范围。级别 ${unit.level}，主题 ${unit.theme}。`,
     ...instantLesson.goals,
     ...(!compiled
       ? [

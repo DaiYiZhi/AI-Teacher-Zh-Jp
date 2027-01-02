@@ -1,16 +1,20 @@
 import {
   buildLectureSlides,
   type LectureCourse,
+  type LectureDrill,
   type LectureSlide,
 } from '../lecture-course';
+import { isBeginnerGrammarLevel } from '../lesson';
 import { question, repeatSeconds, secondsForAnswer } from '../lecture-practice';
 import { auditLexicalCompliance, generateInflectedSurfaceForms } from './lexicon-gate';
 import { selectCourseArchetype } from './partitioner';
 import {
   ARCHETYPE_META,
   type AnchorDiscourse,
+  type GrammarTargetAudit,
   type HarnessActivity,
   type HarnessScorecard,
+  type JapaneseLessonArtifact,
   type UnitPartitionPlan,
 } from './schema';
 
@@ -120,7 +124,50 @@ function estimateSegmentSeconds(text: string, lang: 'ja' | 'zh', speed: number):
   return weight / rate;
 }
 
-export function simulateLessonPacing(slides: LectureSlide[], speed = 1.0) {
+export function auditBidirectionalChoiceGroup(
+  drills: LectureDrill[],
+  targetId: string,
+): boolean {
+  const choices = drills.filter(
+    (d) =>
+      d.itemId === targetId &&
+      Boolean(d.choices?.length) &&
+      !d.listening &&
+      !d.open &&
+      d.category !== 'scramble',
+  );
+  if (choices.length < 2) return false;
+  const hasTarget = choices.some((d) => d.contrastDirection === 'target');
+  const hasCounterpart = choices.some((d) => d.contrastDirection === 'counterpart');
+  if (hasTarget && hasCounterpart) {
+    const targetKeys = new Set(
+      choices.filter((d) => d.contrastDirection === 'target').map((d) => norm(d.accept[0] ?? '')),
+    );
+    const counterpartKeys = new Set(
+      choices
+        .filter((d) => d.contrastDirection === 'counterpart')
+        .map((d) => norm(d.accept[0] ?? '')),
+    );
+    return [...counterpartKeys].some((k) => k && !targetKeys.has(k));
+  }
+  const uniqueCorrectSentences = new Set(
+    choices.filter((d) => d.fullSentenceChoice).map((d) => norm(d.accept[0] ?? '')),
+  );
+  if (uniqueCorrectSentences.size >= 2) {
+    return choices.some((a) =>
+      choices.some(
+        (b) =>
+          a !== b &&
+          norm(a.accept[0] ?? '') !== norm(b.accept[0] ?? '') &&
+          Boolean(a.choices?.some((c) => norm(c) === norm(b.accept[0] ?? ''))) &&
+          Boolean(b.choices?.some((c) => norm(c) === norm(a.accept[0] ?? ''))),
+      ),
+    );
+  }
+  return false;
+}
+
+export function simulateLessonPacing(slides: LectureSlide[], speed = 1.0, level?: string) {
   let teacherTtsSeconds = 0;
   let studentActiveSeconds = 0;
   let extensionSeconds = 0;
@@ -137,7 +184,7 @@ export function simulateLessonPacing(slides: LectureSlide[], speed = 1.0) {
         slideTts += (line.pauseAfterMs ?? 240) / 1000;
       }
       if (cue.pauseKind === 'repeat') {
-        const rep = cue.jaOnlyText || '';
+        const rep = cue.repeatTargetJa || cue.jaOnlyText || '';
         slideActive += repeatSeconds(rep, speed);
       }
     }
@@ -157,6 +204,9 @@ export function simulateLessonPacing(slides: LectureSlide[], speed = 1.0) {
   const totalSec = Math.max(1, teacherTtsSeconds + studentActiveSeconds);
   const totalEstimatedMinutes = Number((totalSec / 60).toFixed(1));
   const activeStudentRatio = Number((studentActiveSeconds / totalSec).toFixed(3));
+  const isBeginner = isBeginnerGrammarLevel(level);
+  const minBudget = isBeginner ? 65 : 40;
+  const maxBudget = isBeginner ? 95 : 60;
   return {
     teacherTtsMinutes: Number((teacherTtsSeconds / 60).toFixed(1)),
     studentActiveMinutes: Number((studentActiveSeconds / 60).toFixed(1)),
@@ -164,7 +214,9 @@ export function simulateLessonPacing(slides: LectureSlide[], speed = 1.0) {
     extensionBufferMinutes: Number((extensionSeconds / 60).toFixed(1)),
     activeStudentRatio,
     withinBudget:
-      totalEstimatedMinutes >= 40 && totalEstimatedMinutes <= 60 && activeStudentRatio >= 0.45,
+      totalEstimatedMinutes >= minBudget &&
+      totalEstimatedMinutes <= maxBudget &&
+      activeStudentRatio >= 0.45,
   };
 }
 
@@ -204,6 +256,24 @@ export function evaluateCrossPhaseBinding(
   return Number((matched / partition.coreVocab.length).toFixed(3));
 }
 
+function isChoiceActivityKind(kind: HarnessActivity['kind']): boolean {
+  return (
+    kind === 'grammar_mcq' ||
+    kind === 'full_sentence_choice' ||
+    kind === 'mixed_sentence_choice' ||
+    kind === 'error_repair' ||
+    kind === 'exit_mcq'
+  );
+}
+
+function isProductionFallback(act: HarnessActivity): boolean {
+  return (
+    isChoiceActivityKind(act.kind) &&
+    (act.provenance === 'quarantined_fallback' ||
+      (Boolean(act.drill.open) && !act.drill.choices?.length))
+  );
+}
+
 export function evaluateEncounterCoverage(
   partition: UnitPartitionPlan,
   discourse: AnchorDiscourse,
@@ -211,24 +281,135 @@ export function evaluateEncounterCoverage(
 ) {
   const discourseText = discourse.lines.map((l) => l.ja).join(' ');
   const active = activities.filter((a) => !a.isBackup);
+  const mandatory = active.filter((a) => !a.drill.bonus);
   const missingEncounters: string[] = [];
+  const missingMandatoryEncounters: string[] = [];
+  const choiceFallbackGaps: string[] = [];
+  const grammarTargetAudits: GrammarTargetAudit[] = [];
 
-  let grammarCovered = 0;
+  const primarySet = new Set(partition.focusAllocation?.primaryGrammarIds ?? []);
+  const recognitionSet = new Set(partition.focusAllocation?.recognitionGrammarIds ?? []);
+  const deferredSet = new Set(partition.focusAllocation?.deferredGrammarIds ?? []);
+  const deferredGrammarTitles: string[] = [];
+
+  let allMaterialGrammarCovered = 0;
+  let mandatoryGrammarCovered = 0;
+
   for (const g of partition.grammarTargets) {
-    const mine = active.filter((a) => a.itemId === g.id);
+    const role: GrammarTargetAudit['role'] = deferredSet.has(g.id)
+      ? 'deferred'
+      : recognitionSet.has(g.id)
+        ? 'recognition'
+        : primarySet.size === 0 || primarySet.has(g.id)
+          ? 'primary'
+          : 'recognition';
+    if (role === 'deferred') deferredGrammarTitles.push(g.title);
+
+    const mineAll = active.filter((a) => a.itemId === g.id);
+    const mineMandatory = mandatory.filter((a) => a.itemId === g.id);
     const hasInput =
       discourse.grammarGuides.some((gg) => gg.id === g.id && gg.examples.length > 0) ||
       discourse.lines.some((l) => l.itemId === g.id);
-    const hasControlled = mine.some((a) => a.phase === 'grammar');
-    const hasInterleaved = mine.some((a) => a.phase === 'drill');
-    const hasTransfer = mine.some((a) => a.phase === 'exit' || a.phase === 'roleplay');
-    const missing: string[] = [];
-    if (!hasInput) missing.push('输入/例句');
-    if (!hasControlled) missing.push('受控操练');
-    if (!hasInterleaved) missing.push('交错/纠错');
-    if (!hasTransfer) missing.push('独立迁移');
-    if (!missing.length) grammarCovered++;
-    else missingEncounters.push(`语法「${g.title}」缺：${missing.join('、')}`);
+
+    const hasControlledAll = mineAll.some((a) => a.phase === 'grammar');
+    const hasInterleavedAll = mineAll.some((a) => a.phase === 'drill');
+    const hasTransferAll = mineAll.some((a) => a.phase === 'exit' || a.phase === 'roleplay');
+
+    const missingAll: string[] = [];
+    if (!hasInput) missingAll.push('输入/例句');
+    if (!hasControlledAll) missingAll.push('受控操练');
+    if (!hasInterleavedAll) missingAll.push('交错/纠错');
+    if (!hasTransferAll) missingAll.push('独立迁移');
+    if (!missingAll.length) allMaterialGrammarCovered++;
+    else missingEncounters.push(`语法「${g.title}」缺：${missingAll.join('、')}`);
+
+    // Mandatory audit: exclude bonus, backup, display-only, and open production fallbacks posing as MCQs
+    const hasControlledMandatory = mineMandatory.some((a) => a.phase === 'grammar');
+    const hasInterleavedMandatory = mineMandatory.some(
+      (a) => a.phase === 'drill' && !isProductionFallback(a),
+    );
+    const hasTransferMandatory = mineMandatory.some(
+      (a) => a.phase === 'exit' || a.phase === 'roleplay',
+    );
+    const choiceFallbackGap = mineMandatory.some((a) => isProductionFallback(a));
+    if (choiceFallbackGap) {
+      choiceFallbackGaps.push(`语法「${g.title}」存在选择题回退缺口（开放题不计为选择辨析）`);
+    }
+
+    const missingMandatory: string[] = [];
+    if (!hasInput) missingMandatory.push('输入/例句');
+    if (!hasControlledMandatory) missingMandatory.push('必做受控操练');
+    if (!hasInterleavedMandatory) missingMandatory.push('必做交错辨析');
+    if (!hasTransferMandatory) missingMandatory.push('必做独立迁移');
+    if (!missingMandatory.length) mandatoryGrammarCovered++;
+    else missingMandatoryEncounters.push(`语法「${g.title}」缺：${missingMandatory.join('、')}`);
+
+    const allGrammarDrills = mineAll.map((a) => a.drill);
+    const mandGrammarDrills = mineMandatory.map((a) => a.drill);
+    const fullChoiceAll = mineAll.filter(
+      (a) =>
+        (a.kind === 'full_sentence_choice' || a.drill.fullSentenceChoice) &&
+        a.drill.choices?.length,
+    );
+    const fullChoiceMand = mineMandatory.filter(
+      (a) =>
+        (a.kind === 'full_sentence_choice' || a.drill.fullSentenceChoice) &&
+        a.drill.choices?.length,
+    );
+    const mixedAll = mineAll.filter(
+      (a) =>
+        a.phase === 'drill' &&
+        (a.kind === 'mixed_sentence_choice' ||
+          a.kind === 'error_repair' ||
+          a.drill.drillStage === 'mixed_choice' ||
+          a.drill.category === 'scramble') &&
+        !isProductionFallback(a),
+    );
+    const mixedMand = mineMandatory.filter(
+      (a) =>
+        a.phase === 'drill' &&
+        (a.kind === 'mixed_sentence_choice' ||
+          a.kind === 'error_repair' ||
+          a.drill.drillStage === 'mixed_choice' ||
+          a.drill.category === 'scramble') &&
+        !isProductionFallback(a),
+    );
+    const progressiveFillCount = mineMandatory.filter(
+      (a) =>
+        a.kind === 'progressive_fill' ||
+        a.drill.drillStage === 'progressive_fill' ||
+        (!a.drill.choices && !a.drill.open && a.drill.prompt.ja.includes('（　）')),
+    ).length;
+    const independentOutputCount = mineMandatory.filter(
+      (a) =>
+        a.kind === 'independent_output' ||
+        a.drill.drillStage === 'independent_output' ||
+        a.kind === 'exit_open' ||
+        a.kind === 'roleplay_turn',
+    ).length;
+    const readAloudCount = mineMandatory.filter(
+      (a) => a.drill.requiresReadAloud || (Boolean(a.drill.choices?.length) && a.drill.japaneseChoices),
+    ).length;
+
+    grammarTargetAudits.push({
+      id: g.id,
+      title: g.title,
+      role,
+      fullSentenceChoiceCount: fullChoiceAll.length,
+      mandatoryFullSentenceChoiceCount: fullChoiceMand.length,
+      readAloudCount,
+      mixedDiscriminationCount: mixedAll.length,
+      mandatoryMixedDiscriminationCount: mixedMand.length,
+      progressiveFillCount,
+      independentOutputCount,
+      bidirectionalCovered:
+        auditBidirectionalChoiceGroup(mandGrammarDrills, g.id) ||
+        auditBidirectionalChoiceGroup(allGrammarDrills, g.id),
+      choiceFallbackGap,
+      allMaterialCovered: missingAll.length === 0,
+      mandatoryCovered: missingMandatory.length === 0,
+      missingMandatorySteps: missingMandatory,
+    });
   }
 
   let vocabCovered = 0;
@@ -244,17 +425,62 @@ export function evaluateEncounterCoverage(
   }
 
   const totalCore = partition.grammarTargets.length + partition.coreVocab.length;
-  const coveredCore = grammarCovered + vocabCovered;
+  const effectiveGrammarCovered = mandatoryGrammarCovered;
+  const coveredCore = effectiveGrammarCovered + vocabCovered;
   const encounterChainCoverage =
     totalCore === 0 ? 1 : Number((coveredCore / totalCore).toFixed(3));
 
+  const mainGrammarActs = active.filter(
+    (a) => a.drill.itemKind === 'grammar' && (a.phase === 'grammar' || a.phase === 'drill'),
+  );
+  const questionCounts = {
+    plannedMainGrammar: mainGrammarActs.length,
+    mandatoryMainGrammar: mainGrammarActs.filter((a) => !a.drill.bonus).length,
+    backupGrammar: activities.filter((a) => a.isBackup && a.drill.itemKind === 'grammar').length,
+    exitGrammar: active.filter((a) => a.phase === 'exit' && a.drill.itemKind === 'grammar').length,
+  };
+
   return {
     encounterChainCoverage,
-    coreGrammarCovered: grammarCovered,
+    coreGrammarCovered: effectiveGrammarCovered,
     coreGrammarTotal: partition.grammarTargets.length,
+    allMaterialGrammarCovered,
+    mandatoryGrammarCovered,
     coreVocabCovered: vocabCovered,
     coreVocabTotal: partition.coreVocab.length,
     missingEncounters,
+    missingMandatoryEncounters,
+    choiceFallbackGaps,
+    deferredGrammarTitles,
+    questionCounts,
+    grammarTargetAudits,
+  };
+}
+
+export function recomputeArtifactScorecard(
+  artifact: JapaneseLessonArtifact,
+  curriculumRoot: string,
+): HarnessScorecard {
+  const encounter = evaluateEncounterCoverage(
+    artifact.partition,
+    artifact.discourse,
+    artifact.activities,
+  );
+  return {
+    ...artifact.scorecard,
+    ...encounter,
+    // Keep existing pacing/lexical/provenance numbers from artifact while refreshing truthful coverage audits
+    encounterChainCoverage: encounter.encounterChainCoverage,
+    coreGrammarCovered: encounter.mandatoryGrammarCovered,
+    coreGrammarTotal: encounter.coreGrammarTotal,
+    allMaterialGrammarCovered: encounter.allMaterialGrammarCovered,
+    mandatoryGrammarCovered: encounter.mandatoryGrammarCovered,
+    missingMandatoryEncounters: encounter.missingMandatoryEncounters,
+    choiceFallbackGaps: encounter.choiceFallbackGaps,
+    deferredGrammarTitles: encounter.deferredGrammarTitles,
+    questionCounts: encounter.questionCounts,
+    grammarTargetAudits: encounter.grammarTargetAudits,
+    ...(curriculumRoot ? {} : {}),
   };
 }
 
@@ -306,7 +532,7 @@ export function auditExistingLectureCourse(
 ): HarnessScorecard {
   const archetype = course.program?.harness?.archetype ?? selectCourseArchetype(course.level);
   const slides = buildLectureSlides(course);
-  const pacing = simulateLessonPacing(slides);
+  const pacing = simulateLessonPacing(slides, 1.0, course.level);
   const drills = slides.flatMap((s) => {
     const q = question(s);
     return q ? [q] : [];
@@ -328,7 +554,7 @@ export function auditExistingLectureCourse(
     ...drills
       .filter((d) => !d.listening)
       .map((d) =>
-        d.open
+        d.open || d.fullSentenceChoice
           ? d.accept[0]
           : d.prompt.ja.includes('（　）')
             ? d.prompt.ja.replace('（　）', d.accept[0])
@@ -338,16 +564,64 @@ export function auditExistingLectureCourse(
   const lexical = auditLexicalCompliance(jaTexts, course.level, curriculumRoot, extraAllowed);
 
   const missingEncounters: string[] = [];
-  let grammarCovered = 0;
+  const missingMandatoryEncounters: string[] = [];
+  const choiceFallbackGaps: string[] = [];
+  const grammarTargetAudits: GrammarTargetAudit[] = [];
+  let allMaterialGrammarCovered = 0;
+  let mandatoryGrammarCovered = 0;
   for (const g of grammarPoints) {
-    const mine = drills.filter((d) => d.itemId === g.id);
-    const ok =
-      mine.some((d) => d.round === 'guided') &&
-      mine.some((d) => d.round === 'mixed') &&
-      mine.some((d) => d.round === 'exit');
-    if (ok) grammarCovered++;
+    const mineAll = drills.filter((d) => d.itemId === g.id);
+    const mineMand = mineAll.filter((d) => !d.bonus);
+    const okAll =
+      mineAll.some((d) => d.round === 'guided') &&
+      mineAll.some((d) => d.round === 'mixed') &&
+      mineAll.some((d) => d.round === 'exit');
+    if (okAll) allMaterialGrammarCovered++;
     else missingEncounters.push(`语法「${g.title}」缺少完整递进链`);
+
+    const missingMand: string[] = [];
+    if (!mineMand.some((d) => d.round === 'guided')) missingMand.push('必做受控操练');
+    if (!mineMand.some((d) => d.round === 'mixed')) missingMand.push('必做交错辨析');
+    if (!mineMand.some((d) => d.round === 'exit' || d.round === 'speaking')) {
+      missingMand.push('必做独立迁移');
+    }
+    const fallbackGap = mineMand.some(
+      (d) =>
+        (d.round === 'guided' || d.round === 'mixed') &&
+        Boolean(d.open) &&
+        !d.choices?.length &&
+        d.drillStage !== 'independent_output',
+    );
+    if (fallbackGap) {
+      choiceFallbackGaps.push(`语法「${g.title}」存在选择题回退缺口`);
+    }
+    if (!missingMand.length) mandatoryGrammarCovered++;
+    else missingMandatoryEncounters.push(`语法「${g.title}」缺：${missingMand.join('、')}`);
+
+    grammarTargetAudits.push({
+      id: g.id,
+      title: g.title,
+      role: 'primary',
+      fullSentenceChoiceCount: mineAll.filter((d) => d.fullSentenceChoice && d.choices?.length).length,
+      mandatoryFullSentenceChoiceCount: mineMand.filter((d) => d.fullSentenceChoice && d.choices?.length).length,
+      readAloudCount: mineMand.filter((d) => d.requiresReadAloud || (d.choices?.length && d.japaneseChoices)).length,
+      mixedDiscriminationCount: mineAll.filter((d) => d.round === 'mixed' && !d.open).length,
+      mandatoryMixedDiscriminationCount: mineMand.filter((d) => d.round === 'mixed' && !d.open).length,
+      progressiveFillCount: mineMand.filter(
+        (d) => d.drillStage === 'progressive_fill' || (!d.choices && !d.open && d.prompt.ja.includes('（　）')),
+      ).length,
+      independentOutputCount: mineMand.filter(
+        (d) => d.drillStage === 'independent_output' || d.round === 'speaking' || (d.round === 'exit' && d.open),
+      ).length,
+      bidirectionalCovered:
+        auditBidirectionalChoiceGroup(mineMand, g.id) || auditBidirectionalChoiceGroup(mineAll, g.id),
+      choiceFallbackGap: fallbackGap,
+      allMaterialCovered: okAll,
+      mandatoryCovered: !missingMand.length,
+      missingMandatorySteps: missingMand,
+    });
   }
+  const grammarCovered = mandatoryGrammarCovered;
   let vocabCovered = 0;
   for (const v of coreVocab) {
     const mine = drills.filter((d) => d.itemId === v.id);
@@ -455,6 +729,8 @@ export function auditExistingLectureCourse(
     encounterChainCoverage,
     coreGrammarCovered: grammarCovered,
     coreGrammarTotal: grammarPoints.length,
+    allMaterialGrammarCovered,
+    mandatoryGrammarCovered,
     coreVocabCovered: vocabCovered,
     coreVocabTotal: coreVocab.length,
     i1LexicalComplianceRate: lexical.complianceRate,
@@ -471,6 +747,24 @@ export function auditExistingLectureCourse(
       quarantinedFallback: reviewMeta?.omitted ?? 0,
     },
     missingEncounters,
+    missingMandatoryEncounters,
+    choiceFallbackGaps,
+    deferredGrammarTitles: [],
+    questionCounts: {
+      plannedMainGrammar: drills.filter(
+        (d) => d.itemKind === 'grammar' && (d.round === 'guided' || d.round === 'mixed'),
+      ).length,
+      mandatoryMainGrammar: drills.filter(
+        (d) =>
+          !d.bonus && d.itemKind === 'grammar' && (d.round === 'guided' || d.round === 'mixed'),
+      ).length,
+      backupGrammar: Object.values(course.program?.retryPools ?? {}).reduce(
+        (n, list) => n + list.length,
+        0,
+      ) || Object.keys(course.program?.retries ?? {}).length,
+      exitGrammar: drills.filter((d) => d.itemKind === 'grammar' && d.round === 'exit').length,
+    },
+    grammarTargetAudits,
     overallScore,
   };
 }

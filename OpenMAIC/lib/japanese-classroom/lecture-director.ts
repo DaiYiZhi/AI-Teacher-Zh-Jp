@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { japaneseNote } from './answer-guide';
 import type { LectureDrill, LectureSlide } from './lecture-course';
 import { answerCue, cue, ja, zh } from './lecture-narration';
-import { period, periods, question } from './lecture-practice';
+import { period, periodsForLevel, question } from './lecture-practice';
+import { isBeginnerGrammarLevel } from './lesson';
 import type { Attempt, PracticeLog } from './lecture-progress';
 import type { TeachingMode } from './voice';
 
@@ -43,11 +44,11 @@ const observation = z.object({
   hint: z.boolean(),
 });
 export const directorInput = z.object({
-  unitId: z.string().regex(/^N[1-5]-\d{2}$/),
+  unitId: z.string().regex(/^N[0-5]-\d{2}$/),
   part: z.number().int().min(1).max(30),
   teachingMode: z.enum(['bilingual', 'ja_only']),
   stage: z.number().int().min(0).max(5),
-  remainingSeconds: z.number().int().min(0).max(3600),
+  remainingSeconds: z.number().int().min(0).max(7200),
   recent: z.array(observation).max(5),
   current: observation.extend({
     reference: z.string().max(300),
@@ -92,12 +93,14 @@ export function directorContext(
       ? [observe(question(source)!, a)]
       : [];
   });
+  const level = course.unitId.split('-')[0];
+  const activePeriods = periodsForLevel(level);
   return directorInput.parse({
     unitId: course.unitId,
     part: course.part,
     teachingMode,
     stage,
-    remainingSeconds: Math.max(0, periods[stage][1] * 60 - log.seconds[stage]),
+    remainingSeconds: Math.max(0, activePeriods[stage][1] * 60 - log.seconds[stage]),
     recent,
     current: {
       ...observe(current, attempt),
@@ -113,35 +116,48 @@ export function directorContext(
   });
 }
 
-export function hasLiveBudget(log: PracticeLog, stage: number) {
+export function hasLiveBudget(log: PracticeLog, stage: number, level?: string) {
+  if (stage >= 6) return false;
+  const maxLive = isBeginnerGrammarLevel(level) ? 12 : 8;
+  if ((log.live?.length ?? 0) >= maxLive) return false;
+  // For N0-N4 P3/P4 grammar discrimination, never cut off live remediation solely because the clock expired.
+  if (isBeginnerGrammarLevel(level) && (stage === 2 || stage === 3)) {
+    return true;
+  }
+  const activePeriods = periodsForLevel(level);
+  const totalLimit = isBeginnerGrammarLevel(level) ? 85 * 60 : 55 * 60;
   return (
-    stage < 6 &&
-    log.seconds[stage] + 40 <= periods[stage][1] * 60 &&
-    log.seconds.reduce((a, b) => a + b, 0) + 40 <= 55 * 60 &&
-    (log.live?.length ?? 0) < 8
+    log.seconds[stage] + 40 <= activePeriods[stage][1] * 60 &&
+    log.seconds.reduce((a, b) => a + b, 0) + 40 <= totalLimit
   );
 }
 
 // Reserve calls for later speaking tasks, even if early grammar work is difficult.
 const callsPerStage = [1, 3, 5, 3, 2, 4];
+const beginnerCallsPerStage = [1, 3, 8, 8, 2, 4];
 const pagesPerStage = [1, 1, 2, 1, 1, 2];
+const beginnerPagesPerStage = [1, 1, 4, 4, 1, 2];
 export function shouldConsult(
   slides: LectureSlide[],
   index: number,
   log: PracticeLog,
   a: Observation,
+  level?: string,
 ) {
   const stage = period(slides[index]);
   const d = question(slides[index]);
   const decisions = log.decisions?.[stage] ?? [];
+  const isBeginner = isBeginnerGrammarLevel(level);
+  const maxCalls = (isBeginner ? beginnerCallsPerStage : callsPerStage)[stage];
+  const maxPages = (isBeginner ? beginnerPagesPerStage : pagesPerStage)[stage];
   if (
     !d ||
     d.bonus ||
     d.round === 'exit' ||
     a.mark === 'group' ||
     a.mark === 'shown' ||
-    !hasLiveBudget(log, stage) ||
-    decisions.length >= callsPerStage[stage] ||
+    !hasLiveBudget(log, stage, level) ||
+    decisions.length >= maxCalls ||
     decisions.includes(d.id) ||
     (a.mark === 'self' && !a.answer)
   )
@@ -149,7 +165,7 @@ export function shouldConsult(
   const prior = log.answers[d.id];
   if (prior && prior.mark !== 'shown' && prior.mark !== 'group') return false;
   const done = slides.filter((s) => period(s) === stage && question(s)?.live);
-  if (done.length >= pagesPerStage[stage]) return false;
+  if (done.length >= maxPages) return false;
   // Spot-check fluency after three independent successes, even without mistakes.
   if (a.mark !== 'correct' || a.hint) return true;
   const recent = log.recent?.slice(-2) ?? [];
@@ -238,6 +254,7 @@ export function placement(
   log: PracticeLog,
   source: string,
   content: Addition,
+  level?: string,
 ) {
   const origin = slides.findIndex((s) => question(s)?.id === source);
   const anchor = slides[index];
@@ -247,7 +264,7 @@ export function placement(
     index < origin ||
     index - origin > 4 ||
     period(slides[origin]) !== period(anchor) ||
-    !hasLiveBudget(log, period(anchor)) ||
+    !hasLiveBudget(log, period(anchor), level) ||
     question(anchor)?.bonus ||
     log.live?.some((i) => i.after === anchor.id || i.source === source)
   )

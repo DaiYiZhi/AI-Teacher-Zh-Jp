@@ -506,3 +506,50 @@ export function auditLexicalCompliance(
     dirtyScriptLines,
   };
 }
+
+/**
+ * Checks N0 units against un-unlocked verb forms (`te`, `ta`, `nai`, `dictionary`).
+ * Returns human-readable violation notes for Gate A/B enforcement.
+ */
+export function auditOnboardingFormLocks(
+  textsJa: string[],
+  onboarding?: { unlocked_forms?: string[]; show_full_inflection_board?: boolean },
+): string[] {
+  if (!onboarding || onboarding.show_full_inflection_board) return [];
+  const unlocked = new Set(onboarding.unlocked_forms ?? []);
+  const allowTe = unlocked.has('te');
+  const allowTa = unlocked.has('ta');
+  const allowNai = unlocked.has('nai');
+  const violations: string[] = [];
+  const seen = new Set<string>();
+  const add = (tag: string, msg: string) => {
+    if (seen.has(tag)) return;
+    seen.add(tag);
+    violations.push(msg);
+  };
+
+  for (const raw of textsJa) {
+    const s = (raw || '').trim();
+    if (!s) continue;
+    // Strip well-known fixed polite chunks taught as unanalyzed formulas before N0-08/09/10
+    const stripped = s
+      .replace(/じゃありません|ではありません|ませんでした|ありませんでした|おねがいします|お願いします|はじめまして|初めまして|ちょっと|とても|はじめて|初めて|たいです|たくないです|よかったです|かった|なかったです|くない|くありません|じゃありませんでした|ではありませんでした|ありがとうございました|お疲れ様でした/gu, '')
+      .trim();
+    if (!allowTe) {
+      if (/(?:てください|ています|ていません|ていた|てみる|ておく|てしまう|でください|でいます|でいません|でいた)/u.test(stripped)) {
+        add('te', `N0 当前课次尚未解锁「て形」表达，检测到：${s.slice(0, 40)}`);
+      }
+    }
+    if (!allowTa) {
+      if (/(?:たことがあります|たことがある|たことがありません|たほうがいい|たらいい|たあと|た後|(?:行っ|買っ|飲ん|読ん|書い|食べ|見|し|来)た(?:んです|から|ので|とき|時|り|。|$))/u.test(stripped)) {
+        add('ta', `N0 当前课次尚未解锁「た形」表达，检测到：${s.slice(0, 40)}`);
+      }
+    }
+    if (!allowNai) {
+      if (/(?:ないでください|なくてもいい|なければならない|なくてはいけない|(?:行か|買わ|飲ま|読ま|書か|食べ|見|し|来|動か|分か|わら|はなさ|なら)ない(?:です|んです|から|で|。|$))/u.test(stripped)) {
+        add('nai', `N0 当前课次尚未解锁「ない形」表达，检测到：${s.slice(0, 40)}`);
+      }
+    }
+  }
+  return violations;
+}

@@ -34,6 +34,75 @@ export function checkAnswer(q: Exercise, text: string) {
   return q.choices ? text === q.accept[0] : q.accept.some((x) => normalize(x) === normalize(text));
 }
 
+export interface ChoiceEvidenceItem {
+  itemId: string;
+  firstTryCorrect: boolean;
+  hinted: boolean;
+  contrastDirection?: 'target' | 'counterpart';
+  readAloudCompleted?: boolean;
+}
+
+export interface GrammarFillReadiness {
+  ready: boolean;
+  recentCorrect: number;
+  recentTotal: number;
+  targetDirectionCorrect: boolean;
+  counterpartDirectionCorrect: boolean;
+  readAloudCount: number;
+  reasonZh: string;
+}
+
+/**
+ * Per-grammar gate deciding when a learner may transition from full-sentence choice
+ * discrimination to unassisted progressive fill-in-the-blank.
+ * Criteria: at least 4/5 (or >=80% when total available < 5 and >=3) recent unhinted
+ * first-try correct choices, BOTH contrast directions passed independently,
+ * and (when read-aloud tracking is active) at least one read-aloud completed.
+ */
+export function evaluateGrammarFillReadiness(
+  itemId: string,
+  history: ChoiceEvidenceItem[],
+  options?: { requireReadAloud?: boolean; minSample?: number },
+): GrammarFillReadiness {
+  const mine = history.filter((h) => h.itemId === itemId);
+  const recent = mine.slice(-5);
+  const recentTotal = recent.length;
+  const recentCorrect = recent.filter((h) => h.firstTryCorrect && !h.hinted).length;
+  const hasDirectionalData = mine.some((h) => h.contrastDirection);
+  const targetDirectionCorrect = hasDirectionalData
+    ? mine.some((h) => h.contrastDirection === 'target' && h.firstTryCorrect && !h.hinted)
+    : recentCorrect >= 2;
+  const counterpartDirectionCorrect = hasDirectionalData
+    ? mine.some((h) => h.contrastDirection === 'counterpart' && h.firstTryCorrect && !h.hinted)
+    : recentCorrect >= 2;
+  const readAloudCount = mine.filter((h) => h.readAloudCompleted).length;
+  const readAloudOk = !options?.requireReadAloud || readAloudCount >= 1;
+  const minSample = options?.minSample ?? 4;
+  const accuracyOk =
+    recentTotal >= 5
+      ? recentCorrect >= 4
+      : recentTotal >= minSample && recentCorrect / Math.max(1, recentTotal) >= 0.8;
+
+  const ready = accuracyOk && targetDirectionCorrect && counterpartDirectionCorrect && readAloudOk;
+  let reasonZh = '已达成双向辨析与朗读标准，可进入撤选项填空。';
+  if (!accuracyOk) {
+    reasonZh = `最近无提示整句选择答对 ${recentCorrect}/${recentTotal}，建议继续换场景选择辨析。`;
+  } else if (!targetDirectionCorrect || !counterpartDirectionCorrect) {
+    reasonZh = '两个易混方向尚未都独立选对，请先补做反向场景整句选择。';
+  } else if (!readAloudOk) {
+    reasonZh = '请先至少完整朗读一次正确句（支持无麦克风自报），再撤选项填空。';
+  }
+  return {
+    ready,
+    recentCorrect,
+    recentTotal,
+    targetDirectionCorrect,
+    counterpartDirectionCorrect,
+    readAloudCount,
+    reasonZh,
+  };
+}
+
 // Unseen first, then interleave errors. A correction never counts as another question.
 export function nextQuestion(sec: Section, step: number, answers: Progress['answers'], after = -1) {
   const bank = sec.exercises || [];
@@ -154,7 +223,8 @@ export function studyState(
   const focusErrors = attempted
     .map(([key]) => {
       const [s, i] = key.split('/').map(Number);
-      return material.sections[s]?.exercises?.[i]?.prompt.ja;
+      const ex = material.sections[s]?.exercises?.[i];
+      return ex?.fullSentenceChoice ? ex.accept[0] : ex?.prompt.ja;
     })
     .filter(Boolean)
     .slice(-2);

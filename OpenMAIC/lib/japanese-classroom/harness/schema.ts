@@ -134,6 +134,32 @@ export const onboardingMetaSchema = z.object({
 });
 export type OnboardingMeta = z.infer<typeof onboardingMetaSchema>;
 
+export const focusAllocationSchema = z.object({
+  primaryGrammarIds: z.array(z.string()).default([]),
+  recognitionGrammarIds: z.array(z.string()).default([]),
+  deferredGrammarIds: z.array(z.string()).default([]),
+});
+export type FocusAllocation = z.infer<typeof focusAllocationSchema>;
+
+export const grammarTargetAuditSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  role: z.enum(['primary', 'recognition', 'deferred']).default('primary'),
+  fullSentenceChoiceCount: z.number().int().nonnegative().default(0),
+  mandatoryFullSentenceChoiceCount: z.number().int().nonnegative().default(0),
+  readAloudCount: z.number().int().nonnegative().default(0),
+  mixedDiscriminationCount: z.number().int().nonnegative().default(0),
+  mandatoryMixedDiscriminationCount: z.number().int().nonnegative().default(0),
+  progressiveFillCount: z.number().int().nonnegative().default(0),
+  independentOutputCount: z.number().int().nonnegative().default(0),
+  bidirectionalCovered: z.boolean().default(false),
+  choiceFallbackGap: z.boolean().default(false),
+  allMaterialCovered: z.boolean().default(false),
+  mandatoryCovered: z.boolean().default(false),
+  missingMandatorySteps: z.array(z.string()).default([]),
+});
+export type GrammarTargetAudit = z.infer<typeof grammarTargetAuditSchema>;
+
 export const unitPartitionPlanSchema = z.object({
   unitId: z.string(),
   level: z.string(),
@@ -144,6 +170,7 @@ export const unitPartitionPlanSchema = z.object({
   unitTitle: z.string(),
   moduleTitle: z.string(),
   grammarTargets: z.array(partitionGrammarTargetSchema),
+  focusAllocation: focusAllocationSchema.optional(),
   coreVocab: z.array(partitionVocabSummarySchema),
   ambientVocab: z.array(partitionVocabSummarySchema),
   spiralAnchors: z.array(spiralAnchorSchema),
@@ -292,6 +319,10 @@ export const activityKindSchema = z.enum([
   'diagnosis',
   'word_recall',
   'grammar_mcq',
+  'full_sentence_choice',
+  'mixed_sentence_choice',
+  'progressive_fill',
+  'independent_output',
   'grammar_open',
   'register_rewrite',
   'star_scramble',
@@ -408,10 +439,11 @@ export const rawActivityDraftSchema = z.object({
   whyJa: z.string().trim().max(200).optional().catch(undefined),
   detail: detailSchema.optional().catch(undefined),
   markedJa: z.string().trim().max(180).nullish(),
+  shortMarkedJa: z.string().trim().max(180).nullish(),
   ja: z.string().trim().max(180).nullish(),
   key: z.string().trim().min(1).max(120).nullish(),
   occurrence: z.coerce.number().int().positive().nullish(),
-  wrong: z.array(z.string().trim().min(1).max(90)).max(5).nullish(),
+  wrong: z.array(z.string().trim().min(1).max(120)).max(5).nullish(),
   alt: z.array(z.string().trim().min(1).max(65)).max(4).nullish(),
   hint: z.string().trim().max(120).nullish(),
   say: z.string().trim().max(110).nullish(),
@@ -420,6 +452,10 @@ export const rawActivityDraftSchema = z.object({
   line: z.coerce.number().int().positive().nullish(),
   evidenceLines: z.array(z.coerce.number().int().positive()).min(1).max(3).nullish(),
   quote: z.string().trim().max(200).nullish(),
+  fullSentenceChoice: z.boolean().optional(),
+  contrastGroupId: z.string().trim().max(80).nullish(),
+  contrastDirection: z.enum(['target', 'counterpart']).nullish(),
+  decisiveClueZh: z.string().trim().max(240).nullish(),
 });
 export type RawActivityDraft = z.infer<typeof rawActivityDraftSchema>;
 
@@ -459,6 +495,20 @@ export const harnessScorecardSchema = z.object({
     quarantinedFallback: z.number().int().nonnegative(),
   }),
   missingEncounters: z.array(z.string()).default([]),
+  allMaterialGrammarCovered: z.number().int().nonnegative().optional(),
+  mandatoryGrammarCovered: z.number().int().nonnegative().optional(),
+  missingMandatoryEncounters: z.array(z.string()).default([]),
+  choiceFallbackGaps: z.array(z.string()).default([]),
+  deferredGrammarTitles: z.array(z.string()).default([]),
+  questionCounts: z
+    .object({
+      plannedMainGrammar: z.number().int().nonnegative(),
+      mandatoryMainGrammar: z.number().int().nonnegative(),
+      backupGrammar: z.number().int().nonnegative(),
+      exitGrammar: z.number().int().nonnegative(),
+    })
+    .optional(),
+  grammarTargetAudits: z.array(grammarTargetAuditSchema).default([]),
   overallScore: z.number().min(0).max(100),
 });
 export type HarnessScorecard = z.infer<typeof harnessScorecardSchema>;
@@ -467,6 +517,10 @@ export const harnessSummarySchema = z.object({
   archetype: courseArchetypeSchema,
   archetypeLabelZh: z.string(),
   encounterChainCoverage: z.number().min(0).max(1),
+  allMaterialGrammarCovered: z.number().int().nonnegative().optional(),
+  mandatoryGrammarCovered: z.number().int().nonnegative().optional(),
+  coreGrammarTotal: z.number().int().nonnegative().optional(),
+  choiceFallbackGapCount: z.number().int().nonnegative().optional(),
   i1LexicalComplianceRate: z.number().min(0).max(1),
   mcqFirstPassRate: z.number().min(0).max(1),
   mcqFinalPassRate: z.number().min(0).max(1),
@@ -486,6 +540,12 @@ export function summarizeScorecard(scorecard: HarnessScorecard): HarnessSummary 
     archetype: scorecard.archetype,
     archetypeLabelZh: scorecard.archetypeLabelZh,
     encounterChainCoverage: scorecard.encounterChainCoverage,
+    allMaterialGrammarCovered:
+      scorecard.allMaterialGrammarCovered ?? scorecard.coreGrammarCovered,
+    mandatoryGrammarCovered:
+      scorecard.mandatoryGrammarCovered ?? scorecard.coreGrammarCovered,
+    coreGrammarTotal: scorecard.coreGrammarTotal,
+    choiceFallbackGapCount: scorecard.choiceFallbackGaps?.length ?? 0,
     i1LexicalComplianceRate: scorecard.i1LexicalComplianceRate,
     mcqFirstPassRate: scorecard.mcqFirstPassRate,
     mcqFinalPassRate: scorecard.mcqFinalPassRate,

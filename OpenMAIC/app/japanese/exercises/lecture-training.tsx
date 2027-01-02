@@ -25,12 +25,13 @@ import type {
 } from '@/lib/japanese-classroom/lecture-course';
 import {
   period,
-  periods,
+  periodsForLevel,
   question,
   secondsForAnswer,
 } from '@/lib/japanese-classroom/lecture-practice';
 import {
   addEnrichment,
+  checkSlideFillReadiness,
   extraCount,
   emptyLog,
   lessonVersion,
@@ -39,6 +40,7 @@ import {
   type Attempt,
   type Mark,
   type PracticeLog,
+  type ReadingLogEntry,
 } from '@/lib/japanese-classroom/lecture-progress';
 import { LectureCoach } from './lecture-coach';
 import styles from './lecture.module.css';
@@ -202,6 +204,33 @@ export function useLectureTraining(
   useEffect(() => {
     current.current = { log, style, index, slides };
   }, [log, style, index, slides]);
+  const activePeriods = periodsForLevel(course.level);
+  const totalLessonMinutes = activePeriods.reduce((n, [, m]) => n + m, 0);
+  const recordReading = useCallback(
+    (drillId: string, entry: Omit<ReadingLogEntry, 'attempts'>) =>
+      update((l) => {
+        const prev = l.readings?.[drillId];
+        return {
+          ...l,
+          readings: {
+            ...(l.readings ?? {}),
+            [drillId]: {
+              ...entry,
+              attempts: (prev?.attempts ?? 0) + 1,
+            },
+          },
+        };
+      }),
+    [update],
+  );
+  const allExitSubmitted = useMemo(() => {
+    const exitDrills = slides.map(question).filter((q): q is LectureDrill => Boolean(q && q.round === 'exit' && !q.bonus));
+    if (!exitDrills.length) return true;
+    return exitDrills.every((q) => {
+      const a = log.answers[q.id];
+      return Boolean(a && a.mark !== 'group' && a.mark !== 'shown');
+    });
+  }, [slides, log.answers]);
   const turn = useCallback(
     (next: number) => {
       const { log, style, index, slides } = current.current;
@@ -212,13 +241,13 @@ export function useLectureTraining(
           navigate(next);
           return;
         }
-        const extra = extraCount(slides, index, log, style === 'timed');
+        const extra = extraCount(slides, index, log, style === 'timed', course.level);
         if (extra)
           update((l) => ({ ...l, extras: { ...l.extras, [period(slides[index])]: extra } }));
       } else cancel();
       navigate(next);
     },
-    [navigate, update, take, cancel],
+    [navigate, update, take, cancel, course.level],
   );
   const [resumeQuestion, redo] = useState('');
   const [confirming, confirmReset] = useState(false);
@@ -263,6 +292,9 @@ export function useLectureTraining(
   };
   return {
     unitId: course.unitId,
+    level: course.level,
+    periods: activePeriods,
+    totalLessonMinutes,
     part: course.part,
     turn,
     showHint,
@@ -272,6 +304,8 @@ export function useLectureTraining(
     stage,
     stats,
     record: submit,
+    recordReading,
+    allExitSubmitted,
     answerFor,
     retry,
     paused,
@@ -338,7 +372,7 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
             run.pause(!run.paused);
           }}
         >
-          {run.paused ? '恢复计时' : '暂停计时'} · {time(elapsed)} / 60:00
+          {run.paused ? '恢复计时' : '暂停计时'} · {time(elapsed)} / {run.totalLessonMinutes}:00
         </button>
         <label>
           跳至{' '}
@@ -404,7 +438,7 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
         )}
       </div>
       <div ref={nav} className={styles.phaseTabs}>
-        {periods.map(([name, min], i) => (
+        {run.periods.map(([name, min], i) => (
           <button
             type="button"
             key={name}
@@ -453,8 +487,8 @@ export function TrainingNav({ run, stop }: { run: Training; stop: () => void }) 
         )
       )}
       {run.storageError && <div role="alert">浏览器无法保存练习，请在本页完成。</div>}
-      {log.seconds[stage] > periods[stage][1] * 60 && pending > 0 && (
-        <small>本环节已超过建议用时，可先完成剩下的 {pending} 项，保留课末独立测验。</small>
+      {log.seconds[stage] > run.periods[stage][1] * 60 && pending > 0 && (
+        <small>本环节已超过建议用时，可先完成剩下的 {pending} 项，继续辨析并保留课末独立测验。</small>
       )}
     </section>
   );
@@ -508,8 +542,20 @@ export function TrainingQuestion({
   useEffect(() => {
     recordAttempt.current = run.record;
   }, [run.record]);
-  const shown = !!prior || compare || !!judgment;
   const isExit = d.round === 'exit';
+  const deferExitReveal = isExit && !presenting && !run.allExitSubmitted && Boolean(prior);
+  const shown = !deferExitReveal && (!!prior || compare || !!judgment);
+  const [fillShortened, setFillShortened] = useState(false);
+  const fillReadiness = useMemo(
+    () => checkSlideFillReadiness(run.slides, run.log, d),
+    [run.slides, run.log, d],
+  );
+  const activePromptJa =
+    fillShortened && d.shortBlank ? d.shortBlank.promptJa : d.prompt.ja;
+  const activeCheckTarget: LectureDrill =
+    fillShortened && d.shortBlank
+      ? { ...d, prompt: { ...d.prompt, ja: d.shortBlank.promptJa }, accept: d.shortBlank.accept }
+      : d;
   const held = run.paused || suspended || shown;
   useEffect(() => {
     if (held) return;
@@ -625,9 +671,25 @@ export function TrainingQuestion({
         </div>
       )}
       {d.partner?.zh && !isExit && <div>{d.partner.zh}</div>}
-      {d.prompt.ja && (
+      {activePromptJa && (
         <div className={styles.bigQuizStemJa} lang="ja">
-          {d.testsReading || isExit ? d.prompt.ja : <JapaneseText text={d.prompt.ja} />}
+          {d.testsReading || isExit ? activePromptJa : <JapaneseText text={activePromptJa} />}
+        </div>
+      )}
+      {fillReadiness && !fillReadiness.ready && !shown && !presenting && (
+        <div className={styles.bigRevealExplain}>
+          <small>提示：{fillReadiness.reasonZh}</small>
+        </div>
+      )}
+      {fillShortened && d.shortBlank?.hintZh && !shown && (
+        <div className={styles.bigRevealExplain}>
+          <small>缩空脚手架：{d.shortBlank.hintZh}</small>
+        </div>
+      )}
+      {deferExitReveal && (
+        <div className={styles.bigRevealExplain} role="status">
+          <strong>已记录本题首次作答</strong>
+          <p>请先独立提交本讲剩余的课末测验题，全部提交后统一展开答案与讲评。</p>
         </div>
       )}
       {((!d.live && !gap) || audio.teachingMode === 'bilingual' || audio.showTranslation) && (
@@ -722,6 +784,8 @@ export function TrainingQuestion({
             audio={audio}
             version={run.version}
             stop={stop}
+            reading={run.log.readings?.[d.id]}
+            onRecordReading={(entry) => run.recordReading(d.id, entry)}
           />
           {d.open && !judgment && (
             <small>核对意思、接续和场合，等价表达也可以。自评不计作机器评分。</small>
@@ -769,6 +833,10 @@ export function TrainingQuestion({
               继续下一页
             </button>
           )
+        ) : deferExitReveal ? (
+          <button type="button" onClick={advance}>
+            前往下一道测验题
+          </button>
         ) : clocked ? (
           !choices &&
           allowVoice && (
@@ -795,7 +863,39 @@ export function TrainingQuestion({
                 } else if (gap) {
                   stop();
                   void closeAnswer();
-                } else commit(checkAnswer(d, value) ? 'correct' : 'wrong');
+                } else {
+                  const ok = checkAnswer(activeCheckTarget, value);
+                  if (!ok && d.drillStage === 'progressive_fill' && d.shortBlank && !fillShortened) {
+                    setFillShortened(true);
+                    return;
+                  }
+                  const confusedWith =
+                    !ok && d.choices ? value.trim().slice(0, 120) : undefined;
+                  stop();
+                  run.record(d, {
+                    mark: ok ? 'correct' : 'wrong',
+                    answer: value.trim(),
+                    hint: hint || fillShortened,
+                    elapsedSeconds: elapsed,
+                    confusedWith,
+                    errorCategory:
+                      !ok && d.fullSentenceChoice
+                        ? 'direction_reversal'
+                        : !ok && d.drillStage === 'progressive_fill'
+                          ? 'connection_inflection'
+                          : !ok
+                            ? 'other'
+                            : undefined,
+                    skillDimension: d.skillDimension,
+                    retestType: d.crossLessonRetest
+                      ? 'cross_lesson_retest'
+                      : d.round === 'retry'
+                        ? 'in_class_retest'
+                        : undefined,
+                  });
+                  onGrade?.(d, ok, value.trim());
+                  if (isExit && !presenting) advance();
+                }
               }}
             >
               {d.open ? '提交并对照' : '提交答案'}
@@ -873,6 +973,33 @@ export function TrainingResult({ run, go }: { run: Training; go: (id: string) =>
       )}
       {s.weak.length > 0 && <p>建议再练　{s.weak.join('、')}</p>}
       {s.recovered > 0 && <p>其中 {s.recovered} 项在课末换题后通过，首次作答成绩保留。</p>}
+      {s.evidenceSummary && (
+        <details>
+          <summary>六维证据与朗读/复测明细</summary>
+          <p>
+            整句朗读：录音评测 {s.evidenceSummary.micReadings} 次 · 自报朗读（无语音分）{' '}
+            {s.evidenceSummary.selfReportReadings} 次 · 只看讲解 {s.evidenceSummary.shownCount} 项
+          </p>
+          <p>
+            混合辨析首次 {s.evidenceSummary.mixedChoiceCorrect}/{s.evidenceSummary.mixedChoiceTotal} ·
+            首次无选项填空 {s.evidenceSummary.firstFillCorrect}/{s.evidenceSummary.firstFillTotal}
+          </p>
+          <p>
+            当堂换题复测 {s.evidenceSummary.inClassRetestPassed}/
+            {s.evidenceSummary.inClassRetestTotal} · 跨课无提示复测{' '}
+            {s.evidenceSummary.crossLessonRetestPassed}/{s.evidenceSummary.crossLessonRetestTotal} ·
+            未复测 {s.evidenceSummary.untestedCrossLessonCount} 项（单列，不算成功）
+          </p>
+          {s.evidenceSummary.frequentConfusions.length > 0 && (
+            <p>
+              高频误选：
+              {s.evidenceSummary.frequentConfusions
+                .map((c) => `${c.pair}（${c.count}次）`)
+                .join('、')}
+            </p>
+          )}
+        </details>
+      )}
       {!run.presenting && opening && (
         <details>
           <summary>对比开场和课末表达</summary>

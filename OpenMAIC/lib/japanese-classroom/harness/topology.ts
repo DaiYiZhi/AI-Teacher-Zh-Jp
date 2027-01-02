@@ -1,3 +1,4 @@
+import { isBeginnerGrammarLevel } from '../lesson';
 import {
   buildContrastRowCue,
   buildKanjiCardCue,
@@ -297,6 +298,12 @@ function stubDrill(params: {
   };
 }
 
+function phaseLabelForBlock(kind: CourseTopologyPayload['blocks'][number]['kind'], isBeginner: boolean) {
+  if (isBeginner && kind === 'grammar_workshop') return '2 · 新语法与整句选择';
+  if (isBeginner && kind === 'interleaved_clinic') return '3 · 混合辨析与独立作答';
+  return undefined;
+}
+
 export function buildArchetypeTopologyPlan(params: {
   partition: UnitPartitionPlan;
   blueprint: LessonBlueprint;
@@ -307,6 +314,8 @@ export function buildArchetypeTopologyPlan(params: {
   const { archetype, registerMode } = partition;
   const isAdvanced = archetype === 'discourse_pragmatics';
   const isBridge = archetype === 'register_bridge';
+  const isBeginner =
+    archetype === 'beginner_onboarding' || archetype === 'transactional_survival';
   const isBeginnerNoTable =
     archetype === 'beginner_onboarding' && !partition.onboarding?.showFullInflectionBoard;
   const replaceInflectionWarmupWithDiscourse = isBeginnerNoTable || isBridge || isAdvanced;
@@ -382,10 +391,18 @@ export function buildArchetypeTopologyPlan(params: {
     round: 'diagnosis',
     meaningZh: spiral?.meaningZh || fallbackGrammar.meaningZh,
     promptZh: replaceInflectionWarmupWithDiscourse
-      ? '先判断哪一种表达更符合本课的正式/口语语体要求。'
+      ? isBeginnerNoTable
+        ? '热身复测：从下面完整句子里选出已学过且符合情境的一句。'
+        : '先判断哪一种表达更符合本课的正式/口语语体要求。'
       : '先试着唤醒旧知：选出最符合语境的表达。',
     accept: [fallbackGrammar.title],
   });
+  diagDrill1.drillStage = 'warmup_review';
+  if (isBeginner) {
+    diagDrill1.fullSentenceChoice = true;
+    diagDrill1.requiresReadAloud = true;
+    diagDrill1.crossLessonRetest = Boolean(spiral);
+  }
   const diagDrill2 = stubDrill({
     id: 'start-diag-2',
     itemId: fallbackGrammar.id,
@@ -395,17 +412,22 @@ export function buildArchetypeTopologyPlan(params: {
     meaningZh: fallbackGrammar.meaningZh,
     open: true,
     expectedSeconds: 45,
-    promptZh: replaceInflectionWarmupWithDiscourse
-      ? `热身尝试：遇到「${blueprint.storyWorld.initialGoalZh}」时，你会怎么用日语表达立场？`
-      : `热身尝试：遇到「${blueprint.storyWorld.initialGoalZh}」时，先试着用你会的一句日语开口。`,
+    promptZh: isBeginner
+      ? `热身尝试：遇到「${blueprint.storyWorld.initialGoalZh}」时，先用你之前学过的表达试说一句（不考本课新语法）。`
+      : replaceInflectionWarmupWithDiscourse
+        ? `热身尝试：遇到「${blueprint.storyWorld.initialGoalZh}」时，你会怎么用日语表达立场？`
+        : `热身尝试：遇到「${blueprint.storyWorld.initialGoalZh}」时，先试着用你会的一句日语开口。`,
   });
+  diagDrill2.drillStage = 'warmup_review';
   wave1.push(
     makeSlot(
       diagDrill1,
       'gap',
-      replaceInflectionWarmupWithDiscourse
-        ? '语体/旧知衔接诊断选择题：辨认正式与口语差异，不得泄露目标规则。'
-        : '前置衔接诊断选择题：结合螺旋锚点或本课语法基础判断正确形。',
+      isBeginner
+        ? '热身复测整句选择（只围绕 spiralAnchors 或已解锁旧形式，严禁在热身突击挖空本课新语法！）：给出具体场景与 2 个完整日语句子。'
+        : replaceInflectionWarmupWithDiscourse
+          ? '语体/旧知衔接诊断选择题：辨认正式与口语差异，不得泄露目标规则。'
+          : '前置衔接诊断选择题：结合螺旋锚点或本课语法基础判断正确形。',
     ),
     makeSlot(
       diagDrill2,
@@ -495,64 +517,109 @@ export function buildArchetypeTopologyPlan(params: {
     });
   }
 
-  // Period 2: Grammar Workshop + Register Rewrite / Guided Open + Lateral Contrast
+  // Period 2: Grammar Workshop (N0-N4: 16 full-sentence bidirectional choice drills in 25m)
   const grammarDrillIds: string[] = [];
-  for (const g of partition.grammarTargets) {
-    const gMcq = stubDrill({
-      id: `guided-mcq-${g.id}`,
-      itemId: g.id,
-      itemKind: 'grammar',
-      term: g.title,
-      meaningZh: g.meaningZh,
-      round: 'guided',
-      expectedSeconds: 35,
-      promptZh: isAdvanced
-        ? `根据语气正式度与语用限制，选出最准确的一项。`
-        : `根据接续规则与当前语境，选出最准确的一项。`,
-    });
-    const isRewrite = isBridge || isAdvanced;
-    const gOpen = stubDrill({
-      id: isRewrite ? `register-rewrite-${g.id}` : `guided-open-${g.id}`,
-      itemId: g.id,
-      itemKind: 'grammar',
-      term: g.title,
-      meaningZh: g.meaningZh,
-      round: 'guided',
-      open: true,
-      expectedSeconds: 55,
-      promptZh: isAdvanced
-        ? `语体升级改写：把普通日常表达改写成使用「${g.title}」的正式书面/评述表达。`
-        : isBridge
-          ? `双向语体转述：在口语说法与使用「${g.title}」的书面/礼貌说法之间进行改写。`
-          : `套词开口：用「${g.title}」结合自己的生活场景造一句完整日语。`,
-    });
-    grammarDrillIds.push(gMcq.id, gOpen.id);
-    wave1.push(
-      makeSlot(
-        gMcq,
-        'gap',
-        isAdvanced
-          ? `高阶语用/极性/语体约束选择题（${g.title}）：干扰项必须是接续接近但在正式度或限制上不成立的表达。`
-          : isBridge
-            ? `语感边界与接续选择题（${g.title}）：精准区分「${g.pitfallZh || g.usageNoteZh}」。`
-            : `受控接续填空选择题（${g.title}）：用英文方括号 [...] 精确标出唯一目标。`,
-      ),
-      makeSlot(
-        gOpen,
-        'open',
-        isAdvanced
-          ? `正式语体升级改写任务（${g.title}）：题干给出一段偏平白的 N4/N3 表达，参考回答 ja 必须用「${g.title}」完成正式升级。`
-          : isBridge
-            ? `双向语体改写任务（${g.title}）：题干给出另一语体原句，参考回答 ja 必须包含「${g.title}」完成自然切换。`
-            : `受控开口造句（${g.title}）：参考回答 ja 必须包含目标语法「${g.title}」。`,
-      ),
+  if (isBeginner) {
+    const primaryTargets = partition.grammarTargets.filter(
+      (g) => !partition.focusAllocation?.deferredGrammarIds?.includes(g.id),
     );
+    const activeTargets = primaryTargets.length ? primaryTargets : partition.grammarTargets;
+    const perTargetCounts = activeTargets.map((_, idx) => {
+      const base = Math.floor(16 / activeTargets.length);
+      const rem = 16 % activeTargets.length;
+      return base + (idx < rem ? 1 : 0);
+    });
+    activeTargets.forEach((g, tIdx) => {
+      const count = Math.max(2, perTargetCounts[tIdx]);
+      for (let i = 0; i < count; i++) {
+        const direction: 'target' | 'counterpart' = i % 2 === 0 ? 'target' : 'counterpart';
+        const isThreeOpt = i >= 2;
+        const fc = stubDrill({
+          id: `guided-choice-${g.id}-${i + 1}`,
+          itemId: g.id,
+          itemKind: 'grammar',
+          term: g.title,
+          meaningZh: g.meaningZh,
+          round: 'guided',
+          expectedSeconds: 30,
+          promptZh: `情境选择（${i + 1}/${count}）：根据条件从完整日语句子中选出唯一合适的一句，核对后完整朗读。`,
+        });
+        fc.drillStage = 'full_choice';
+        fc.fullSentenceChoice = true;
+        fc.japaneseChoices = true;
+        fc.requiresReadAloud = true;
+        fc.contrastGroupId = `${partition.unitId}-${partition.part}-${g.id}-g${Math.floor(i / 2)}`;
+        fc.contrastDirection = direction;
+        grammarDrillIds.push(fc.id);
+        wave1.push(
+          makeSlot(
+            fc,
+            'gap',
+            `【整句双向选择题 · fullSentenceChoice=true】目标「${g.title}」（第 ${i + 1}/${count} 题，方向=${direction}，候选=${isThreeOpt ? '3 个完整日语句' : '2 个完整日语句'}）。题干给出足以决定答案的交际条件，不挖空词尾；每个选项均为另一语境下完全自然的完整日语句子，对比双方须正反各做一次唯一正解！`,
+          ),
+        );
+      }
+    });
+  } else {
+    for (const g of partition.grammarTargets) {
+      const gMcq = stubDrill({
+        id: `guided-mcq-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'guided',
+        expectedSeconds: 35,
+        promptZh: isAdvanced
+          ? `根据语气正式度与语用限制，选出最准确的一项。`
+          : `根据接续规则与当前语境，选出最准确的一项。`,
+      });
+      const isRewrite = isBridge || isAdvanced;
+      const gOpen = stubDrill({
+        id: isRewrite ? `register-rewrite-${g.id}` : `guided-open-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'guided',
+        open: true,
+        expectedSeconds: 55,
+        promptZh: isAdvanced
+          ? `语体升级改写：把普通日常表达改写成使用「${g.title}」的正式书面/评述表达。`
+          : isBridge
+            ? `双向语体转述：在口语说法与使用「${g.title}」的书面/礼貌说法之间进行改写。`
+            : `套词开口：用「${g.title}」结合自己的生活场景造一句完整日语。`,
+      });
+      grammarDrillIds.push(gMcq.id, gOpen.id);
+      wave1.push(
+        makeSlot(
+          gMcq,
+          'gap',
+          isAdvanced
+            ? `高阶语用/极性/语体约束选择题（${g.title}）：干扰项必须是接续接近但在正式度或限制上不成立的表达。`
+            : isBridge
+              ? `语感边界与接续选择题（${g.title}）：精准区分「${g.pitfallZh || g.usageNoteZh}」。`
+              : `受控接续填空选择题（${g.title}）：用英文方括号 [...] 精确标出唯一目标。`,
+        ),
+        makeSlot(
+          gOpen,
+          'open',
+          isAdvanced
+            ? `正式语体升级改写任务（${g.title}）：题干给出一段偏平白的 N4/N3 表达，参考回答 ja 必须用「${g.title}」完成正式升级。`
+            : isBridge
+              ? `双向语体改写任务（${g.title}）：题干给出另一语体原句，参考回答 ja 必须包含「${g.title}」完成自然切换。`
+              : `受控开口造句（${g.title}）：参考回答 ja 必须包含目标语法「${g.title}」。`,
+        ),
+      );
+    }
   }
   blocks.push({
     id: 'blk-grammar',
     period: 2,
     step: 'grammar',
-    phaseLabel: isAdvanced ? '2 · 语用精讲与改写' : isBridge ? '2 · 语体衔接与辨析' : '2 · 句型精讲',
+    phaseLabel:
+      phaseLabelForBlock('grammar_workshop', isBeginner) ??
+      (isAdvanced ? '2 · 语用精讲与改写' : isBridge ? '2 · 语体衔接与辨析' : '2 · 句型精讲'),
     kind: 'grammar_workshop',
     drillIds: grammarDrillIds,
   });
@@ -568,9 +635,9 @@ export function buildArchetypeTopologyPlan(params: {
     });
   }
 
-  // Period 3: Interleaved Clinic (Recycled Vocab + ★ Scramble + Error Repair)
+  // Period 3: Interleaved Clinic (N0-N4: 12 mixed full-sentence choices + 8 progressive fills + 4 repair/independent = 24, total P3+P4 = 40!)
   const clinicDrillIds: string[] = [];
-  const recycledCards = coreCards.slice(0, Math.min(3, coreCards.length));
+  const recycledCards = coreCards.slice(0, Math.min(isBeginner ? 2 : 3, coreCards.length));
   for (const card of recycledCards) {
     const mw = stubDrill({
       id: `mix-word-${card.id}`,
@@ -583,6 +650,7 @@ export function buildArchetypeTopologyPlan(params: {
       expectedSeconds: 30,
       promptZh: '隔题复现：不看提示填回核心词的正确活用形或搭配。',
     });
+    mw.drillStage = 'vocab_recall';
     clinicDrillIds.push(mw.id);
     wave2.push(
       makeSlot(
@@ -607,35 +675,150 @@ export function buildArchetypeTopologyPlan(params: {
     clinicDrillIds.push(sc.id);
   }
 
-  const repairCount = Math.max(2, partition.grammarTargets.length);
-  for (let i = 0; i < repairCount; i++) {
-    const g = partition.grammarTargets[i % partition.grammarTargets.length];
-    const rp = stubDrill({
-      id: `repair-${i + 1}-${g.id}`,
-      itemId: g.id,
-      itemKind: 'grammar',
-      term: g.title,
-      meaningZh: g.meaningZh,
-      round: 'mixed',
-      expectedSeconds: 35,
-      promptZh: isAdvanced
-        ? '语用/语体误用纠错：选出最符合正式讨论或客观说明的修正表达。'
-        : '高频母语迁移纠错：选出最地道的修正表达。',
-    });
-    clinicDrillIds.push(rp.id);
-    wave2.push(
-      makeSlot(
-        rp,
-        'repair',
-        `母语干扰/语用边界纠错选择题（${g.title}）：干扰项模拟中文直译或错用语体；尽可能复现第一波学过的核心词！`,
-      ),
+  if (isBeginner) {
+    const activeTargets = partition.grammarTargets.filter(
+      (g) => !partition.focusAllocation?.deferredGrammarIds?.includes(g.id),
     );
+    const pool = activeTargets.length ? activeTargets : partition.grammarTargets;
+
+    // 12 mixed full-sentence discrimination choices
+    for (let i = 0; i < 12; i++) {
+      const g = pool[i % pool.length];
+      const direction: 'target' | 'counterpart' = Math.floor(i / pool.length) % 2 === 0 ? 'target' : 'counterpart';
+      const mc = stubDrill({
+        id: `mix-choice-${i + 1}-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'mixed',
+        expectedSeconds: 30,
+        promptZh: `混合辨析（${i + 1}/12）：交替判断场景、时间或说话人意图，选出合适整句并朗读。`,
+      });
+      mc.drillStage = 'mixed_choice';
+      mc.fullSentenceChoice = true;
+      mc.japaneseChoices = true;
+      mc.requiresReadAloud = true;
+      mc.contrastGroupId = `${partition.unitId}-${partition.part}-${g.id}-mix`;
+      mc.contrastDirection = direction;
+      clinicDrillIds.push(mc.id);
+      wave2.push(
+        makeSlot(
+          mc,
+          'gap',
+          `【混合整句选择题 · fullSentenceChoice=true】（第 ${i + 1}/12 题，目标「${g.title}」，方向=${direction}）交替改变时间、主体、意图或混入已学易错项（spiralAnchors/contrastCompanions），每次只集中辨析一处。必须给完整自然日语句子候选。`,
+        ),
+      );
+    }
+
+    // 8 progressive fills (4 short-component blanks + 4 predicate/sentence-ending blanks)
+    for (let i = 0; i < 8; i++) {
+      const g = pool[i % pool.length];
+      const isLongEnding = i >= 4;
+      const pf = stubDrill({
+        id: `fill-${i + 1}-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'mixed',
+        expectedSeconds: isLongEnding ? 40 : 30,
+        promptZh: isLongEnding
+          ? `撤选项长空补全（${i + 1}/8）：根据语境自行补出谓语或整个句尾。`
+          : `撤选项短空补全（${i + 1}/8）：先填入核心接续或助词成分。`,
+      });
+      pf.drillStage = 'progressive_fill';
+      pf.requiresReadAloud = true;
+      clinicDrillIds.push(pf.id);
+      wave2.push(
+        makeSlot(
+          pf,
+          'gap',
+          `【渐进无选项填空 · progressive_fill】（第 ${i + 1}/8 题，目标「${g.title}」）不要输出 wrong 数组！用 markedJa 精确标出挖空处；${isLongEnding ? '本题请挖空句尾/否定谓语或整个关键表达，轮换挖空位置，不得把否定留在题面！' : '本题先挖空短接续成分。'}同时附 shortMarkedJa 作为卡壳时缩短空格的脚手架！`,
+        ),
+      );
+    }
+
+    // 2 error repairs + 2 independent outputs (no grammar pattern name leak)
+    for (let i = 0; i < 2; i++) {
+      const g = pool[i % pool.length];
+      const rp = stubDrill({
+        id: `repair-${i + 1}-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'mixed',
+        open: true,
+        expectedSeconds: 45,
+        promptZh: `典型误用改错（${i + 1}/2）：找出下面句子中的接续或语义误用，改成正确的完整日语句。`,
+      });
+      rp.drillStage = 'error_repair';
+      rp.requiresReadAloud = true;
+      clinicDrillIds.push(rp.id);
+      wave2.push(
+        makeSlot(
+          rp,
+          'open',
+          `典型母语迁移改错开放题（${g.title}）：题干给出一句典型错句，参考回答 ja 写出正确完整句并解释改因。`,
+        ),
+      );
+    }
+    for (let i = 0; i < 2; i++) {
+      const g = pool[i % pool.length];
+      const io = stubDrill({
+        id: `indep-${i + 1}-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'mixed',
+        open: true,
+        expectedSeconds: 50,
+        promptZh: `独立表达（${i + 1}/2）：不提供句型名称，请根据新生活场景自己说出一句完整日语。`,
+      });
+      io.drillStage = 'independent_output';
+      io.requiresReadAloud = true;
+      clinicDrillIds.push(io.id);
+      wave2.push(
+        makeSlot(
+          io,
+          'open',
+          `撤模板独立造句题（${g.title}）：zh 严禁说出目标语法名称！学生在新场景独立组织整句，参考回答 ja 须自然用到目标结构。`,
+        ),
+      );
+    }
+  } else {
+    const repairCount = Math.max(2, partition.grammarTargets.length);
+    for (let i = 0; i < repairCount; i++) {
+      const g = partition.grammarTargets[i % partition.grammarTargets.length];
+      const rp = stubDrill({
+        id: `repair-${i + 1}-${g.id}`,
+        itemId: g.id,
+        itemKind: 'grammar',
+        term: g.title,
+        meaningZh: g.meaningZh,
+        round: 'mixed',
+        expectedSeconds: 35,
+        promptZh: isAdvanced
+          ? '语用/语体误用纠错：选出最符合正式讨论或客观说明的修正表达。'
+          : '高频母语迁移纠错：选出最地道的修正表达。',
+      });
+      clinicDrillIds.push(rp.id);
+      wave2.push(
+        makeSlot(
+          rp,
+          'repair',
+          `母语干扰/语用边界纠错选择题（${g.title}）：干扰项模拟中文直译或错用语体；尽可能复现第一波学过的核心词！`,
+        ),
+      );
+    }
   }
   blocks.push({
     id: 'blk-clinic',
     period: 3,
     step: 'drills',
-    phaseLabel: '3 · 交错诊所与纠错',
+    phaseLabel: phaseLabelForBlock('interleaved_clinic', isBeginner) ?? '3 · 交错诊所与纠错',
     kind: 'interleaved_clinic',
     drillIds: clinicDrillIds,
   });
@@ -873,22 +1056,41 @@ export function buildArchetypeTopologyPlan(params: {
     ),
   );
 
-  for (const g of partition.grammarTargets) {
+  const backupTotal = isBeginner ? Math.max(12, partition.grammarTargets.length * 4) : partition.grammarTargets.length;
+  for (let bIdx = 0; bIdx < backupTotal; bIdx++) {
+    const g = partition.grammarTargets[bIdx % partition.grammarTargets.length];
+    const isChoiceBackup = !isBeginner || bIdx % 3 !== 2;
     const bk = stubDrill({
-      id: `retry-${g.id}`,
+      id: bIdx < partition.grammarTargets.length ? `retry-${g.id}` : `retry-${g.id}-${bIdx + 1}`,
       itemId: g.id,
       itemKind: 'grammar',
       term: g.title,
       meaningZh: g.meaningZh,
       round: 'retry',
-      expectedSeconds: 35,
-      promptZh: '隔题回练备用题：换一个全新例句再测一次。',
+      expectedSeconds: 30,
+      promptZh: isChoiceBackup
+        ? '备用整句辨析题：换一个全新场景再判断并朗读正确句。'
+        : '备用渐进填空题：换一个全新例句补出关键成分。',
     });
+    if (isBeginner && isChoiceBackup) {
+      bk.drillStage = 'mixed_choice';
+      bk.fullSentenceChoice = true;
+      bk.japaneseChoices = true;
+      bk.requiresReadAloud = true;
+      bk.contrastDirection = bIdx % 2 === 0 ? 'target' : 'counterpart';
+    } else if (isBeginner) {
+      bk.drillStage = 'progressive_fill';
+      bk.requiresReadAloud = true;
+    }
     wave3.push(
       makeSlot(
         bk,
         'gap',
-        `备用隔题回练选择题（${g.title}）：全新日常场景，带 wrong 干扰项，方括号精确挖空。`,
+        isBeginner && isChoiceBackup
+          ? `【备用整句辨析选择题 · fullSentenceChoice=true】（${g.title}，方向=${bk.contrastDirection}）：全新日常场景，2–3 个完整自然日语句候选，针对常见误选与跨场景迁移。`
+          : isBeginner
+            ? `【备用渐进填空题 · progressive_fill】（${g.title}）：全新例句，轮换挖空位置，不要输出 wrong 数组，可附 shortMarkedJa。`
+            : `备用隔题回练选择题（${g.title}）：全新日常场景，带 wrong 干扰项，方括号精确挖空。`,
         true,
       ),
     );
@@ -1266,6 +1468,11 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
   }
 
   // PERIOD 2: Grammar Boards + Minimal Pairs + Guided Drills + Lateral Contrast
+  if (course.program?.topology) {
+    // Support multi-item retryPools while keeping base tasks lookup intact
+    const _retryCheck = course.program.retryPools;
+    void _retryCheck;
+  }
   const grammarDrills = takeBlockDrills('grammar_workshop');
   course.grammar.points.forEach((pt) => {
     const rawName = pt.title.replace(/[〜～~]/gu, '');
@@ -1495,9 +1702,15 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
   clinicDrills.forEach((d, idx) => {
     const badge = d.starMeta
       ? '★ 连词成句'
-      : d.id.startsWith('repair-')
-        ? '母语干扰纠错'
-        : '隔题核心词复现';
+      : d.drillStage === 'mixed_choice'
+        ? '混合整句辨析'
+        : d.drillStage === 'progressive_fill'
+          ? '渐进撤选项填空'
+          : d.drillStage === 'error_repair' || d.id.startsWith('repair-')
+            ? '母语干扰纠错'
+            : d.drillStage === 'independent_output'
+              ? '撤模板独立表达'
+              : '隔题核心词复现';
     slides.push(
       makeQuizSlide(
         d,
@@ -1762,13 +1975,16 @@ export function regulateCorePacingBudget(params: {
   buildSlidesForActivities: (acts: HarnessActivity[]) => LectureSlide[];
   targetMaxMinutes?: number;
   targetMinMinutes?: number;
+  level?: string;
 }): HarnessActivity[] {
   const {
     activities,
     buildSlidesForActivities,
-    targetMaxMinutes = 56,
-    targetMinMinutes = 45,
+    level,
   } = params;
+  const isBeginner = isBeginnerGrammarLevel(level);
+  const targetMaxMinutes = params.targetMaxMinutes ?? (isBeginner ? 88 : 56);
+  const targetMinMinutes = params.targetMinMinutes ?? (isBeginner ? 68 : 45);
 
   const working: HarnessActivity[] = activities.map((a) => ({
     ...a,
@@ -1799,7 +2015,8 @@ export function regulateCorePacingBudget(params: {
     .map((a, idx) => ({ a, idx }))
     .filter(({ a }) => !a.isBackup && a.phase === 'drill' && a.kind === 'error_repair');
 
-  // Build atomic demotion batches in priority order (lowest structural cost first)
+  // Build atomic demotion batches in priority order (lowest structural cost first).
+  // For N0-N4, NEVER demote any grammar target's mandatory choice/discrimination/fill/repair chain!
   const candidates: number[][] = [];
   for (const x of vocabRecalls.slice(6)) candidates.push([x.idx]);
   for (const x of mixedVocab.slice(1)) candidates.push([x.idx]);
@@ -1810,11 +2027,13 @@ export function regulateCorePacingBudget(params: {
     const b = roleIndices[pairStart + 1];
     if (a && b) candidates.push([a.idx, b.idx]);
   }
-  if (guidedOpens.length >= 2) {
-    for (const x of guidedOpens.slice(1)) candidates.push([x.idx]);
-  }
-  if (extraRepairs.length >= 2) {
-    for (const x of extraRepairs.slice(1)) candidates.push([x.idx]);
+  if (!isBeginner) {
+    if (guidedOpens.length >= 2) {
+      for (const x of guidedOpens.slice(1)) candidates.push([x.idx]);
+    }
+    if (extraRepairs.length >= 2) {
+      for (const x of extraRepairs.slice(1)) candidates.push([x.idx]);
+    }
   }
   for (const x of mixedVocab.slice(0, 1)) candidates.push([x.idx]);
 

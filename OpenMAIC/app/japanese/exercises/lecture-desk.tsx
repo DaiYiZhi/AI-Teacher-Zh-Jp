@@ -53,7 +53,7 @@ import {
   ReadingProvider,
 } from '@/components/japanese-classroom/reading';
 import { useLectureTraining, TrainingResult } from './lecture-training';
-import { question, period, periods } from '@/lib/japanese-classroom/lecture-practice';
+import { question, period, periodsForLevel } from '@/lib/japanese-classroom/lecture-practice';
 import { BigScreenStage } from './big-screen-stage';
 import { classroomKey } from '@/lib/classroom-path';
 import {
@@ -1652,7 +1652,7 @@ export function LectureDesk({
                       课堂练习 · 个人已答 {answered} / {training.stats.count}　查看分组与错题
                     </summary>
                     <TrainingResult run={training} go={startTraining} />
-                    {periods.map(([name], i) => (
+                    {periodsForLevel(course.level).map(([name], i) => (
                       <div key={name}>
                         <strong>{name}</strong>
                         {slides.map((s, j) => {

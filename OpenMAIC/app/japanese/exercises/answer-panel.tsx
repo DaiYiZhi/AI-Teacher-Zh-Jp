@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { Volume2, Square, Sparkles } from 'lucide-react';
+import { Volume2, Square, Sparkles, Mic, Check } from 'lucide-react';
 import { JapaneseText } from '@/components/japanese-classroom/reading';
 import {
   briefReason,
@@ -20,7 +20,7 @@ import {
   type LectureLine,
 } from '@/lib/japanese-classroom/lecture-narration';
 import type { LectureDrill, LectureCourse } from '@/lib/japanese-classroom/lecture-course';
-import { askTeacher } from '@/lib/japanese-classroom/client';
+import { askTeacher, assessClassroomReading } from '@/lib/japanese-classroom/client';
 import { AnnotatedExplanation, ChoiceBreakdown } from './grammar-feedback';
 import styles from './lecture.module.css';
 
@@ -32,6 +32,13 @@ export type ReferenceAudio = {
   error: string;
 };
 
+export type ReadingRecord = {
+  mode: 'mic' | 'self_report';
+  score?: number;
+  recognizedText?: string;
+  attempts: number;
+};
+
 const moreGuides = new Map<string, AnswerGuide>();
 
 export function AnswerPanel({
@@ -41,6 +48,8 @@ export function AnswerPanel({
   audio,
   version,
   stop,
+  reading,
+  onRecordReading,
 }: {
   course: LectureCourse;
   drill: LectureDrill;
@@ -48,6 +57,8 @@ export function AnswerPanel({
   audio: ReferenceAudio;
   version: string;
   stop: () => void;
+  reading?: ReadingRecord;
+  onRecordReading?: (record: Omit<ReadingRecord, 'attempts'>) => void;
 }) {
   const sentence = referenceSentence(d);
   const japanese = audio.teachingMode === 'ja_only';
@@ -57,8 +68,15 @@ export function AnswerPanel({
   const guide = expanded ?? d.answerGuide;
   const [busy, loading] = useState(false);
   const [error, fail] = useState('');
+  const [readingBusy, setReadingBusy] = useState(false);
+  const [readingError, setReadingError] = useState('');
+  const [stopReadingFn, setStopReadingFn] = useState<(() => void) | null>(null);
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
+  const readPending = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pending.current?.abort();
+    readPending.current?.abort();
+  }, []);
   const { words, point, line } = answerContext(course, d, sentence);
   const reason = guide?.pointZh || briefReason(d, sentence);
   const taskNote = japaneseReason(d, guide);
@@ -145,6 +163,43 @@ export function AnswerPanel({
       pending.current = null;
     }
   }
+  async function recordReadAloud() {
+    if (readingBusy && stopReadingFn) {
+      stopReadingFn();
+      return;
+    }
+    if (!sentence || !onRecordReading) return;
+    stop();
+    setReadingError('');
+    const ctl = new AbortController();
+    readPending.current = ctl;
+    setReadingBusy(true);
+    try {
+      const result = await assessClassroomReading(
+        sentence,
+        ctl.signal,
+        (fn) => {
+          if (!ctl.signal.aborted) setStopReadingFn(() => fn);
+        },
+      );
+      if (ctl.signal.aborted) return;
+      onRecordReading({
+        mode: 'mic',
+        score: Math.round(result.scores.pronScore),
+        recognizedText: result.recognizedText,
+      });
+    } catch {
+      if (!ctl.signal.aborted) {
+        setReadingError('未能采集到录音评测结果。无麦克风时可点击「我已完整朗读（自报）」，不产生语音分。');
+      }
+    } finally {
+      setStopReadingFn(null);
+      if (readPending.current === ctl) {
+        readPending.current = null;
+        setReadingBusy(false);
+      }
+    }
+  }
   return (
     <div className={styles.answerGuide}>
       <div className={styles.solutionLabel}>
@@ -180,10 +235,33 @@ export function AnswerPanel({
         </p>
       )}
       <div className={styles.reviewActions}>
-        {hasText && listen('sentence', '听示范', [sample])}
+        {hasText && listen('sentence', '重听正确句', [sample])}
         {hasText && listen('slow', '慢速跟读', [{ ...sample, rateScale: 0.78 }])}
         {listen('why', japanese ? '听日语讲解' : '听中文讲解', explain)}
+        {hasText && !d.listening && onRecordReading && (
+          <>
+            <button type="button" onClick={() => void recordReadAloud()}>
+              {readingBusy ? <Square size={14} /> : <Mic size={15} />}
+              {readingBusy ? '结束朗读' : reading?.mode === 'mic' ? '重读录音' : '录音朗读整句'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRecordReading({ mode: 'self_report' })}
+            >
+              <Check size={14} />
+              {reading?.mode === 'self_report' ? '已自报朗读（可重读）' : '我已完整朗读（自报）'}
+            </button>
+          </>
+        )}
       </div>
+      {reading && (
+        <small>
+          {reading.mode === 'mic'
+            ? `已采集整句朗读录音 · 匹配度 ${reading.score ?? 0}%（第 ${reading.attempts} 次）`
+            : `已自报完成整句朗读（第 ${reading.attempts} 次 · 无音频不产生语音分，可稍后补读录音）`}
+        </small>
+      )}
+      {readingError && <p role="alert">{readingError}</p>}
       {audio.error && <p role="alert">{audio.error}</p>}
       {hasText && (guide || words.length > 0 || point) && (
         <details className={styles.detailPanel} open={!!expanded || !!(d.open && guide)}>

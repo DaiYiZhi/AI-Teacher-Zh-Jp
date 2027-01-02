@@ -13,9 +13,37 @@ const example = pair.extend({
   cue: text(400).optional(),
 });
 
+export function isBeginnerGrammarLevel(level?: string): boolean {
+  return /^N[045]$/i.test((level ?? '').trim());
+}
+
+const shortBlankSchema = z.object({
+  promptJa: text(260),
+  accept: z.array(text(260)).min(1).max(6),
+  hintZh: z.string().trim().max(240).optional(),
+});
+
 const exercise = z.object({
   testsReading: z.boolean().optional(),
   japaneseChoices: z.boolean().optional(),
+  drillStage: z
+    .enum([
+      'warmup_review',
+      'vocab_recall',
+      'full_choice',
+      'mixed_choice',
+      'progressive_fill',
+      'error_repair',
+      'independent_output',
+    ])
+    .optional(),
+  fullSentenceChoice: z.boolean().optional(),
+  contrastGroupId: z.string().trim().max(80).optional(),
+  contrastDirection: z.enum(['target', 'counterpart']).optional(),
+  decisiveClueZh: z.string().trim().max(240).optional(),
+  shortBlank: shortBlankSchema.optional(),
+  requiresReadAloud: z.boolean().optional(),
+  crossLessonRetest: z.boolean().optional(),
   prompt: pair,
   choices: z.array(text(260)).min(2).max(5).optional(),
   choiceNotes: z.array(z.object({ choice: text(260), zh: text(260), ja: text(260) })).max(5).optional(),
@@ -44,13 +72,14 @@ const check = z
 export const section = z.object({
   kind: z.enum(['intro', 'explain', 'model', 'practice', 'review']),
   phase: z.enum(phases).optional(),
-  exercises: z.array(exercise).min(1).max(32).optional(),
+  exercises: z.array(exercise).min(1).max(64).optional(),
+  backupExercises: z.array(exercise).max(32).optional(),
   title: text(120),
-  durationMinutes: z.number().int().min(1).max(30).optional(),
+  durationMinutes: z.number().int().min(1).max(45).optional(),
   goal: z.string().trim().max(260).optional(),
   gateMode: z.enum(['open', 'dialogue', 'pronunciation', 'quiz']).optional(),
   teacher: pair,
-  examples: z.array(example).max(20).default([]),
+  examples: z.array(example).max(32).default([]),
   question: pair,
   check: check.nullish(),
 });

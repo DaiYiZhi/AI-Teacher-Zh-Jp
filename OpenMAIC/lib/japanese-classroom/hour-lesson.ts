@@ -1,12 +1,17 @@
+import { buildTutorBeginnerExercises } from './beginner-grammar-drills';
 import { lectureExamples } from './lecture-examples';
 import { practiceModels } from './lecture-variations';
-import type { DueReviewHint, Example, Exercise, Lesson, Section } from './lesson';
+import { isBeginnerGrammarLevel, type DueReviewHint, type Example, type Exercise, type Lesson, type Section } from './lesson';
 import type { WorkspaceUnitFile } from './workspace-bridge';
 import { station } from './station';
 import { introduction } from './introduction';
 import { commonLimits } from './curriculum-guide';
 
 export const MINUTES = [5, 10, 16, 10, 6, 8, 5] as const;
+export const BEGINNER_MINUTES = [5, 10, 25, 30, 7, 8, 5] as const;
+export function minutesForLevel(level?: string) {
+  return isBeginnerGrammarLevel(level) ? BEGINNER_MINUTES : MINUTES;
+}
 export const PHASE_NAMES = ['热身', '词汇', '语法', '练习', '听读', '实战', '测验'];
 export type Part = number;
 
@@ -158,6 +163,7 @@ type Content = {
   rules: Example[];
   listening: Example[];
   practice: Exercise[];
+  backupExercises?: Exercise[];
   exam: Exercise[];
   tasks: string[];
   opening: { ja: string; zh: string };
@@ -165,20 +171,22 @@ type Content = {
 };
 
 function compose(base: Omit<Lesson, 'sections'>, c: Content): Lesson {
+  const mins = minutesForLevel(base.level);
+  const isBeginner = isBeginnerGrammarLevel(base.level);
   const phase = (idx: number, content: Section): Section => ({
     ...content,
-    durationMinutes: MINUTES[idx],
+    durationMinutes: mins[idx],
   });
   const speaking = c.tasks.map((task, i) => line('会話 ' + (i + 1), 'かいわ', task));
   const ask = pair('自分の言葉で答えてください。', '请用自己的话回答，再说说判断依据。');
   return {
     ...base,
-    durationMinutes: 60,
+    durationMinutes: isBeginner ? 90 : 60,
     sections: [
       phase(0, {
         phase: 'warmup',
         kind: 'intro',
-        title: '热身与回忆',
+        title: isBeginner ? '热身复测' : '热身与回忆',
         goal: c.recall,
         gateMode: 'open',
         teacher: pair('少し復習しましょう。', c.recall),
@@ -188,7 +196,7 @@ function compose(base: Omit<Lesson, 'sections'>, c: Content): Lesson {
       phase(1, {
         phase: 'vocab',
         kind: 'intro',
-        title: '分组学词与搭配',
+        title: isBeginner ? '核心词汇与搭配' : '分组学词与搭配',
         gateMode: 'dialogue',
         goal: '先练读音、核心义、搭配和替换造句，再快速辨认拓展词。',
         teacher: pair(
@@ -201,25 +209,37 @@ function compose(base: Omit<Lesson, 'sections'>, c: Content): Lesson {
       phase(2, {
         phase: 'grammar',
         kind: 'explain',
-        title: '句型结构与语境对比',
+        title: isBeginner ? '新语法与整句选择' : '句型结构与语境对比',
         gateMode: 'dialogue',
         teacher: pair(
           '形と使い方を比べましょう。',
-          '先判断说话目的，再拆词形与接续。比较换一种说法后的区别。',
+          isBeginner
+            ? '先听示范，再从完整日语句子中选出符合场景的一句，核对后完整读出来。'
+            : '先判断说话目的，再拆词形与接续。比较换一种说法后的区别。',
         ),
-        goal: '每项先讲语境和结构，再做替换、辨错和独立表达。',
+        goal: isBeginner
+          ? '分散示范与双向整句选择，每题核对后完整朗读正确句。'
+          : '每项先讲语境和结构，再做替换、辨错和独立表达。',
         examples: c.rules,
         question: ask,
       }),
       phase(3, {
         phase: 'drill',
         kind: 'practice',
-        title: '选择、填空与纠错',
+        title: isBeginner ? '混合辨析与渐进作答' : '选择、填空与纠错',
         gateMode: 'quiz',
-        teacher: pair('一問ずつ練習しましょう。', '先独立做题，答错后看解析，再重新作答。'),
-        goal: '逐题完成，错题在本轮结束时重测。',
+        teacher: pair(
+          '一問ずつ練習しましょう。',
+          isBeginner
+            ? '先做新旧混合整句选择与朗读，分清以后再撤掉选项做填空和改写。'
+            : '先独立做题，答错后看解析，再重新作答。',
+        ),
+        goal: isBeginner
+          ? '先双向整句辨析并朗读正确句，达标后渐进撤选项填空。'
+          : '逐题完成，错题在本轮结束时重测。',
         examples: [],
         exercises: arrange(c.practice, 1),
+        ...(c.backupExercises?.length ? { backupExercises: arrange(c.backupExercises, 1) } : {}),
         question: c.practice[0].prompt,
       }),
       phase(4, {
@@ -387,9 +407,18 @@ export function makeUnitLesson(
         : [];
   const hearing = special?.listening ?? unique([...native, ...rules, ...core]).slice(0, 6);
   const wordBank = wordQuestions([...extra, ...core]);
-  const drills = special
-    ? [...special.practice, ...wordBank.slice(0, Math.max(extra.length, 4))]
-    : [...wordBank.slice(0, -3), ...ruleChoices, ...grammarQuestions(rules).slice(0, 3)];
+  const beginnerBank = isBeginnerGrammarLevel(unit.level)
+    ? buildTutorBeginnerExercises(unit.unit_id, part)
+    : null;
+  const drills = beginnerBank
+    ? [
+        ...beginnerBank.exercises,
+        ...(special ? special.practice : []),
+        ...wordBank.slice(0, Math.max(extra.length, 4)),
+      ]
+    : special
+      ? [...special.practice, ...wordBank.slice(0, Math.max(extra.length, 4))]
+      : [...wordBank.slice(0, -3), ...ruleChoices, ...grammarQuestions(rules).slice(0, 3)];
   // A separate pass after the word work, keeping the private exit quiz unseen.
   const contrastPass: Exercise[] = scope.grammar.flatMap((g, i) => {
     const alt = secondExamples[i];
@@ -464,7 +493,8 @@ export function makeUnitLesson(
       practice: [
         ...drills,
         ...contrastPass.filter((q) => !exam.some((e) => e.prompt.ja === q.prompt.ja)),
-      ].slice(0, 32),
+      ].slice(0, isBeginnerGrammarLevel(unit.level) ? 64 : 32),
+      ...(beginnerBank?.backups.length ? { backupExercises: beginnerBank.backups.slice(0, 32) } : {}),
       exam,
       recall: (previousTargets
         ? '先不看笔记，用上节「' + previousTargets + '」说一句，再换一个说法。'

@@ -4,17 +4,38 @@ import {
   productionInstead,
   enrichment,
   periods,
+  periodsForLevel,
   period,
   practicePage,
   question,
   ruleDrill,
 } from './lecture-practice';
+import { isBeginnerGrammarLevel } from './lesson';
+import { evaluateGrammarFillReadiness, type ChoiceEvidenceItem } from './study';
+import { buildBeginnerGrammarPack } from './beginner-grammar-drills';
 
 export type Mark = 'correct' | 'wrong' | 'self' | 'again' | 'group' | 'shown';
 export interface Attempt {
   mark: Mark;
   answer: string;
   hint?: boolean;
+  elapsedSeconds?: number;
+  confusedWith?: string;
+  errorCategory?: 'direction_reversal' | 'connection_inflection' | 'other';
+  skillDimension?:
+    | 'recognition'
+    | 'sentence_comprehension'
+    | 'discrimination'
+    | 'live_listening_reading'
+    | 'active_production'
+    | 'cold_transfer';
+  retestType?: 'same_item_correction' | 'in_class_retest' | 'cross_lesson_retest';
+}
+export interface ReadingLogEntry {
+  mode: 'mic' | 'self_report';
+  score?: number;
+  recognizedText?: string;
+  attempts: number;
 }
 export interface PracticeLog {
   answers: Record<string, Attempt>;
@@ -27,6 +48,19 @@ export interface PracticeLog {
   recent?: string[];
   decisions?: Record<number, string[]>;
   directorEnabled?: boolean;
+  readings?: Record<string, ReadingLogEntry>;
+  phaseBreakdown?: {
+    teacherModelSeconds: number;
+    studentAnswerSeconds: number;
+    readAloudSeconds: number;
+    feedbackRetrySeconds: number;
+  };
+  resumeState?: {
+    grammarId?: string;
+    drillStage?: string;
+    confusedChoices?: Record<string, string[]>;
+    pendingRetestIds?: string[];
+  };
 }
 export function emptyLog(): PracticeLog {
   return { answers: {}, seen: {}, seconds: Array(7).fill(0) };
@@ -47,10 +81,56 @@ export function lessonVersion(c: LectureCourse) {
 export function needsReview(a?: Attempt) {
   return a?.mark === 'wrong' || a?.mark === 'again' || !!a?.hint;
 }
-export function retryFor(c: LectureCourse, d: LectureDrill): LectureDrill {
+export function retryFor(
+  c: LectureCourse,
+  d: LectureDrill,
+  usedIds?: Set<string>,
+): LectureDrill {
+  const pool = c.program?.retryPools?.[d.itemId] ?? [];
+  const unusedPoolItem = pool.find((cand) => !usedIds?.has(cand.id) && cand.id !== d.id);
+  if (
+    unusedPoolItem &&
+    (!unusedPoolItem.choices || unusedPoolItem.choiceNotes?.length || unusedPoolItem.fullSentenceChoice) &&
+    !d.listening
+  ) {
+    return {
+      ...unusedPoolItem,
+      id: 'retry-' + d.id,
+      round: 'retry',
+    };
+  }
   const authored = c.program?.retries[d.itemId];
-  if (authored && (!authored.choices || authored.choiceNotes) && !d.open && !d.listening)
+  if (
+    authored &&
+    !usedIds?.has(authored.id) &&
+    (!authored.choices || authored.choiceNotes) &&
+    !d.open &&
+    !d.listening
+  )
     return { ...authored, id: 'retry-' + d.id, round: 'retry' };
+  if (isBeginnerGrammarLevel(c.level) && !d.listening && d.itemKind === 'grammar') {
+    const bp = buildBeginnerGrammarPack(
+      {
+        unit_id: c.unitId,
+        level: c.level,
+        order: 1,
+        theme: c.theme,
+        title: c.unitTitle,
+        counts: { vocab: 0, grammar: c.grammar.points.length, kanji: 0 },
+        grammar: [],
+        vocab: [],
+        kanji: [],
+      },
+      c.part,
+      c.grammar.points,
+    );
+    const localBackup = (bp.backupByItem[d.itemId] ?? []).find(
+      (cand) => !usedIds?.has(cand.id) && cand.prompt.zh !== d.prompt.zh,
+    );
+    if (localBackup) {
+      return { ...localBackup, id: 'retry-' + d.id, round: 'retry' };
+    }
+  }
   const g = c.grammar.points.find((p) => p.id === d.itemId);
   const card = c.vocab.clusters.flatMap((a) => a.items).find((a) => a.id === d.itemId);
   let next: LectureDrill;
@@ -153,7 +233,10 @@ export function extraCount(
   index: number,
   log: PracticeLog,
   timed: boolean,
+  level?: string,
 ) {
+  const activePeriods = level ? periodsForLevel(level) : periods;
+  const maxTotal = isBeginnerGrammarLevel(level) ? 85 * 60 : 55 * 60;
   const stage = period(slides[index]);
   if (
     !slides[index + 1] ||
@@ -170,15 +253,45 @@ export function extraCount(
   )
     return 0;
   const elapsed = log.seconds.reduce((a, b) => a + b, 0);
-  const budget = periods.slice(0, stage + 1).reduce((n, [, m]) => n + m * 60, 0);
+  const budget = activePeriods.slice(0, stage + 1).reduce((n, [, m]) => n + m * 60, 0);
   const spare = Math.min(
-    periods[stage][1] * 60 - log.seconds[stage],
+    activePeriods[stage][1] * 60 - log.seconds[stage],
     budget - elapsed,
-    55 * 60 - elapsed,
+    maxTotal - elapsed,
   );
   const perTask = stage === 5 ? 95 : stage === 1 ? 55 : 70;
   return Math.max(0, Math.min(3, Math.floor(spare / perTask)));
 }
+
+export function buildChoiceHistory(slides: LectureSlide[], log: PracticeLog): ChoiceEvidenceItem[] {
+  const out: ChoiceEvidenceItem[] = [];
+  for (const s of slides) {
+    const q = question(s);
+    if (!q || !q.choices?.length || q.listening || q.category === 'scramble') continue;
+    const a = log.answers[q.id];
+    if (!a || a.mark === 'group' || a.mark === 'shown') continue;
+    out.push({
+      itemId: q.itemId,
+      firstTryCorrect: a.mark === 'correct',
+      hinted: Boolean(a.hint),
+      contrastDirection: q.contrastDirection,
+      readAloudCompleted: Boolean(log.readings?.[q.id]),
+    });
+  }
+  return out;
+}
+
+export function checkSlideFillReadiness(
+  slides: LectureSlide[],
+  log: PracticeLog,
+  drill: LectureDrill,
+) {
+  if (drill.drillStage !== 'progressive_fill') return null;
+  const history = buildChoiceHistory(slides, log);
+  if (!history.some((h) => h.itemId === drill.itemId)) return null;
+  return evaluateGrammarFillReadiness(drill.itemId, history);
+}
+
 export function practiceStats(slides: LectureSlide[], log: PracticeLog) {
   const drills = slides.flatMap((s) => {
     const q = question(s);
@@ -211,6 +324,44 @@ export function practiceStats(slides: LectureSlide[], log: PracticeLog) {
   const watched =
     slides.every((s) => s.kind === 'summary_board' || question(s)?.bonus || log.seen[s.id]) &&
     slides.some((s) => s.kind === 'summary_board' && log.seen[s.id]);
+
+  // Step 3 cross-lesson & 6-dimension evidence summary (keeps group/shown/self/reading strictly separated)
+  const readingEntries = Object.values(log.readings ?? {});
+  const micReadings = readingEntries.filter((r) => r.mode === 'mic').length;
+  const selfReportReadings = readingEntries.filter((r) => r.mode === 'self_report').length;
+  const confusionMap = new Map<string, number>();
+  for (const { q, a } of entries) {
+    if (a?.mark === 'wrong' && a.confusedWith) {
+      const k = `${q.term} → ${a.confusedWith}`;
+      confusionMap.set(k, (confusionMap.get(k) ?? 0) + 1);
+    }
+  }
+  const inClassRetests = entries.filter((e) => e.q.round === 'retry' && !e.q.crossLessonRetest && personal(e));
+  const crossLessonRetests = entries.filter((e) => e.q.crossLessonRetest && personal(e));
+  const pendingCrossLesson = entries.filter((e) => e.q.crossLessonRetest && !personal(e));
+  const shownCount = required.filter((e) => e.a?.mark === 'shown').length;
+  const mixedChoices = entries.filter((e) => e.q.drillStage === 'mixed_choice' && personal(e));
+  const firstFills = entries.filter((e) => e.q.drillStage === 'progressive_fill' && personal(e));
+
+  const evidenceSummary = {
+    shownCount,
+    micReadings,
+    selfReportReadings,
+    mixedChoiceCorrect: mixedChoices.filter(correct).length,
+    mixedChoiceTotal: mixedChoices.length,
+    firstFillCorrect: firstFills.filter(correct).length,
+    firstFillTotal: firstFills.length,
+    inClassRetestPassed: inClassRetests.filter(correct).length,
+    inClassRetestTotal: inClassRetests.length,
+    crossLessonRetestPassed: crossLessonRetests.filter(correct).length,
+    crossLessonRetestTotal: crossLessonRetests.length,
+    untestedCrossLessonCount: pendingCrossLesson.length,
+    frequentConfusions: [...confusionMap.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([pair, count]) => ({ pair, count })),
+  };
+
   return {
     count: required.length,
     bonusCount: extras.length,
@@ -228,5 +379,6 @@ export function practiceStats(slides: LectureSlide[], log: PracticeLog) {
     exit: exit.length,
     weak: [...weak.values()],
     pending: entries.find((e) => !e.q.bonus && !personal(e))?.q.id,
+    evidenceSummary,
   };
 }

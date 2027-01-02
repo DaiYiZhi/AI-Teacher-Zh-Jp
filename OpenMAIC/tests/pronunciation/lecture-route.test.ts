@@ -123,7 +123,7 @@ describe('lecture endpoint', () => {
       teachingMode: 'ja_only',
       level: 'N4',
       current: { mark: 'again' },
-      phase: '语法精讲',
+      phase: '新语法与整句选择',
     });
     expect(prompt.grammar.length).toBeGreaterThan(0);
     expect(JSON.stringify(prompt)).not.toContain('PRIVATE');

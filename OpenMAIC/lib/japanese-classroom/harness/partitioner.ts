@@ -289,6 +289,21 @@ export function buildUnitPartitionPlan(
     }
   }
 
+  const isBeginner =
+    archetype === 'beginner_onboarding' || archetype === 'transactional_survival';
+  const primaryGrammarIds: string[] = [];
+  const recognitionGrammarIds: string[] = [];
+  const deferredGrammarIds: string[] = [];
+  if (isBeginner) {
+    grammarWithRegister.forEach(({ raw: g }, idx) => {
+      if (idx < 2) primaryGrammarIds.push(g.id);
+      else if (idx < 4) recognitionGrammarIds.push(g.id);
+      else deferredGrammarIds.push(g.id);
+    });
+  } else {
+    grammarWithRegister.forEach(({ raw: g }) => primaryGrammarIds.push(g.id));
+  }
+
   return {
     unitId: unit.unit_id,
     level: unit.level,
@@ -310,6 +325,11 @@ export function buildUnitPartitionPlan(
       exampleZh: g.example_zh,
       register,
     })),
+    focusAllocation: {
+      primaryGrammarIds,
+      recognitionGrammarIds,
+      deferredGrammarIds,
+    },
     coreVocab,
     ambientVocab,
     spiralAnchors,

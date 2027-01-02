@@ -1,3 +1,5 @@
+import { buildBeginnerGrammarPack } from './beginner-grammar-drills';
+import { isBeginnerGrammarLevel } from './lesson';
 import { speakingScene } from './lecture-roles';
 import { coreRecall, isWordGap } from './lecture-recall';
 import type {
@@ -22,6 +24,18 @@ export const periods = [
   ['情景实战', 11],
   ['独立测验', 5],
 ] as const;
+export const beginnerPeriods = [
+  ['热身复测', 5],
+  ['核心词汇', 10],
+  ['新语法与整句选择', 25],
+  ['混合辨析与独立作答', 30],
+  ['听读理解', 7],
+  ['情景输出', 8],
+  ['独立测验与复盘', 5],
+] as const;
+export function periodsForLevel(level?: string) {
+  return isBeginnerGrammarLevel(level) ? beginnerPeriods : periods;
+}
 export function question(s: LectureSlide) {
   return s.kind === 'quiz_board' ? s.drill : s.kind === 'dialogue_blind' ? s.check : undefined;
 }
@@ -628,6 +642,29 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
       ),
     });
   }
+  const isBeginner = isBeginnerGrammarLevel(c.level);
+  const beginnerPack = isBeginner
+    ? buildBeginnerGrammarPack(
+        {
+          unit_id: c.unitId,
+          level: c.level,
+          order: 1,
+          theme: c.theme,
+          title: c.unitTitle,
+          counts: { vocab: 0, grammar: points.length, kanji: 0 },
+          grammar: [],
+          vocab: [],
+          kanji: [],
+        },
+        c.part,
+        points,
+      )
+    : null;
+  if (beginnerPack?.warmupReviews.length) {
+    beginnerPack.warmupReviews.forEach((wr, idx) =>
+      add(wr, 'warmup', 'diagnosis', `跨课复测 · 整句选择 ${idx + 1}`),
+    );
+  }
   for (const g of points) {
     const boards = base.filter((s) => s.kind === 'grammar_board' && s.board.id === g.id);
     out.push(...boards);
@@ -648,6 +685,17 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
           }),
         ],
       });
+    }
+    const beginnerGuided = beginnerPack?.guided.filter((d) => d.itemId === g.id) ?? [];
+    if (beginnerGuided.length) {
+      beginnerGuided.forEach((bg, bgIdx) =>
+        add(
+          bg,
+          'grammar',
+          'guided',
+          `整句双向选择 · 第 ${bgIdx + 1}/${beginnerGuided.length} 题`,
+        ),
+      );
     }
     const d = extra(g, 0) ?? ruleDrill(g, points, 'meaning', c.neighbors);
     add(d, 'grammar', 'guided', '第一轮 · 理解用法');
@@ -771,6 +819,20 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
     ),
   );
   const mix = (d: LectureDrill, title: string) => add(d, 'drills', 'mixed', title);
+  if (beginnerPack?.mixed.length) {
+    beginnerPack.mixed.forEach((bm, bmIdx) =>
+      mix(
+        bm,
+        bm.drillStage === 'mixed_choice'
+          ? `混合整句辨析 · ${bmIdx + 1}`
+          : bm.drillStage === 'progressive_fill'
+            ? `渐进撤选项填空 · ${bmIdx + 1}`
+            : bm.drillStage === 'error_repair'
+              ? '改错 · 读出正确句'
+              : '撤模板 · 独立表达',
+      ),
+    );
+  }
   for (const [i, v] of interleave.entries()) {
     mix(v, v.testsReading ? '遮住注音，回忆读音' : '隔题复现 · 换个方向');
     const g = points[i];

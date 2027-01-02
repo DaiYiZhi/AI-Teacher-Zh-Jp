@@ -28,7 +28,8 @@ import {
 import { teach } from '@/lib/server/classroom-model';
 import { directorDecision, directorInput } from '@/lib/japanese-classroom/lecture-director';
 import { judgeInput, judgePrompt, judgeResponse } from '@/lib/japanese-classroom/lecture-judge';
-import { periods } from '@/lib/japanese-classroom/lecture-practice';
+import { periodsForLevel } from '@/lib/japanese-classroom/lecture-practice';
+import { isBeginnerGrammarLevel } from '@/lib/japanese-classroom/lesson';
 import { apiError, apiSuccess } from '@/lib/server/api-response';
 import {
   CurriculumGuideError,
@@ -445,13 +446,17 @@ async function makeLectureScript(req: NextRequest, body: unknown, report: PrepSt
   }
   report('正在读取课次目标，设计主线和对话');
   const guide = fullPrep ? await readUnitGuide(catalog.root, unit) : undefined;
+  const isBeginner = isBeginnerGrammarLevel(course.level);
   const promptPayload = {
     ...(fullPrep
       ? {
           focus,
           objectives: guide ? guideOutline(guide.guide, part) : course.warmup.overviewZh,
           previous: course.previous?.map((p) => p.title),
-          limits: '只教本讲目标，优先安排实际作答。不要复述备课要求。',
+          durationMinutes: isBeginner ? 90 : 60,
+          limits: isBeginner
+            ? 'P1-P7 总计约 90 分钟。先做完整日语句选择与朗读，分清后再填空。'
+            : '只教本讲目标，优先安排实际作答。不要复述备课要求。',
         }
       : {}),
     unitId: course.unitId,
@@ -577,7 +582,7 @@ async function answerLectureQuestion(req: NextRequest, body: unknown) {
       ].join('\n'),
       {
         ...data,
-        phase: periods[data.stage][0],
+        phase: periodsForLevel(course.level)[data.stage][0],
         level: course.level,
         goal: course.program?.design?.goalZh ?? course.unitTitle,
         grammar: course.grammar.points.map((g) => [g.title, g.structure, g.pitfallZh]),

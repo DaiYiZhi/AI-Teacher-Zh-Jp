@@ -7,6 +7,7 @@ import {
 } from '@/lib/japanese-classroom/lecture-course';
 import { partCount } from '@/lib/japanese-classroom/hour-lesson';
 import {
+  beginnerPeriods,
   orderedWords,
   period,
   question,
@@ -136,6 +137,7 @@ describe('Japanese lecture classroom practice', () => {
     expect(counts.length).toBeGreaterThanOrEqual(520);
     expect(Math.min(...counts)).toBeGreaterThanOrEqual(45);
     expect(periods.reduce((sum, p) => sum + p[1], 0)).toBe(60);
+    expect(beginnerPeriods.reduce((sum, p) => sum + p[1], 0)).toBe(90);
   }, 40000);
   it('does not confuse visiting pages, disclosing answers, or confirming a group with personal performance', () => {
     const log = emptyLog();
@@ -188,8 +190,8 @@ describe('Japanese lecture classroom practice', () => {
     expect(question(plus[last + 1])?.bonus).toBe(true);
     expect(practiceStats(plus, log)).toMatchObject({ mastered: true, bonusCount: 3, bonusDone: 0 });
     expect(practiceStats(plus, log).count).toBe(practiceStats(deck, log).count);
-    log.seconds[2] = 13 * 60;
-    expect(extraCount(deck, last, log, false)).toBe(0);
+    log.seconds[2] = 25 * 60;
+    expect(extraCount(deck, last, log, false, station.level)).toBe(0);
   });
   it('offers an independent second check even for a point missed earlier and retains the first score', () => {
     const log = emptyLog();

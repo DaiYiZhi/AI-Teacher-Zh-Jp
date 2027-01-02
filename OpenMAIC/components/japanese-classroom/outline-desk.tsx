@@ -435,7 +435,8 @@ export function OutlineDesk({
                     </option>
                   ))}
                 </select>
-                共 {partCount(activeUnitObj.counts)} 课 · 每课 60 分钟
+                共 {partCount(activeUnitObj.counts)} 课 · 每课{' '}
+                {/^N[045]$/i.test(activeUnitObj.level) ? 90 : 60} 分钟
               </label>
             )}
             {activeUnitObj && (

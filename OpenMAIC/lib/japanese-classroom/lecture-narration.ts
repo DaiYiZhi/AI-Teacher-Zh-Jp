@@ -16,6 +16,7 @@ type Direction = {
   voiceRole?: SpokenLine['voiceRole'];
   focusIndex?: number;
   pauseKind?: 'none' | 'repeat' | 'think';
+  repeatTargetJa?: string;
   revealAnswer?: boolean;
   blindLabel?: string;
 };
@@ -186,7 +187,11 @@ export function answerCue(
     jp.push(ja(jaReason, zhReason || drill.explanation));
   if (!jp.length) jp.push(ja('黒板の答えを確認しましょう。', '请核对板书上的答案。'));
   if (!bilingual.length) bilingual.push(zh(drill.explanation));
-  return cue(jp, bilingual, { revealAnswer: true });
+  const shouldRepeat = !drill.listening && Boolean(sentence) && /[ぁ-ゖァ-ヶ]/u.test(sentence);
+  return cue(jp, bilingual, {
+    revealAnswer: true,
+    ...(shouldRepeat ? { pauseKind: 'repeat', repeatTargetJa: sentence } : {}),
+  });
 }
 
 export function quizCues(drill: LectureDrill, labelJa: string, labelZh: string): LectureCue[] {
