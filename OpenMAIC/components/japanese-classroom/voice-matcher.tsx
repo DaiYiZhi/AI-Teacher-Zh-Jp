@@ -17,10 +17,13 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_DOUBAO_3_VOICE,
+  DEFAULT_MOSS_TTS_MODEL,
+  DEFAULT_MOSS_VOICE,
   DEFAULT_TTS_VOICES,
   DOUBAO_ICL_2_MODEL,
   DOUBAO_TTS_2_MODEL,
   DOUBAO_TTS_3_MODEL,
+  MOSS_TTS_MODELS,
   QWEN_TTS_REALTIME_MODEL,
   TTS_PROVIDERS,
   resolveDoubaoResourceId,
@@ -69,6 +72,11 @@ const CLOUD_RECOMMENDATIONS = [
     id: 'qwen-tts' as const,
     title: '阿里云百炼 Qwen3-TTS（支持实时流式）',
     desc: 'Realtime 模式首音仅 ~380ms，支持 Serena / 小野杏 / 复刻',
+  },
+  {
+    id: 'moss-tts' as const,
+    title: 'MOSS TTS 2.0（模思开放平台）',
+    desc: '支持 2.0 Flash / Pro 多语种与自定义音色 ID',
   },
 ];
 
@@ -281,6 +289,19 @@ export function VoiceMatcher({
   const blendPct = Math.round(prefs.crossBlend * 100);
   const keepPct = 100 - blendPct;
   const externalVoicesList = activeProviderMeta?.voices ?? [];
+  const mergedExternalVoices = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string; language?: string }> = [];
+    for (const v of [
+      ...externalVoicesList,
+      ...(openmaicConfigs[openmaicProviderId]?.customVoices ?? []),
+    ]) {
+      if (!v?.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      list.push(v);
+    }
+    return list;
+  }, [externalVoicesList, openmaicConfigs, openmaicProviderId]);
   const providerVoices = openmaicConfigs[openmaicProviderId]?.customVoices ?? externalVoicesList;
 
   return (
@@ -842,7 +863,7 @@ export function VoiceMatcher({
               </div>
 
               {prefs.sharedExternalVoice && providerVoices.length > 0 &&
-                !['qwen-tts', 'doubao-tts', 'voxcpm-tts', 'browser-native-tts'].includes(openmaicProviderId) && (
+                !['qwen-tts', 'doubao-tts', 'moss-tts', 'voxcpm-tts', 'browser-native-tts'].includes(openmaicProviderId) && (
                 <label className="jp-voice-field">
                   <span>服务商音色</span>
                   <select value={openmaicVoice} onChange={(e) => setTTSVoice(e.target.value)}>
@@ -954,6 +975,45 @@ export function VoiceMatcher({
                 </div>
               )}
 
+              {openmaicProviderId === 'moss-tts' && (
+                <div className="jp-voice-pair-grid">
+                  <label className="jp-voice-field">
+                    <span>MOSS 模型版本</span>
+                    <select
+                      value={openmaicConfigs['moss-tts']?.modelId || DEFAULT_MOSS_TTS_MODEL}
+                      onChange={(e) => {
+                        setTTSProviderConfig('moss-tts', { modelId: e.target.value });
+                      }}
+                    >
+                      {MOSS_TTS_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.id})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="jp-voice-field">
+                    <span>MOSS 音色（可选预设/已同步或粘贴 Voice ID）</span>
+                    <input
+                      type="text"
+                      list="jp-moss-voice-list"
+                      value={openmaicVoice}
+                      placeholder={DEFAULT_MOSS_VOICE}
+                      onChange={(e) => {
+                        setTTSVoice(e.target.value.trim());
+                      }}
+                    />
+                    <datalist id="jp-moss-voice-list">
+                      {mergedExternalVoices.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}{v.language ? ` (${v.language})` : ''}
+                        </option>
+                      ))}
+                    </datalist>
+                  </label>
+                </div>
+              )}
+
               <label className="jp-voice-check">
                 <input
                   type="checkbox"
@@ -1013,9 +1073,9 @@ export function VoiceMatcher({
                     />
                   </label>
                   <datalist id="jp-ext-voice-list">
-                    {externalVoicesList.map((v) => (
+                    {mergedExternalVoices.map((v) => (
                       <option key={v.id} value={v.id}>
-                        {v.name} ({v.language})
+                        {v.name}{v.language ? ` (${v.language})` : ''}
                       </option>
                     ))}
                   </datalist>

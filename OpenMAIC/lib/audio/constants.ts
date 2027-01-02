@@ -79,6 +79,19 @@ export const MINIMAX_TTS_MODELS = [
   { id: 'speech-02-turbo', name: 'Speech 02 Turbo' },
 ] as const;
 
+export const DEFAULT_MOSS_TTS_MODEL = 'moss-tts-2.0-flash-preview';
+export const DEFAULT_MOSS_VOICE = '6c3152b1-1d4f-4e49-ade3-09f447712fec';
+export const DEFAULT_MOSS_JA_VOICE = '71523dda-30c7-4c91-a7bc-f390e6cb6b07';
+export const DEFAULT_MOSS_EN_FEMALE_VOICE = '8d5a6bfc-f763-4414-9582-d61c0967cf44';
+export const DEFAULT_MOSS_EN_MALE_VOICE = '74e5f1da-742d-48ab-bbe2-e579e66a5945';
+
+export const MOSS_TTS_MODELS = [
+  { id: 'moss-tts-2.0-flash-preview', name: 'MOSS-TTS 2.0 Flash Preview' },
+  { id: 'moss-tts-2.0-pro-preview', name: 'MOSS-TTS 2.0 Pro Preview' },
+  { id: 'moss-tts-1.5-flash', name: 'MOSS-TTS 1.5 Flash' },
+  { id: 'moss-tts-1.0-pro', name: 'MOSS-TTS 1.0 Pro' },
+] as const;
+
 export const DEFAULT_QWEN_TTS_VOICE_CLONE_MODEL = 'qwen3-tts-vc-2026-01-22';
 /** Client-visible VC model. Server-only overrides are resolved in provider-config. */
 export const QWEN_TTS_VOICE_CLONE_MODEL = DEFAULT_QWEN_TTS_VOICE_CLONE_MODEL;
@@ -825,6 +838,115 @@ export const TTS_PROVIDERS: Record<BuiltInTTSProviderId, TTSProviderConfig> = {
     },
   },
 
+  'moss-tts': {
+    id: 'moss-tts',
+    name: 'MOSS TTS',
+    requiresApiKey: true,
+    defaultBaseUrl: 'https://api.moss.cn/v1',
+    icon: '/logos/moss.svg',
+    models: MOSS_TTS_MODELS.map((m) => ({ id: m.id, name: m.name })),
+    defaultModelId: DEFAULT_MOSS_TTS_MODEL,
+    voices: [
+      {
+        id: '6c3152b1-1d4f-4e49-ade3-09f447712fec',
+        name: '暖暖（温暖女声 · 推荐）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: '6cc93520-3207-4f7a-bca9-2d560b9c306b',
+        name: '沐沐（沉稳男声 · 推荐）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: 'e19018a0-28fd-4741-a885-89ca900cdf18',
+        name: '讲解主播・清释（知性教学女声）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: 'a0779502-ba9d-4684-b5a7-ef80005ae291',
+        name: '讲解主播・知析（平和教学男声）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: 'd403509c-994f-4f97-b4ae-bfa6b92e01c4',
+        name: '讲解主播・简策（自然讲师男声）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: '4675e358-c8d3-445d-a428-858b2a0286da',
+        name: '讲解主播・沐程（温和入门男声）',
+        language: 'zh-CN',
+        gender: 'male',
+      },
+      {
+        id: 'c6c0a40a-ea82-4468-9a21-333d3c4a76f6',
+        name: '曼波有口音版（轻快角色女声）',
+        language: 'zh-CN',
+        gender: 'female',
+      },
+      {
+        id: '71523dda-30c7-4c91-a7bc-f390e6cb6b07',
+        name: '館内放送風（清晰标准日语女声）',
+        language: 'ja-JP',
+        gender: 'female',
+      },
+      {
+        id: 'e3215da8-c745-4e35-96e6-82dd710ff97c',
+        name: '安心感のある中低音（沉稳日语女声）',
+        language: 'ja-JP',
+        gender: 'female',
+      },
+      {
+        id: '2d89f1c7-2570-4a03-84c0-514693690742',
+        name: '明るくさわやかな声（明朗日语女声）',
+        language: 'ja-JP',
+        gender: 'female',
+      },
+      {
+        id: '2a3883cb-387a-4b1e-81a9-384d20456aee',
+        name: 'さわやかガイド（清爽自然日语男声）',
+        language: 'ja-JP',
+        gender: 'male',
+      },
+      {
+        id: '2701203a-0076-463a-ab03-b42cda2c804d',
+        name: '頼れるひと言（沉稳可靠日语男声）',
+        language: 'ja-JP',
+        gender: 'male',
+      },
+      {
+        id: '8d5a6bfc-f763-4414-9582-d61c0967cf44',
+        name: 'Celestine (Smooth & Warm)',
+        language: 'en-US',
+        gender: 'female',
+      },
+      {
+        id: 'd047cc3d-6fe0-4e2c-87f8-4e9bd7b2be4c',
+        name: 'Amalia (Bright & Friendly)',
+        language: 'en-US',
+        gender: 'female',
+      },
+      {
+        id: '74e5f1da-742d-48ab-bbe2-e579e66a5945',
+        name: 'Cyril (Warm & Clear)',
+        language: 'en-US',
+        gender: 'male',
+      },
+      {
+        id: 'cd027ca8-bf17-4875-8374-284da9f6133b',
+        name: 'Lennox (Approachable & Professional)',
+        language: 'en-US',
+        gender: 'male',
+      },
+    ],
+    supportedFormats: ['mp3', 'wav', 'pcm', 'flac', 'aac', 'opus'],
+  },
+
   'voxcpm-tts': {
     id: VOXCPM_TTS_PROVIDER_ID,
     name: 'VoxCPM2',
@@ -1452,6 +1574,7 @@ export const DEFAULT_TTS_VOICES: Record<BuiltInTTSProviderId, string> = {
   'doubao-tts': 'zh_female_vv_uranus_bigtts',
   'elevenlabs-tts': 'EXAVITQu4vr4xnSDxMaL',
   'minimax-tts': 'female-yujie',
+  'moss-tts': DEFAULT_MOSS_VOICE,
   'lemonade-tts': 'af_heart',
   'browser-native-tts': 'default',
 };
@@ -1465,6 +1588,7 @@ export const DEFAULT_TTS_MODELS: Record<BuiltInTTSProviderId, string> = {
   'doubao-tts': '',
   'elevenlabs-tts': 'eleven_multilingual_v2',
   'minimax-tts': 'speech-2.8-hd',
+  'moss-tts': DEFAULT_MOSS_TTS_MODEL,
   'lemonade-tts': 'kokoro-v1',
   'browser-native-tts': '',
 };

@@ -85,7 +85,18 @@ export const LLM_ENV_MAP: Record<string, string> = {
   BEDROCK: 'bedrock',
 };
 
+function deriveBuiltInTtsEnvMap(): Record<string, string> {
+  const derived: Record<string, string> = {};
+  for (const [id, cfg] of Object.entries(TTS_PROVIDERS)) {
+    if (!cfg.requiresApiKey && !cfg.defaultBaseUrl) continue;
+    const stem = id.replace(/-tts$/u, '').replace(/-/gu, '_').toUpperCase();
+    derived[`TTS_${stem}`] = id;
+  }
+  return derived;
+}
+
 const TTS_ENV_MAP: Record<string, string> = {
+  ...deriveBuiltInTtsEnvMap(),
   TTS_OPENAI: 'openai-tts',
   TTS_AZURE: 'azure-tts',
   TTS_GLM: 'glm-tts',

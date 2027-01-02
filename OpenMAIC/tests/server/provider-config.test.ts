@@ -35,6 +35,7 @@ const ENV_PREFIXES_TO_CLEAR = [
   'TTS_DOUBAO',
   'TTS_ELEVENLABS',
   'TTS_MINIMAX',
+  'TTS_MOSS',
   'TTS_VOXCPM',
   'ASR_OPENAI',
   'ASR_QWEN',
@@ -796,6 +797,30 @@ video:
       const { isServerTTSProviderDisabled } = await import('@/lib/server/provider-config');
       expect(isServerTTSProviderDisabled('openai-tts')).toBe(true);
       expect(isServerTTSProviderDisabled('qwen-tts')).toBe(false);
+    });
+
+    it('derives TTS_MOSS env vars (key, baseUrl, models, force-disable) from TTS_PROVIDERS', async () => {
+      vi.stubEnv('TTS_MOSS_API_KEY', 'sk-moss');
+      vi.stubEnv('TTS_MOSS_BASE_URL', 'https://api.moss.cn/v1');
+      vi.stubEnv('TTS_MOSS_MODELS', 'moss-tts-2.0-pro-preview,moss-tts-2.0-flash-preview');
+      const {
+        getServerTTSProviders,
+        resolveTTSApiKey,
+        resolveTTSBaseUrl,
+        resolveTTSModel,
+        isServerTTSProviderDisabled,
+      } = await import('@/lib/server/provider-config');
+      expect(getServerTTSProviders()['moss-tts']).toEqual({});
+      expect(resolveTTSApiKey('moss-tts')).toBe('sk-moss');
+      expect(resolveTTSBaseUrl('moss-tts')).toBe('https://api.moss.cn/v1');
+      expect(resolveTTSModel('moss-tts')).toBe('moss-tts-2.0-pro-preview');
+      expect(isServerTTSProviderDisabled('moss-tts')).toBe(false);
+
+      vi.resetModules();
+      vi.stubEnv('TTS_MOSS_ENABLED', 'false');
+      const disabledMod = await import('@/lib/server/provider-config');
+      expect(disabledMod.getServerTTSProviders()['moss-tts']).toEqual({ disabled: true });
+      expect(disabledMod.isServerTTSProviderDisabled('moss-tts')).toBe(true);
     });
   });
 

@@ -170,6 +170,16 @@ const TTS_CASES: Array<{ name: string; config: (baseUrl: string) => TTSModelConf
     }),
   },
   {
+    name: 'moss-tts',
+    config: (baseUrl) => ({
+      providerId: 'moss-tts',
+      apiKey: 'k',
+      baseUrl,
+      voice: '6c3152b1-1d4f-4e49-ade3-09f447712fec',
+      publicOnly: false,
+    }),
+  },
+  {
     name: 'elevenlabs-tts',
     config: (baseUrl) => ({
       providerId: 'elevenlabs-tts',

@@ -31,9 +31,12 @@ import {
   TTS_PROVIDERS,
   DEFAULT_TTS_VOICES,
   DEFAULT_DOUBAO_3_VOICE,
+  DEFAULT_MOSS_TTS_MODEL,
+  DEFAULT_MOSS_VOICE,
   DOUBAO_TTS_3_MODEL,
   DOUBAO_TTS_2_MODEL,
   DOUBAO_ICL_2_MODEL,
+  MOSS_TTS_MODELS,
   isQwenCloneVoice,
   QWEN_TTS_REALTIME_MODEL,
   QWEN_TTS_VOICE_CLONE_MODEL,
@@ -50,6 +53,7 @@ import {
   Eye,
   EyeOff,
   Plus,
+  RefreshCw,
   Route,
   Server,
   Trash2,
@@ -62,6 +66,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { createLogger } from '@/lib/logger';
+import { classroomPath } from '@/lib/classroom-path';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
 import { ensureVoicesLoaded } from '@/lib/audio/browser-tts-preview';
 import { englishKokoroVoice, englishKokoroVoices } from '@/lib/audio/classroom-voices';
@@ -227,7 +232,60 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
   const [testText, setTestText] = useState(sample);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState('');
+  const [syncingMossVoices, setSyncingMossVoices] = useState(false);
   const { previewing: testingTTS, startPreview, stopPreview } = useTTSPreview();
+
+  const isMoss = selectedProviderId === 'moss-tts';
+  const mossVoices = (() => {
+    const seen = new Set<string>();
+    const list: Array<{ id: string; name: string; language?: string }> = [];
+    for (const v of [
+      ...TTS_PROVIDERS['moss-tts'].voices,
+      ...((providerConfig?.customVoices as
+        | Array<{ id: string; name: string; language?: string }>
+        | undefined) || []),
+    ]) {
+      if (!v?.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      list.push(v);
+    }
+    return list;
+  })();
+
+  const handleSyncMossVoices = async () => {
+    setSyncingMossVoices(true);
+    try {
+      const res = await fetch(classroomPath('/api/moss-voices'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey: ttsProvidersConfig['moss-tts']?.apiKey || '',
+          baseUrl: ttsProvidersConfig['moss-tts']?.baseUrl || '',
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        voices?: Array<{ id: string; name: string; language?: string; scope?: string }>;
+      } | null;
+      if (!res.ok || !data?.success || !Array.isArray(data.voices)) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+      const synced = data.voices.map((v) => ({
+        id: v.id,
+        name: v.scope === 'private' ? `${v.name}（私有）` : v.name,
+      }));
+      setTTSProviderConfig('moss-tts', { customVoices: synced });
+      toast.success(`已同步 ${synced.length} 个 MOSS 音色`);
+    } catch (error) {
+      log.error('MOSS voice sync failed:', error);
+      toast.error(
+        `同步 MOSS 音色失败: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setSyncingMossVoices(false);
+    }
+  };
 
   // Doubao TTS uses compound "appId:accessKey" — split for separate UI fields
   const isDoubao = selectedProviderId === 'doubao-tts';
@@ -281,7 +339,16 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
             }
           : english && selectedProviderId === 'qwen-tts'
             ? { languageType: 'English' }
-            : undefined;
+            : selectedProviderId === 'moss-tts'
+              ? {
+                  ...(ttsProvidersConfig['moss-tts']?.providerOptions || {}),
+                  ...(english
+                    ? { language: 'English' }
+                    : classroom?.language === 'ja' && /[ぁ-ヿ]/u.test(testText)
+                      ? { language: 'Japanese' }
+                      : {}),
+                }
+              : undefined;
       await startPreview({
         text: testText,
         providerId: selectedProviderId,
@@ -337,6 +404,10 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
         return '/text-to-speech';
       case 'minimax-tts':
         return '/v1/t2a_v2';
+      case 'moss-tts':
+        return effectiveBaseUrl.replace(/\/+$/, '').endsWith('/v1')
+          ? '/audio/speech'
+          : '/v1/audio/speech';
       case 'doubao-tts':
         return '/unidirectional';
       default:
@@ -347,7 +418,7 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
     effectiveBaseUrl && endpointPath
       ? selectedProviderId === 'voxcpm-tts'
         ? buildVoxCPMBackendUrl(effectiveBaseUrl, voxcpmBackend)
-        : effectiveBaseUrl + endpointPath
+        : effectiveBaseUrl.replace(/\/+$/, '') + endpointPath
       : '';
   const isVoxCPMVLLMOmni = voxcpmBackend === 'vllm-omni';
 
@@ -845,9 +916,99 @@ export function TTSSettings({ selectedProviderId, classroom }: TTSSettingsProps)
         </div>
       )}
 
+      {isMoss && (
+        <div className="space-y-3 rounded-lg border border-border/60 bg-background p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label className="text-sm">模型版本</Label>
+              <Select
+                value={
+                  ttsProvidersConfig['moss-tts']?.modelId ||
+                  TTS_PROVIDERS['moss-tts'].defaultModelId ||
+                  DEFAULT_MOSS_TTS_MODEL
+                }
+                onValueChange={(nextModel) => {
+                  setTTSProviderConfig('moss-tts', { modelId: nextModel });
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MOSS_TTS_MODELS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-sm">预设与账号音色</Label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-xs"
+                  disabled={
+                    syncingMossVoices ||
+                    providerServerDisabled ||
+                    (!ttsProvidersConfig['moss-tts']?.apiKey?.trim() && !isServerConfigured)
+                  }
+                  onClick={() => void handleSyncMossVoices()}
+                >
+                  <RefreshCw className={cn('h-3 w-3', syncingMossVoices && 'animate-spin')} />
+                  同步账号音色
+                </Button>
+              </div>
+              <Select
+                value={mossVoices.some((v) => v.id === effectiveVoice) ? effectiveVoice : '__custom__'}
+                onValueChange={(val) => {
+                  if (val === '__custom__') return;
+                  setTTSVoice(val);
+                }}
+              >
+                <SelectTrigger className="w-full text-sm">
+                  <SelectValue placeholder="选择 MOSS 音色" />
+                </SelectTrigger>
+                <SelectContent>
+                  {mossVoices.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.name}
+                      {v.language ? ` · ${v.language}` : ''}
+                    </SelectItem>
+                  ))}
+                  {!mossVoices.some((v) => v.id === effectiveVoice) && (
+                    <SelectItem value="__custom__">自定义音色：{effectiveVoice}</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs text-muted-foreground">
+              自定义 Voice ID（可粘贴 MOSS Create 音色库或音色注册接口返回的 voice_id）
+            </Label>
+            <Input
+              value={effectiveVoice}
+              onChange={(e) => setTTSVoice(e.target.value.trim())}
+              placeholder={DEFAULT_MOSS_VOICE}
+              className="font-mono text-xs"
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            使用 <code>POST /v1/audio/speech</code>（Bearer Auth，默认{' '}
+            <code>https://api.moss.cn/v1</code>）。2.0 / 1.5 模型支持 <code>[pause 0.8s]</code>{' '}
+            停顿标记；接口不接受语速参数。
+          </p>
+        </div>
+      )}
+
       {classroom &&
         !englishLemonade &&
         !isDoubao &&
+        !isMoss &&
         selectedProviderId !== 'qwen-tts' &&
         !browser &&
         !isVoxCPM && (

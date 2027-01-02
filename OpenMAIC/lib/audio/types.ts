@@ -88,6 +88,7 @@ export type BuiltInTTSProviderId =
   | 'doubao-tts'
   | 'elevenlabs-tts'
   | 'minimax-tts'
+  | 'moss-tts'
   | 'lemonade-tts'
   | 'browser-native-tts';
 

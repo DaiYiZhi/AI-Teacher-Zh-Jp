@@ -95,6 +95,8 @@
 import type { TTSModelConfig } from './types';
 import { isCustomTTSProvider } from './types';
 import {
+  DEFAULT_MOSS_TTS_MODEL,
+  DEFAULT_MOSS_VOICE,
   DOUBAO_TTS_2_MODEL,
   DOUBAO_TTS_3_MODEL,
   isQwenCloneVoice,
@@ -273,6 +275,8 @@ export async function generateTTS(
 
       case 'minimax-tts':
         return await generateMiniMaxTTS(config, text, signal);
+      case 'moss-tts':
+        return await generateMossTTS(config, text, signal);
       case 'doubao-tts':
         return await generateDoubaoTTS(config, text, signal);
       case 'elevenlabs-tts':
@@ -1270,6 +1274,177 @@ async function generateMiniMaxTTS(
     audio,
     format: data?.extra_info?.audio_format || config.format || 'mp3',
   };
+}
+
+const MOSS_SUPPORTED_FORMATS = new Set(['mp3', 'wav', 'pcm', 'flac', 'aac', 'opus']);
+
+export function resolveMossApiV1Url(rawBaseUrl?: string): string {
+  const base = (
+    rawBaseUrl ||
+    TTS_PROVIDERS['moss-tts'].defaultBaseUrl ||
+    'https://api.moss.cn/v1'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  try {
+    const parsed = new URL(base);
+    let pathname = parsed.pathname.replace(/\/+$/, '');
+    pathname = pathname.replace(/\/audio\/speech$/i, '');
+    if (!/\/v1$/i.test(pathname)) {
+      pathname = `${pathname}/v1`;
+    }
+    parsed.pathname = pathname;
+    return parsed.toString().replace(/\/+$/, '');
+  } catch {
+    const stripped = base.replace(/\/audio\/speech$/i, '').replace(/\/+$/, '');
+    return /\/v1$/i.test(stripped) ? stripped : `${stripped}/v1`;
+  }
+}
+
+export function resolveMossSpeechUrl(rawBaseUrl?: string): string {
+  const base = (
+    rawBaseUrl ||
+    TTS_PROVIDERS['moss-tts'].defaultBaseUrl ||
+    'https://api.moss.cn/v1'
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  try {
+    const parsed = new URL(base);
+    const pathname = parsed.pathname.replace(/\/+$/, '');
+    if (/\/audio\/speech$/i.test(pathname)) {
+      parsed.pathname = pathname;
+      return parsed.toString();
+    }
+  } catch {
+    if (/\/audio\/speech$/i.test(base)) return base;
+  }
+  return `${resolveMossApiV1Url(base)}/audio/speech`;
+}
+
+function normalizeMossLanguage(raw?: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  switch (trimmed.toLowerCase()) {
+    case 'auto':
+      return undefined;
+    case 'zh':
+    case 'zh-cn':
+    case 'zh-tw':
+    case 'chinese':
+      return 'Chinese';
+    case 'zh-hk':
+    case 'yue':
+    case 'cantonese':
+      return 'Cantonese';
+    case 'ja':
+    case 'ja-jp':
+    case 'japanese':
+      return 'Japanese';
+    case 'en':
+    case 'en-us':
+    case 'en-gb':
+    case 'english':
+      return 'English';
+    case 'ko':
+    case 'ko-kr':
+    case 'korean':
+      return 'Korean';
+    default:
+      return trimmed;
+  }
+}
+
+/**
+ * MOSS TTS single-speaker speech synthesis (`POST /v1/audio/speech`).
+ * Uses `voice_id` and omits `speed` (not supported by MOSS speech API).
+ */
+async function generateMossTTS(
+  config: TTSModelConfig,
+  text: string,
+  signal: AbortSignal,
+): Promise<TTSGenerationResult> {
+  const endpointUrl = resolveMossSpeechUrl(config.baseUrl);
+  const modelId = (
+    config.modelId ||
+    TTS_PROVIDERS['moss-tts'].defaultModelId ||
+    DEFAULT_MOSS_TTS_MODEL
+  ).trim();
+  const voiceId = (config.voice || DEFAULT_MOSS_VOICE).trim();
+  if (!voiceId) {
+    throw new Error('MOSS TTS requires a voice_id');
+  }
+  const lowerFormat = (config.format || '').toLowerCase();
+  const requestedFormat = MOSS_SUPPORTED_FORMATS.has(lowerFormat) ? lowerFormat : 'mp3';
+
+  const payload: Record<string, unknown> = {
+    model: modelId,
+    input: text,
+    voice_id: voiceId,
+    response_format: requestedFormat,
+    delivery_method: 'audio',
+  };
+  const isLegacy10 = /^moss-tts-1\.0(?:-|$)/i.test(modelId);
+  if (!isLegacy10) {
+    const lang = normalizeMossLanguage(
+      config.providerOptions?.language ?? config.providerOptions?.languageType,
+    );
+    if (lang) payload.language = lang;
+    if (
+      /^moss-tts-2\.0-pro(?:-|$)/i.test(modelId) &&
+      (config.providerOptions?.textNormalizationMode === 'basic' ||
+        config.providerOptions?.textNormalizationMode === 'quality')
+    ) {
+      payload.text_normalization_mode = config.providerOptions.textNormalizationMode;
+    }
+  }
+
+  const response = await ttsFetch(config.publicOnly, endpointUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json; charset=utf-8',
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    throwIfTtsRateLimited('MOSS', response.status);
+    const detail = await readTTSApiError(response);
+    const hint =
+      response.status === 404
+        ? '（请确认 voice_id 来自 MOSS 公开/私有音色接口或 MOSS Create 音色库）'
+        : '';
+    throw new Error(`MOSS TTS API error (${response.status}): ${detail}${hint}`);
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    const data = (await response.json().catch(() => null)) as {
+      url?: unknown;
+      response_format?: unknown;
+      error?: { message?: string } | string;
+    } | null;
+    if (typeof data?.url === 'string' && data.url.trim()) {
+      const dl = await ttsFetch(config.publicOnly, data.url.trim(), {
+        method: 'GET',
+        signal,
+      });
+      if (!dl.ok) {
+        throw new Error(`MOSS TTS audio download failed (${dl.status})`);
+      }
+      const urlFormat =
+        typeof data.response_format === 'string' && data.response_format.trim()
+          ? data.response_format.trim().toLowerCase()
+          : requestedFormat;
+      return await validateTTSAudioResponse(dl, 'MOSS', urlFormat);
+    }
+    throw new TTSInvalidResponseError('MOSS', 'MOSS TTS returned JSON without an audio URL.');
+  }
+
+  return await validateTTSAudioResponse(response, 'MOSS', requestedFormat);
 }
 
 /**

@@ -84,6 +84,7 @@ async function providerRecording(
   const rate = readingRate(slow, speed);
   const providerOptions = { ...config.providerOptions };
   if (providerId === 'qwen-tts') providerOptions.languageType = 'English';
+  if (providerId === 'moss-tts') providerOptions.language = 'English';
   if (providerId === 'voxcpm-tts') {
     const { getVoxCPMProviderOptions } = await import('@/lib/audio/voxcpm-voices');
     Object.assign(

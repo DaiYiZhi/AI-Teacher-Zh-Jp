@@ -81,11 +81,37 @@ export function TtsConfigPopover() {
               gender: 'neutral' as const,
             })),
           ]
-        : getTTSVoices(ttsProviderId);
+        : (() => {
+            const seen = new Set<string>();
+            const list: Array<{ id: string; name: string; language: string; gender?: 'male' | 'female' | 'neutral' }> = [];
+            for (const v of [
+              ...getTTSVoices(ttsProviderId),
+              ...(ttsProvidersConfig[ttsProviderId]?.customVoices ?? []).map((cv) => ({
+                id: cv.id,
+                name: cv.name || cv.id,
+                language: 'auto',
+                gender: 'neutral' as const,
+              })),
+            ]) {
+              if (!v?.id || seen.has(v.id)) continue;
+              seen.add(v.id);
+              list.push(v);
+            }
+            return list;
+          })();
   const localizedVoices = voices.map((voice) => ({
     ...voice,
     displayName: getVoiceDisplayName(voice.id, voice.name, locale, t),
   }));
+  if (ttsVoice && !localizedVoices.some((v) => v.id === ttsVoice)) {
+    localizedVoices.push({
+      id: ttsVoice,
+      name: ttsVoice,
+      displayName: ttsVoice,
+      language: 'auto',
+      gender: 'neutral',
+    });
+  }
 
   const pillCls =
     'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-all cursor-pointer select-none whitespace-nowrap border';

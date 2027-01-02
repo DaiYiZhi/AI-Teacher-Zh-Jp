@@ -22,6 +22,7 @@ import { isCustomTTSProvider, isCustomASRProvider } from '@/lib/audio/types';
 import {
   ASR_PROVIDERS,
   CUSTOM_ASR_DEFAULT_LANGUAGES,
+  DEFAULT_MOSS_TTS_MODEL,
   DEFAULT_TTS_VOICES,
   isQwenCatalogVoice,
   isQwenVoiceCloneModel,
@@ -544,6 +545,7 @@ const getDefaultAudioConfig = () => ({
     'doubao-tts': { apiKey: '', baseUrl: '', enabled: true },
     'elevenlabs-tts': { apiKey: '', baseUrl: '', enabled: true },
     'minimax-tts': { apiKey: '', baseUrl: '', modelId: 'speech-2.8-hd', enabled: true },
+    'moss-tts': { apiKey: '', baseUrl: '', modelId: DEFAULT_MOSS_TTS_MODEL, enabled: true },
     'lemonade-tts': {
       apiKey: '',
       baseUrl: '',

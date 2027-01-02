@@ -81,6 +81,11 @@ export function teacherSpeech(
     apiKey: connection.apiKey,
     baseUrl: connection.baseUrl || undefined,
     signal,
-    providerOptions: providerId === 'qwen-tts' ? { languageType } : undefined,
+    providerOptions:
+      providerId === 'qwen-tts'
+        ? { languageType }
+        : providerId === 'moss-tts'
+          ? { language: languageType }
+          : undefined,
   } satisfies TTSModelConfig;
 }

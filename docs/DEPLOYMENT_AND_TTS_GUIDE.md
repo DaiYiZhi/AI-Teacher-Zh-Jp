@@ -277,6 +277,7 @@ python OpenMAIC\speech\trim_voice_ref.py your_audio.mp3 `
 | **豆包 TTS 3.0 (`doubao-tts`)** | 云端 API | 无 | 高清 | 优秀 | **极佳** | **是（多语种 3.0）** | 国内双语同人教学首选，支持音色复刻 2.0 |
 | **Qwen3-TTS (`qwen-tts`)** | 云端 API | 无 | 高清 | 良好 | **极佳** | 是（含小野杏 `Ono Anna`） | `realtime` 流式 ~380ms，支持 `qwen3-tts-vc` 复刻 |
 | **MiniMax (`minimax-tts`)** | 云端 API | 无 | 高清 | 良好 | **极佳** | 是 | `speech-2.8-hd` / `turbo`，表现力强 |
+| **MOSS TTS 2.0 (`moss-tts`)** | 云端 API | 无 | 高清 | 良好 | **极佳** | 是 | `moss-tts-2.0-flash-preview` / `pro-preview`，支持 `[pause Ns]` 停顿与公开/私有 `voice_id` 同步 |
 | **Azure TTS (`azure-tts`)** | 云端 API | 无 | 高清 | **极佳** | **极佳** | 需分语言选声 | 考级标准音、稳定高可用、企业级商用首选 |
 | **OpenAI TTS (`openai-tts`)** | 云端 API | 无 | 高清 | 良好 | 良好 | 是 | `gpt-4o-mini-tts`（`marin`/`cedar`）英语极佳 |
 | **ElevenLabs (`elevenlabs-tts`)** | 云端 API | 无 | 高清 | 良好 | 良好 | 是 | 欧美自然语调与表现力极强，成本较高 |

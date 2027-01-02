@@ -117,6 +117,19 @@ export function resolveAgentVoice(
       }
       continue;
     }
+    if (choice.providerId === 'moss-tts') {
+      if (choice.voiceId.trim()) {
+        const matchingModelGroup = choice.modelId
+          ? fromEnabled.modelGroups.find((group) => group.modelId === choice.modelId)
+          : undefined;
+        return {
+          providerId: choice.providerId,
+          ...(matchingModelGroup ? { modelId: choice.modelId } : {}),
+          voiceId: choice.voiceId,
+        };
+      }
+      continue;
+    }
     const list = getServerVoiceList(choice.providerId);
     const allVoiceIds = new Set([...list, ...fromEnabled.voices.map((v) => v.id)]);
     const matchingModelGroup = choice.modelId
@@ -283,7 +296,7 @@ export function getEnabledProvidersWithVoices(
             return profile.kind !== 'clone' || voxCPMBackendSupportsReferenceAudio(backend);
           })
         : [];
-    const userVoices =
+    const baseUserVoices =
       providerId === VOXCPM_TTS_PROVIDER_ID
         ? visibleVoxCPMProfiles.map((profile) => ({
             id: getVoxCPMProfileVoiceId(profile.id),
@@ -295,6 +308,18 @@ export function getEnabledProvidersWithVoices(
             name: profile.name,
             language: 'auto',
           }));
+    const seenVoiceIds = new Set([
+      ...config.voices.map((v) => v.id),
+      ...baseUserVoices.map((v) => v.id),
+    ]);
+    const syncedCustomVoices = (providerConfig?.customVoices || [])
+      .filter((v) => v?.id && !seenVoiceIds.has(v.id))
+      .map((v) => ({
+        id: v.id,
+        name: v.name || v.id,
+        language: 'auto',
+      }));
+    const userVoices = [...baseUserVoices, ...syncedCustomVoices];
 
     {
       const allVoices = [
@@ -435,5 +460,9 @@ export function findVoiceDisplayName(
     : undefined;
   if (!provider) return voiceId;
   const voice = provider.voices.find((v) => v.id === voiceId);
-  return voice?.name ?? voiceId;
+  if (voice) return voice.name;
+  const customVoices = ttsProvidersConfig?.[providerId]?.customVoices as
+    | Array<{ id: string; name: string }>
+    | undefined;
+  return customVoices?.find((v) => v.id === voiceId)?.name ?? voiceId;
 }

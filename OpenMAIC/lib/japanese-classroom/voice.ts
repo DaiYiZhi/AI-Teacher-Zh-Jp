@@ -1277,11 +1277,16 @@ async function synthesizeOpenMAICChunk(
     providerId === 'qwen-tts'
       ? { languageType: lang === 'ja' ? 'Japanese' : 'Chinese' }
       : {};
+  const mossLangOpt =
+    providerId === 'moss-tts'
+      ? { language: lang === 'ja' ? 'Japanese' : 'Chinese' }
+      : {};
   const providerOptions = {
     ...(calmTone && providerId === 'minimax-tts' ? { emotion: 'calm' } : {}),
     ...(calmTone && providerId === 'elevenlabs-tts' ? { stability: 0.72 } : {}),
     ...(baseProviderOptions || {}),
     ...qwenLangOpt,
+    ...mossLangOpt,
   };
   const hasProviderOptions = Object.keys(providerOptions).length > 0;
 
