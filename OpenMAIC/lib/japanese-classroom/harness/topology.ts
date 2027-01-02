@@ -1,3 +1,10 @@
+import {
+  buildContrastRowCue,
+  buildKanjiCardCue,
+  conciseZh,
+  formatConnectionCardForBoard,
+  formatPitfallForBoard,
+} from '../board-script';
 import type {
   LectureCourse,
   LectureDrill,
@@ -133,7 +140,7 @@ export function buildBeginnerOnboardingWarmupBoard(
           },
         ],
     registerTipZh: ob
-      ? `${ob.whyLearnZh} ${ob.mentalModelZh}（本课仅用：${ob.unlockedScopeZh}，无需背未学变形表）`
+      ? conciseZh(ob.mentalModelZh, 56)
       : '先弄懂这句表达用来解决什么生活需求，再开口跟着读顺。',
     registerTipJa: 'まず、今日の大切な表現を声に出して読んでみましょう。',
   };
@@ -232,6 +239,7 @@ function buildWrittenBoardFromDiscourse(
         ja: cleanJaText(p.ja),
         zh: p.zh,
         ...(p.focusNoteZh ? { focusNoteZh: p.focusNoteZh } : {}),
+        ...(p.focusNoteJa ? { focusNoteJa: cleanJaText(p.focusNoteJa) } : {}),
       }))
     : splitParagraphs(cleanJaText(discourse.writtenNote.ja), discourse.writtenNote.zh).slice(0, 4);
   return {
@@ -246,7 +254,9 @@ function buildWrittenBoardFromDiscourse(
       (partition.archetype === 'discourse_pragmatics'
         ? '对照下方讨论音频，捕捉书面立场与口头保留/妥协意见之间的落差。'
         : '对照下方对话音频，核对书面通知内容与口头补充例外有何不同。'),
-    registerTipJa: '書いた内容と、会話で変わった点に気をつけて読んでみましょう。',
+    registerTipJa: discourse.writtenNote.registerTipJa
+      ? cleanJaText(discourse.writtenNote.registerTipJa)
+      : '書いた内容と、会話で変わった点に気をつけて読んでみましょう。',
   };
 }
 
@@ -931,8 +941,9 @@ function makeDiscourseBoardSlide(params: {
   step: LectureStepId;
   phaseLabel: string;
   board: WrittenBoardPayload;
+  spokenTipZh?: string;
 }): LectureSlide {
-  const { id, step, phaseLabel, board } = params;
+  const { id, step, phaseLabel, board, spokenTipZh } = params;
   const jaTip = board.registerTipJa ? cleanJaText(board.registerTipJa) : '内容と使い方の違いを確認しましょう。';
   return {
     id,
@@ -943,15 +954,21 @@ function makeDiscourseBoardSlide(params: {
     badgeZh: board.badgeZh,
     paragraphs: board.paragraphs,
     registerTipZh: board.registerTipZh,
+    registerTipJa: jaTip,
     cues: [
       cue(
         [ja(jaTip, board.registerTipZh)],
-        [zh(board.registerTipZh)],
+        [zh(spokenTipZh || board.registerTipZh)],
       ),
       ...board.paragraphs.map((p, idx) => {
         const cleanP = cleanJaText(p.ja);
+        const focusJa = p.focusNoteJa ? cleanJaText(p.focusNoteJa) : '';
+        const safeFocusJa = focusJa && !CLEAN_JA_LEAK_RE.test(focusJa) ? focusJa : '';
         return cue(
-          [ja(cleanP, p.zh)],
+          [
+            ja(cleanP, p.zh, 260),
+            ...(safeFocusJa ? [ja(safeFocusJa, p.focusNoteZh || p.zh)] : []),
+          ],
           [ja(cleanP, p.zh, 260), zh(p.focusNoteZh || p.zh)],
           { focusIndex: idx, pauseKind: 'repeat' },
         );
@@ -1084,6 +1101,10 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
               ? '0 · 语篇立场导入'
               : '0 · 语体对比导入',
         board: topology.warmupDiscourseBoard,
+        spokenTipZh:
+          topology.archetype === 'beginner_onboarding'
+            ? course.warmup.onboardingBoard?.registerTipZh
+            : undefined,
       }),
     );
   } else {
@@ -1201,20 +1222,35 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
   }
   if (course.vocab.kanjiCards.length > 0 && topology.blocks.some((b) => b.kind === 'kanji_overview')) {
     const kCards = course.vocab.kanjiCards.slice(0, 6);
-    slides.push({
-      id: 'slide-kanji',
-      step: 'vocab',
-      phaseLabel: '1 · 汉字音训',
-      kind: 'kanji_board',
-      title: '本讲核心汉字音读・训读对照板',
-      cards: kCards,
-      cues: [
-        cue(
-          [ja('今日の大切な漢字の読み方を確認しましょう。', '确认今天重点汉字的读音。')],
-          [zh('留意音读与训读规律，避免按中文直觉猜读音。')],
-        ),
-      ],
-    });
+    const kanjiPageSize = 4;
+    const totalKanjiPages = Math.ceil(kCards.length / kanjiPageSize);
+    for (let ki = 0; ki < kCards.length; ki += kanjiPageSize) {
+      const pageCards = kCards.slice(ki, ki + kanjiPageSize);
+      const pageNo = Math.floor(ki / kanjiPageSize) + 1;
+      slides.push({
+        id: pageNo === 1 ? 'slide-kanji' : `slide-kanji-${pageNo}`,
+        step: 'vocab',
+        phaseLabel:
+          totalKanjiPages > 1 ? `1 · 汉字音训 (${pageNo}/${totalKanjiPages})` : '1 · 汉字音训',
+        kind: 'kanji_board',
+        title:
+          totalKanjiPages > 1
+            ? `本讲核心汉字音读・训读对照板（${pageNo}/${totalKanjiPages}）`
+            : '本讲核心汉字音读・训读对照板',
+        cards: pageCards,
+        cues: [
+          ...(pageNo === 1
+            ? [
+                cue(
+                  [ja('今日の大切な漢字の読み方を確認しましょう。', '确认今天重点汉字的读音。')],
+                  [zh('留意音读与训读规律，避免按中文直觉猜读音。')],
+                ),
+              ]
+            : []),
+          ...pageCards.map((k, idx) => buildKanjiCardCue(k, idx)),
+        ],
+      });
+    }
   }
   for (const vo of vocabOpenDrills) {
     slides.push(
@@ -1234,15 +1270,30 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
   course.grammar.points.forEach((pt) => {
     const rawName = pt.title.replace(/[〜～~]/gu, '');
     const pName = cleanPatternNameForJa(pt.title);
-    const jaStruct = structureToJa(pt.structure);
-    const ex0 = pt.examples[0];
+    const jaStruct =
+      pt.structureJa && !CLEAN_JA_LEAK_RE.test(pt.structureJa)
+        ? pt.structureJa
+        : structureToJa(pt.structure);
     const safeTipJa = pt.aiTipJa && !CLEAN_JA_LEAK_RE.test(pt.aiTipJa) ? pt.aiTipJa.trim() : '';
+    const connSource = pt.connectionCards?.length
+      ? pt.connectionCards.map((c) => ({
+          pos: c.posZh,
+          rule: c.ruleZh,
+          posJa: c.posJa,
+          ruleJa: c.ruleJa,
+          highlight: c.highlight,
+        }))
+      : pt.connectionMatrix;
+    const connCards = connSource.slice(0, 3).map((c) => formatConnectionCardForBoard(c));
+
+    // Act 1: Rules & Connection Matrix
     slides.push({
       id: `slide-grammar-${pt.id}`,
       step: 'grammar',
-      phaseLabel: `2 · 句型精讲 (${pt.order}/${course.grammar.points.length})`,
+      phaseLabel: `2 · 句型规则 (${pt.order}/${course.grammar.points.length})`,
       kind: 'grammar_board',
-      title: `核心句型 ${pt.order}：${pt.title}`,
+      act: 'rules',
+      title: `核心句型 ${pt.order}（1/2 · 规则与接续）：${pt.title}`,
       board: pt,
       cues: [
         cue(
@@ -1260,17 +1311,74 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
             zh(`精讲「${rawName}」（${pt.meaningZh}）。接续：${pt.structure}。${pt.usageNoteZh || pt.explanationZh}`),
           ],
         ),
-        ...(ex0
-          ? [
-              cue(
-                [ja('例文を聞いてください。', '请听例句。', 260), ja(ex0.ja, ex0.zh)],
-                [zh('请听代表例句并跟读。', 240), ja(ex0.ja, ex0.zh)],
-                { focusIndex: 0, pauseKind: 'repeat' },
-              ),
-            ]
-          : []),
+        ...connCards.map((card, idx) =>
+          cue(
+            [ja(card.spokenJa, `${card.posZh}：${card.ruleZh}`, 260)],
+            [zh(`${card.posZh}：${card.ruleZh}`, 240)],
+            { focusIndex: idx },
+          ),
+        ),
       ],
     });
+
+    // Act 2: Pitfall + Examples (<=2 examples per slide)
+    const exList = pt.examples;
+    const exPageSize = 2;
+    const totalExPages = Math.max(1, Math.ceil(exList.length / exPageSize));
+    if (exList.length > 0 || pt.pitfallZh?.trim()) {
+      for (let ei = 0; ei < Math.max(1, exList.length); ei += exPageSize) {
+        const exSlice = exList.slice(ei, ei + exPageSize);
+        const exPage = Math.floor(ei / exPageSize) + 1;
+        const pitfall = exPage === 1 && pt.pitfallZh?.trim() ? formatPitfallForBoard(pt) : null;
+        slides.push({
+          id:
+            exPage === 1
+              ? `slide-grammar-examples-${pt.id}`
+              : `slide-grammar-examples-${pt.id}-${exPage}`,
+          step: 'grammar',
+          phaseLabel:
+            totalExPages > 1
+              ? `2 · 避坑与例句 (${pt.order}/${course.grammar.points.length} · ${exPage}/${totalExPages})`
+              : `2 · 避坑与例句 (${pt.order}/${course.grammar.points.length})`,
+          kind: 'grammar_board',
+          act: 'examples',
+          exampleSlice: exSlice,
+          title:
+            totalExPages > 1
+              ? `核心句型 ${pt.order}（2/2 · 避坑与例句 ${exPage}/${totalExPages}）：${pt.title}`
+              : `核心句型 ${pt.order}（2/2 · 避坑与例句）：${pt.title}`,
+          board: pt,
+          cues: [
+            ...(pitfall
+              ? [
+                  cue(
+                    [ja(cleanJaText(pitfall.pitfallJa), `避坑红线：${pitfall.pitfallZh}`, 280)],
+                    [zh(`避坑红线：${pitfall.pitfallZh}`, 260)],
+                    { focusIndex: 99 },
+                  ),
+                ]
+              : []),
+            ...exSlice.map((ex, idx) =>
+              cue(
+                [
+                  ja(
+                    exPage === 1 && idx === 0 ? '例文を聞いてください。' : '次の例です。',
+                    exPage === 1 && idx === 0 ? '请听例句。' : '看下一个例句。',
+                    240,
+                  ),
+                  ja(cleanJaText(ex.ja), ex.zh),
+                ],
+                [
+                  zh(exPage === 1 && idx === 0 ? '请听代表例句并跟读。' : '换一个场景再听一遍。', 220),
+                  ja(cleanJaText(ex.ja), ex.zh),
+                ],
+                { focusIndex: idx, pauseKind: 'repeat' },
+              ),
+            ),
+          ],
+        });
+      }
+    }
 
     (pt.comparisons ?? []).forEach((pair, pIdx) => {
       slides.push({
@@ -1336,34 +1444,50 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
       .map((extra) => ({ ...extra, caution_zh: extra.caution_zh ?? '' })),
   ];
   if (mergedContrasts.length >= 2) {
-    const namesJa = mergedContrasts
-      .slice(0, 4)
-      .map((r) => cleanPatternNameForJa(r.pattern))
-      .filter(Boolean)
-      .join('、と、');
-    slides.push({
-      id: 'slide-grammar-contrast',
-      step: 'grammar',
-      phaseLabel: '2 · 横向辨析',
-      kind: 'contrast_board',
-      title: '本讲核心句型横向对比总表',
-      focusZh:
-        topology.extraContrastRows.length > 0
-          ? `${course.grammar.contrastFocusZh}（已纳入语体/姐妹语法对照项）`
-          : course.grammar.contrastFocusZh,
-      rows: mergedContrasts,
-      cues: [
-        cue(
-          [
-            ja(
-              `「${namesJa}」の違いを表で比べましょう。`,
-              `对照表格比较「${namesJa.replaceAll('、と、', '」和「')}」的差异。`,
-            ),
-          ],
-          [zh('把本讲目标与对照语法放在一起对比。')],
-        ),
-      ],
-    });
+    const rowPageSize = 3;
+    const totalContrastPages = Math.ceil(mergedContrasts.length / rowPageSize);
+    for (let ci = 0; ci < mergedContrasts.length; ci += rowPageSize) {
+      const pageRows = mergedContrasts.slice(ci, ci + rowPageSize);
+      const pageNo = Math.floor(ci / rowPageSize) + 1;
+      const namesJa = pageRows
+        .map((r) => cleanPatternNameForJa(r.pattern))
+        .filter(Boolean)
+        .join('、と、');
+      slides.push({
+        id: pageNo === 1 ? 'slide-grammar-contrast' : `slide-grammar-contrast-${pageNo}`,
+        step: 'grammar',
+        phaseLabel:
+          totalContrastPages > 1
+            ? `2 · 横向辨析 (${pageNo}/${totalContrastPages})`
+            : '2 · 横向辨析',
+        kind: 'contrast_board',
+        title:
+          totalContrastPages > 1
+            ? `本讲核心句型横向对比总表（${pageNo}/${totalContrastPages}）`
+            : '本讲核心句型横向对比总表',
+        focusZh:
+          topology.extraContrastRows.length > 0
+            ? `${course.grammar.contrastFocusZh}（已纳入语体/姐妹语法对照项）`
+            : course.grammar.contrastFocusZh,
+        rows: pageRows,
+        cues: [
+          ...(pageNo === 1
+            ? [
+                cue(
+                  [
+                    ja(
+                      `「${namesJa}」の違いを表で比べましょう。`,
+                      `对照表格比较「${namesJa.replaceAll('、と、', '」和「')}」的差异。`,
+                    ),
+                  ],
+                  [zh('把本讲目标与对照语法放在一起对比。')],
+                ),
+              ]
+            : []),
+          ...pageRows.map((r, idx) => buildContrastRowCue(r, idx)),
+        ],
+      });
+    }
   }
 
   // PERIOD 3: Interleaved Clinic (Recycled Vocab, ★ Scramble, Error Repair)
@@ -1560,7 +1684,7 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
     );
   });
 
-  const gold0 = course.summary.goldenSentences[0];
+  const goldens = course.summary.goldenSentences.slice(0, 3);
   slides.push({
     id: 'slide-summary',
     step: 'summary',
@@ -1571,19 +1695,19 @@ export function buildArchetypeLectureSlides(course: LectureCourse): LectureSlide
     redLines: design
       ? [design.closeZh, ...course.summary.redLines.slice(0, 3)]
       : course.summary.redLines.slice(0, 4),
-    goldenSentences: course.summary.goldenSentences.slice(0, 3),
+    goldenSentences: goldens,
     cues: [
       cue(
         [
           design
             ? ja(cleanJaText(design.closeJa), design.closeZh)
             : ja('最後に、今日のまとめです。', '最后总结今天的内容。'),
-          ...(gold0 ? [ja(cleanJaText(gold0.ja), gold0.zh, 300)] : []),
+          ...goldens.map((g) => ja(cleanJaText(g.ja), g.zh, 280)),
           ja('今日の授業はここまでです。お疲れ様でした。', '今天的课到这里，辛苦了。'),
         ],
         [
           zh(design?.closeZh ?? '最后对照黑板总结今天的重点。'),
-          ...(gold0 ? [ja(cleanJaText(gold0.ja), gold0.zh, 240)] : []),
+          ...goldens.map((g) => ja(cleanJaText(g.ja), g.zh, 240)),
           zh('同学们辛苦了，下课。'),
         ],
       ),

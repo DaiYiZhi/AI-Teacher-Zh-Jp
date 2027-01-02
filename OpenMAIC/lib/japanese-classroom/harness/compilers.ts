@@ -56,6 +56,11 @@ export function buildEnrichedCourseFromDiscourse(
       examples: gg.examples,
       teacherTipJa: gg.teacherTipJa,
       teacherTipTranslationZh: gg.teacherTipTranslationZh,
+      meaningJa: gg.meaningJa,
+      structureJa: gg.structureJa,
+      pitfallZh: gg.pitfallZh,
+      pitfallJa: gg.pitfallJa,
+      ruleCards: gg.ruleCards,
     })),
     vocabCollocations: discourse.vocabCollocations.map((c) => ({
       id: c.id,

@@ -374,4 +374,69 @@ describe('lecture-script and lecture-ask API actions', () => {
     expect(n010Course.warmup.inflectionTable.length).toBeGreaterThanOrEqual(4);
     expect(buildLectureSlides(n010Course).some((s) => s.kind === 'inflection_board')).toBe(true);
   });
+
+  it('splits grammar_board into rules and examples acts and paginates kanji/contrast boards with 1:1 spoken cues', () => {
+    const n007Unit: WorkspaceUnitFile = read('curriculum/N0/N0-07.json');
+    const n007Course = buildLectureCourse(n007Unit, 1, index);
+    const slides = buildLectureSlides(n007Course);
+
+    for (const pt of n007Course.grammar.points) {
+      const boards = slides.filter((s) => s.kind === 'grammar_board' && s.board.id === pt.id);
+      const ruleBoards = boards.filter((s) => s.kind === 'grammar_board' && s.act === 'rules');
+      const exampleBoards = boards.filter((s) => s.kind === 'grammar_board' && s.act === 'examples');
+      expect(ruleBoards).toHaveLength(1);
+      expect(ruleBoards[0].id).toBe(`slide-grammar-${pt.id}`);
+      const connCount = Math.min(3, (pt.connectionCards?.length ? pt.connectionCards : pt.connectionMatrix).length);
+      for (let idx = 0; idx < connCount; idx++) {
+        expect(ruleBoards[0].cues.some((c) => c.focusIndex === idx)).toBe(true);
+      }
+
+      expect(exampleBoards.length).toBeGreaterThanOrEqual(1);
+      if (pt.pitfallZh.trim()) {
+        expect(exampleBoards[0].cues.some((c) => c.focusIndex === 99)).toBe(true);
+      }
+      for (const eb of exampleBoards) {
+        if (eb.kind !== 'grammar_board') continue;
+        const exSlice = eb.exampleSlice ?? [];
+        expect(exSlice.length).toBeLessThanOrEqual(2);
+        exSlice.forEach((_, idx) => {
+          expect(eb.cues.some((c) => c.focusIndex === idx && c.pauseKind === 'repeat')).toBe(true);
+        });
+      }
+    }
+
+    const kanjiSlides = slides.filter((s) => s.kind === 'kanji_board');
+    for (const ks of kanjiSlides) {
+      if (ks.kind !== 'kanji_board') continue;
+      expect(ks.cards.length).toBeLessThanOrEqual(4);
+      ks.cards.forEach((_, idx) => {
+        expect(ks.cues.some((c) => c.focusIndex === idx && c.pauseKind === 'repeat')).toBe(true);
+      });
+    }
+
+    const contrastSlides = slides.filter((s) => s.kind === 'contrast_board');
+    for (const cs of contrastSlides) {
+      if (cs.kind !== 'contrast_board') continue;
+      expect(cs.rows.length).toBeLessThanOrEqual(3);
+      cs.rows.forEach((_, idx) => {
+        expect(cs.cues.some((c) => c.focusIndex === idx && c.pauseKind === 'repeat')).toBe(true);
+      });
+    }
+
+    const summary = slides.find((s) => s.kind === 'summary_board');
+    expect(summary).toBeDefined();
+    if (summary && summary.kind === 'summary_board') {
+      for (const g of summary.goldenSentences) {
+        expect(summary.cues[0].jaOnlyText).toContain(g.ja);
+      }
+    }
+
+    for (const slide of slides) {
+      for (const c of slide.cues) {
+        expect(/[词动义语译讲题课这们吗呢宾场]/u.test(c.jaOnlyText), `${slide.id}: ${c.jaOnlyText}`).toBe(
+          false,
+        );
+      }
+    }
+  });
 });

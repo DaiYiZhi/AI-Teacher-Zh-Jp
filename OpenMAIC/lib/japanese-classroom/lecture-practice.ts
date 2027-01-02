@@ -629,8 +629,8 @@ export function assembleLecture(c: LectureCourse, base: LectureSlide[]): Lecture
     });
   }
   for (const g of points) {
-    const board = base.find((s) => s.kind === 'grammar_board' && s.board.id === g.id)!;
-    out.push(board);
+    const boards = base.filter((s) => s.kind === 'grammar_board' && s.board.id === g.id);
+    out.push(...boards);
     for (const [i, pair] of (g.comparisons ?? []).entries()) {
       out.push({
         id: 'compare-' + g.id + '-' + i,

@@ -212,11 +212,24 @@ export const discourseLineSchema = z.object({
   itemId: z.string().trim().max(80).optional(),
 });
 
+export const grammarRuleCardSchema = z.object({
+  posJa: z.string().trim().min(1).max(60),
+  posZh: z.string().trim().min(1).max(60),
+  ruleJa: z.string().trim().min(1).max(160),
+  ruleZh: z.string().trim().min(1).max(160),
+  highlight: z.boolean().optional(),
+});
+
 export const grammarGuideSchema = z.object({
   id: z.string(),
   teacherTipZh: z.string(),
   teacherTipJa: z.string().optional(),
   teacherTipTranslationZh: z.string().optional(),
+  meaningJa: z.string().trim().max(180).optional(),
+  structureJa: z.string().trim().max(180).optional(),
+  pitfallZh: z.string().trim().max(240).optional(),
+  pitfallJa: z.string().trim().max(240).optional(),
+  ruleCards: z.array(grammarRuleCardSchema).max(4).optional(),
   examples: z.array(z.object({ ja: z.string(), zh: z.string() })),
   minimalPairs: z.array(exampleContrastSchema),
 });
@@ -237,11 +250,13 @@ export const anchorDiscourseSchema = z.object({
             ja: z.string().trim().min(2).max(260),
             zh: z.string().trim().min(2).max(280),
             focusNoteZh: z.string().trim().max(200).optional(),
+            focusNoteJa: z.string().trim().max(200).optional(),
           }),
         )
         .max(4)
         .optional(),
       registerTipZh: z.string().trim().max(240).optional(),
+      registerTipJa: z.string().trim().max(240).optional(),
     })
     .optional(),
   grammarGuides: z.array(grammarGuideSchema),
@@ -298,6 +313,7 @@ export const writtenBoardPayloadSchema = z.object({
         ja: z.string(),
         zh: z.string(),
         focusNoteZh: z.string().optional(),
+        focusNoteJa: z.string().optional(),
       }),
     )
     .min(1)

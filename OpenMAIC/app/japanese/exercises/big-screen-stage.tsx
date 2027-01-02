@@ -20,6 +20,12 @@ import {
   Volume2,
 } from 'lucide-react';
 import { JapaneseText, ReadingControls } from '@/components/japanese-classroom/reading';
+import {
+  conciseZh,
+  formatConnectionCardForBoard,
+  formatPitfallForBoard,
+  toPureJaTerm,
+} from '@/lib/japanese-classroom/board-script';
 import { type LectureCourse, type LectureSlide } from '@/lib/japanese-classroom/lecture-course';
 import {
   speak,
@@ -66,22 +72,36 @@ function readTiming(): LectureTiming {
 
 const PACE_CONFIG: Record<
   ClassroomPacePreset,
-  { label: string; repeatMs: number; slideGapMs: number }
+  { label: string; repeatMs: number; slideGapMs: number; boardHoldMs: number }
 > = {
   compact: {
     label: '紧凑跟读',
     repeatMs: 1500,
-
     slideGapMs: 700,
+    boardHoldMs: 1500,
   },
   standard: {
     label: '标准跟读',
     repeatMs: 3000,
-
     slideGapMs: 1000,
+    boardHoldMs: 2300,
   },
-  ample: { label: '从容跟读', repeatMs: 4500, slideGapMs: 1300 },
+  ample: {
+    label: '从容跟读',
+    repeatMs: 4500,
+    slideGapMs: 1300,
+    boardHoldMs: 3200,
+  },
 };
+
+const HOLD_BOARD_KINDS = new Set<LectureSlide['kind']>([
+  'grammar_board',
+  'contrast_board',
+  'kanji_board',
+  'discourse_board',
+  'paired_examples',
+  'inflection_board',
+]);
 
 function waitWithCountdown(
   durationMs: number,
@@ -162,9 +182,10 @@ export function BigScreenStage({
   const currentTiming = useEffectEvent(() => timing);
   const [focusIdx, setFocusIdx] = useState<number | undefined>(undefined);
 
-  const [beatState, setBeatState] = useState<{ kind: 'repeat' | 'think'; sec: number } | null>(
-    null,
-  );
+  const [beatState, setBeatState] = useState<{
+    kind: 'repeat' | 'think' | 'hold';
+    sec: number;
+  } | null>(null);
   const [caption, setCaption] = useState<{
     slide: LectureSlide;
     japanese: boolean;
@@ -434,11 +455,18 @@ export function BigScreenStage({
         if (checking) await checking;
         if (ctl.signal.aborted) return;
         const gap = currentTiming().slideSeconds;
-        const gapMs =
-          gap === undefined
-            ? Math.max(checking ? 1600 : 0, PACE_CONFIG[paceRef.current].slideGapMs)
-            : gap * 1000;
-        await waitWithCountdown(gapMs, ctl.signal, () => undefined);
+        const activePace = PACE_CONFIG[paceRef.current];
+        if (gap === undefined && HOLD_BOARD_KINDS.has(slide.kind)) {
+          const holdMs = Math.max(checking ? 1600 : 0, activePace.boardHoldMs);
+          await waitWithCountdown(holdMs, ctl.signal, (sec) =>
+            setBeatState(sec > 0 ? { kind: 'hold', sec } : null),
+          );
+          setBeatState(null);
+        } else {
+          const gapMs =
+            gap === undefined ? Math.max(checking ? 1600 : 0, activePace.slideGapMs) : gap * 1000;
+          await waitWithCountdown(gapMs, ctl.signal, () => undefined);
+        }
         if (!ctl.signal.aborted) advanceAfterSpeech();
       } catch {
         if (!ctl.signal.aborted) stopAutoPlay();
@@ -866,19 +894,19 @@ export function BigScreenStage({
         {/* SLIDE KIND 4: KANJI BOARD */}
         {activeSlide.kind === 'kanji_board' && (
           <div className={styles.bigKanjiGrid}>
-            {activeSlide.cards.map((k) => (
-              <div key={k.id} className={styles.bigKanjiCard}>
+            {activeSlide.cards.map((k, idx) => (
+              <div key={k.id} className={styles.bigKanjiCard} data-focused={focusIdx === idx}>
                 <div className={styles.bigKanjiGlyph} lang="ja">
                   {k.character}
                 </div>
                 <div className={styles.bigKanjiInfo}>
                   {k.onyomi.length > 0 && (
                     <div>
-                      <strong>音读：</strong>
+                      <strong>{isJaOnly ? '音読み：' : '音读：'}</strong>
                       <span lang="ja">
-                        {k.onyomi.slice(0, 3).map((on, idx) => (
+                        {k.onyomi.slice(0, 3).map((on, i) => (
                           <span key={on}>
-                            {idx > 0 && ' / '}
+                            {i > 0 && ' / '}
                             <JapaneseText text={on} />
                           </span>
                         ))}
@@ -887,11 +915,11 @@ export function BigScreenStage({
                   )}
                   {k.kunyomi.length > 0 && (
                     <div>
-                      <strong>训读：</strong>
+                      <strong>{isJaOnly ? '訓読み：' : '训读：'}</strong>
                       <span lang="ja">
-                        {k.kunyomi.slice(0, 3).map((kun, idx) => (
+                        {k.kunyomi.slice(0, 3).map((kun, i) => (
                           <span key={kun}>
-                            {idx > 0 && ' / '}
+                            {i > 0 && ' / '}
                             <JapaneseText text={kun} />
                           </span>
                         ))}
@@ -899,9 +927,9 @@ export function BigScreenStage({
                     </div>
                   )}
                   <div className={styles.bigKanjiWords} lang="ja">
-                    {k.lessonWords.map((lw, idx) => (
+                    {k.lessonWords.map((lw, i) => (
                       <span key={lw}>
-                        {idx > 0 && ' · '}
+                        {i > 0 && ' · '}
                         <JapaneseText text={lw} />
                       </span>
                     ))}
@@ -912,12 +940,27 @@ export function BigScreenStage({
           </div>
         )}
 
-        {/* SLIDE KIND 5: GRAMMAR BLACKBOARD */}
+        {/* SLIDE KIND 5: DISCOURSE / GRAMMAR BLACKBOARD */}
         {activeSlide.kind === 'discourse_board' && (
           <div className={styles.bigGrammarStage}>
             <div className={styles.bigGrammarTop}>
               <div className={styles.bigFormulaPill}>{activeSlide.badgeZh}</div>
-              <div className={styles.bigGrammarMeaning}>{activeSlide.registerTipZh}</div>
+              <div className={styles.bigGrammarMeaning}>
+                {isJaOnly ? (
+                  <>
+                    <span lang="ja">
+                      {activeSlide.registerTipJa || '今日のポイントを確認しましょう。'}
+                    </span>
+                    {voicePrefs.showLiveTranslation !== false && activeSlide.registerTipZh && (
+                      <div className={styles.bigSubZh} lang="zh-CN">
+                        {activeSlide.registerTipZh}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  activeSlide.registerTipZh
+                )}
+              </div>
             </div>
             <div className={styles.bigExampleList}>
               {activeSlide.paragraphs.map((p, idx) => (
@@ -925,13 +968,27 @@ export function BigScreenStage({
                   <div className={styles.bigExampleJa} lang="ja">
                     <JapaneseText text={p.ja} />
                   </div>
-                  <div className={styles.bigExampleZh}>{p.zh}</div>
-                  {p.focusNoteZh && (
-                    <div className={styles.bigAiTipBanner}>
-                      <strong>观察重点：</strong>
-                      {p.focusNoteZh}
-                    </div>
+                  {(voicePrefs.showLiveTranslation !== false || !isJaOnly) && (
+                    <div className={styles.bigExampleZh}>{p.zh}</div>
                   )}
+                  {isJaOnly
+                    ? p.focusNoteJa && (
+                        <div className={styles.bigAiTipBanner}>
+                          <strong lang="ja">ポイント：</strong>
+                          <span lang="ja">{p.focusNoteJa}</span>
+                          {voicePrefs.showLiveTranslation !== false && p.focusNoteZh && (
+                            <div className={styles.bigSubZh} lang="zh-CN">
+                              {p.focusNoteZh}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    : p.focusNoteZh && (
+                        <div className={styles.bigAiTipBanner}>
+                          <strong>观察重点：</strong>
+                          {p.focusNoteZh}
+                        </div>
+                      )}
                 </div>
               ))}
             </div>
@@ -940,85 +997,189 @@ export function BigScreenStage({
         {activeSlide.kind === 'paired_examples' && (
           <ContrastExamples pair={activeSlide.pair} active={focusIdx} dark />
         )}
-        {activeSlide.kind === 'grammar_board' && (
-          <div className={styles.bigGrammarStage}>
-            <div className={styles.bigGrammarTop}>
-              <div className={styles.bigFormulaPill} lang="ja">
-                {activeSlide.board.structure}
-              </div>
-              <div className={styles.bigGrammarMeaning}>
-                核心含义：{activeSlide.board.meaningZh} — {activeSlide.board.explanationZh}
-              </div>
-            </div>
+        {activeSlide.kind === 'grammar_board' &&
+          (() => {
+            const act = activeSlide.act ?? 'rules';
+            const board = activeSlide.board;
+            const formulaText = isJaOnly
+              ? board.structureJa || toPureJaTerm(board.structure)
+              : board.structure;
+            const showZh = voicePrefs.showLiveTranslation !== false;
+            const connSource = board.connectionCards?.length
+              ? board.connectionCards.map((c) => ({
+                  pos: c.posZh,
+                  rule: c.ruleZh,
+                  posJa: c.posJa,
+                  ruleJa: c.ruleJa,
+                  highlight: c.highlight,
+                }))
+              : board.connectionMatrix;
+            const connCards = connSource.slice(0, 3).map((c) => formatConnectionCardForBoard(c));
+            const examplesToShow = activeSlide.exampleSlice ?? board.examples;
+            const pitfall = board.pitfallZh?.trim() ? formatPitfallForBoard(board) : null;
 
-            <div className={styles.bigConnGrid}>
-              {activeSlide.board.connectionMatrix.map((c, idx) => (
-                <div key={idx} className={styles.bigConnBox} data-highlight={c.highlight}>
-                  <strong>{c.pos}</strong>
-                  <span>{c.rule}</span>
-                </div>
-              ))}
-            </div>
-
-            {activeSlide.board.usageNoteZh?.trim() &&
-              activeSlide.board.usageNoteZh.trim() !== activeSlide.board.explanationZh.trim() && (
-                <div className={styles.bigAiTipBanner}>
-                  <strong>主讲点拨：</strong>
-                  {activeSlide.board.usageNoteZh}
-                </div>
-              )}
-
-            {activeSlide.board.pitfallZh && (
-              <div className={styles.bigPitfallBanner}>
-                <strong>避坑红线：</strong>
-                {activeSlide.board.pitfallZh}
-              </div>
-            )}
-
-            <div className={styles.bigExampleList}>
-              {activeSlide.board.examples.map((ex, idx) => (
-                <div key={idx} className={styles.bigExampleCard} data-focused={focusIdx === idx}>
-                  <div className={styles.bigExampleJa} lang="ja">
-                    <JapaneseText text={ex.ja} kana={ex.kana} />
+            return (
+              <div className={styles.bigGrammarStage}>
+                <div className={styles.bigGrammarTop}>
+                  <div className={styles.bigFormulaPill} lang={isJaOnly ? 'ja' : undefined}>
+                    {formulaText}
                   </div>
-                  <div className={styles.bigExampleZh}>{ex.zh}</div>
+                  <div className={styles.bigGrammarMeaning}>
+                    {isJaOnly ? (
+                      <>
+                        {board.meaningJa ? (
+                          <span lang="ja">{board.meaningJa}</span>
+                        ) : (
+                          showZh && (
+                            <span lang="zh-CN">{conciseZh(board.meaningZh, 46)}</span>
+                          )
+                        )}
+                        {board.meaningJa && showZh && board.meaningZh && (
+                          <div className={styles.bigSubZh} lang="zh-CN">
+                            {conciseZh(board.meaningZh, 46)}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>核心含义：{conciseZh(board.meaningZh, 46)}</>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
+
+                {act === 'rules' ? (
+                  <div className={styles.bigConnGrid}>
+                    {connCards.map((c, idx) => (
+                      <div
+                        key={idx}
+                        className={styles.bigConnBox}
+                        data-highlight={c.highlight}
+                        data-focused={focusIdx === idx}
+                      >
+                        {isJaOnly ? (
+                          <>
+                            <strong lang="ja">{c.posJa}</strong>
+                            <span lang="ja">{c.ruleJa}</span>
+                            {showZh && (c.posZh !== c.posJa || c.ruleZh !== c.ruleJa) && (
+                              <small lang="zh-CN">
+                                {c.posZh}：{c.ruleZh}
+                              </small>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <strong>{c.posZh}</strong>
+                            <span>{c.ruleZh}</span>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <>
+                    {pitfall && (
+                      <div
+                        className={styles.bigPitfallBanner}
+                        data-focused={focusIdx === 99}
+                      >
+                        {isJaOnly ? (
+                          <>
+                            <strong lang="ja">注意点：</strong>
+                            <span lang="ja">{pitfall.pitfallJa}</span>
+                            {showZh && pitfall.pitfallZh && (
+                              <div className={styles.bigSubZh} lang="zh-CN">
+                                {pitfall.pitfallZh}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <strong>避坑红线：</strong>
+                            {pitfall.pitfallZh}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div className={styles.bigExampleList}>
+                      {examplesToShow.map((ex, idx) => (
+                        <div
+                          key={idx}
+                          className={styles.bigExampleCard}
+                          data-focused={focusIdx === idx}
+                        >
+                          <div className={styles.bigExampleJa} lang="ja">
+                            <JapaneseText text={ex.ja} kana={ex.kana} />
+                          </div>
+                          {(!isJaOnly || showZh) && (
+                            <div className={styles.bigExampleZh}>{ex.zh}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()}
 
         {/* SLIDE KIND 6: CONTRAST BOARD */}
         {activeSlide.kind === 'contrast_board' && (
           <div className={styles.bigInflectionBoard}>
-            <p className={styles.boardSubNote}>{activeSlide.focusZh}</p>
+            <p className={styles.boardSubNote}>
+              {isJaOnly && voicePrefs.showLiveTranslation === false
+                ? '接続の形と例文を比べてみましょう。'
+                : activeSlide.focusZh}
+            </p>
             <table className={styles.bigBoardTable}>
               <thead>
-                <tr>
-                  <th>句型</th>
-                  <th>接续要求</th>
-                  <th>语感与适用场景</th>
-                  <th>代表例句</th>
-                </tr>
+                {isJaOnly ? (
+                  <tr>
+                    <th>文型</th>
+                    <th>接続の形</th>
+                    <th>意味・ポイント</th>
+                    <th>例文</th>
+                  </tr>
+                ) : (
+                  <tr>
+                    <th>句型</th>
+                    <th>接续要求</th>
+                    <th>语感与适用场景</th>
+                    <th>代表例句</th>
+                  </tr>
+                )}
               </thead>
               <tbody>
-                {activeSlide.rows.map((r) => (
-                  <tr key={r.id}>
+                {activeSlide.rows.map((r, idx) => (
+                  <tr key={r.id} data-focused={focusIdx === idx}>
                     <td lang="ja">
                       <strong>
                         <JapaneseText text={r.pattern} />
                       </strong>
                     </td>
-                    <td>{r.structure}</td>
+                    <td lang={isJaOnly ? 'ja' : undefined}>
+                      {isJaOnly ? toPureJaTerm(r.structure) : r.structure}
+                    </td>
                     <td>
-                      <strong>{r.meaning_zh}</strong>
-                      <small style={{ display: 'block' }}>{r.nuance_zh}</small>
+                      {!isJaOnly || voicePrefs.showLiveTranslation !== false ? (
+                        <>
+                          <strong>{r.meaning_zh}</strong>
+                          {r.nuance_zh && (
+                            <small style={{ display: 'block' }}>
+                              {conciseZh(r.nuance_zh, 46)}
+                            </small>
+                          )}
+                        </>
+                      ) : (
+                        <span>—</span>
+                      )}
                     </td>
                     <td lang="ja">
                       <div>
                         <JapaneseText text={r.example_jp} />
                       </div>
-                      <small lang="zh-CN">{r.example_zh}</small>
+                      {(!isJaOnly || voicePrefs.showLiveTranslation !== false) && (
+                        <small lang="zh-CN">{r.example_zh}</small>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1178,6 +1339,10 @@ export function BigScreenStage({
             {beatState.kind === 'repeat' ? (
               <>
                 <Mic size={18} /> 请全班大声跟读…（{beatState.sec} 秒）
+              </>
+            ) : beatState.kind === 'hold' ? (
+              <>
+                <Pause size={16} /> 板书停留 · {beatState.sec} 秒（按空格暂停细看）
               </>
             ) : (
               <>

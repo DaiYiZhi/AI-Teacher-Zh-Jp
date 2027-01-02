@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { validDetail } from '../answer-guide';
 import { auditChoices, pairInstructions, parseContrasts, questionInstructions } from '../grammar-review';
+import { CLEAN_JA_LEAK_RE } from '../board-script';
 import {
   buildLectureSlides,
   isCleanJapaneseScript,
@@ -173,14 +174,14 @@ function discourseSystemPrompt(partition: UnitPartitionPlan): string {
     beginnerRule,
     dualHint,
     meta.needsWrittenNote
-      ? '本课为 N3–N1 课型，必须额外提供 writtenNote（含 labelZh、ja、zh、registerTipZh，以及 2–3 段 paragraphs 数组 [{ja, zh, focusNoteZh}]），用于口语讨论与正式书面材料对照。'
+      ? '本课为 N3–N1 课型，必须额外提供 writtenNote（含 labelZh、ja、zh、registerTipZh、registerTipJa（纯日语），以及 2–3 段 paragraphs 数组 [{ja, zh, focusNoteZh, focusNoteJa}]），用于口语讨论与正式书面材料对照。'
       : 'writtenNote 可省略。',
     companionHint,
     'STRICT i+1：除本讲目标词、目标语法、spiralAnchors 和 allowedStoryNounsJa 外，所有日语只能使用本级及以下最常见基础词，绝不夹带超纲生僻词，绝不出现中文简化字。',
     pairInstructions,
-    '每个 grammarGuides 元素须按原始 id 返回：teacherTipZh（中文直击接续红线与误区）、teacherTipJa（100% 纯日语温和点拨，严禁中文）、teacherTipTranslationZh（准确译文）、examples（2 组不同人物/时态/场景的短例句）、comparisons（2 组骨架严格对齐的最小对比）。',
+    '每个 grammarGuides 元素须按原始 id 返回：teacherTipZh（简洁口语中文直击接续红线，最多 2 句、40–110 字）、teacherTipJa（100% 纯日语温和点拨，最多 2 句，严禁中文）、teacherTipTranslationZh（准确译文）、meaningJa（纯日语一句话核心含义）、structureJa（纯日语接续公式）、pitfallZh（中文一句避坑红线）、pitfallJa（纯日语一句避坑提醒，严禁中文）、ruleCards（最多 4 张接续卡片，含 posJa/posZh/ruleJa/ruleZh/highlight，*Ja 字段严禁夹带中文简化字）、examples（2 组不同人物/时态/场景的短例句）、comparisons（2 组骨架严格对齐的最小对比）。',
     'vocabCollocations 为 coreVocabIds 中每个词提供地道 2–3 词助词搭配块。',
-    '只返回纯 JSON 对象：{"title":"","sceneZh":"","complicationTurnIndex":3,"lines":[{"speaker":"","role":"A","ja":"","kana":"","zh":"","grammarNote":"","patternBadge":""}],"writtenNote":{"labelZh":"","ja":"","zh":"","registerTipZh":"","paragraphs":[{"ja":"","zh":"","focusNoteZh":""}]},"grammarGuides":[{"id":"","teacherTipZh":"","teacherTipJa":"","teacherTipTranslationZh":"","examples":[{"ja":"","zh":""}],"comparisons":[]}],"vocabCollocations":[{"id":"","ja":"","kana":"","zh":""}]}',
+    '只返回纯 JSON 对象：{"title":"","sceneZh":"","complicationTurnIndex":3,"lines":[{"speaker":"","role":"A","ja":"","kana":"","zh":"","grammarNote":"","patternBadge":""}],"writtenNote":{"labelZh":"","ja":"","zh":"","registerTipZh":"","registerTipJa":"","paragraphs":[{"ja":"","zh":"","focusNoteZh":"","focusNoteJa":""}]},"grammarGuides":[{"id":"","teacherTipZh":"","teacherTipJa":"","teacherTipTranslationZh":"","meaningJa":"","structureJa":"","pitfallZh":"","pitfallJa":"","ruleCards":[{"posJa":"","posZh":"","ruleJa":"","ruleZh":"","highlight":false}],"examples":[{"ja":"","zh":""}],"comparisons":[]}],"vocabCollocations":[{"id":"","ja":"","kana":"","zh":""}]}',
   ]
     .filter(Boolean)
     .join('\n');
@@ -277,6 +278,12 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
     : Array.isArray(obj.grammarTips)
       ? obj.grammarTips
       : [];
+  const cleanJaField = (val: unknown, maxLen: number): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    if (!trimmed || !isCleanJapaneseScript(trimmed) || CLEAN_JA_LEAK_RE.test(trimmed)) return undefined;
+    return trimmed.slice(0, maxLen);
+  };
   const grammarGuides: AnchorDiscourse['grammarGuides'] = partition.grammarTargets.map((g) => {
     const match = rawGuides.find((x) => (x as { id?: unknown } | null)?.id === g.id) as
       | Record<string, unknown>
@@ -294,10 +301,36 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
           .slice(0, 3)
       : [];
     const pairs = parseContrasts(match?.comparisons, g.title);
-    const tipJa =
-      typeof match?.teacherTipJa === 'string' && isCleanJapaneseScript(match.teacherTipJa)
-        ? match.teacherTipJa.trim().slice(0, 320)
+    const tipJa = cleanJaField(match?.teacherTipJa, 320);
+    const meaningJa = cleanJaField(match?.meaningJa, 180);
+    const structureJa = cleanJaField(match?.structureJa, 180);
+    const pitfallJa = cleanJaField(match?.pitfallJa, 240);
+    const pitfallZh =
+      typeof match?.pitfallZh === 'string' && match.pitfallZh.trim()
+        ? match.pitfallZh.trim().slice(0, 240)
         : undefined;
+    const ruleCards = Array.isArray(match?.ruleCards)
+      ? match.ruleCards
+          .flatMap((rc) => {
+            const rec = rc as Record<string, unknown> | null;
+            if (!rec || typeof rec !== 'object') return [];
+            const posJa = cleanJaField(rec.posJa, 60);
+            const ruleJa = cleanJaField(rec.ruleJa, 160);
+            const posZh = typeof rec.posZh === 'string' ? rec.posZh.trim().slice(0, 60) : '';
+            const ruleZh = typeof rec.ruleZh === 'string' ? rec.ruleZh.trim().slice(0, 160) : '';
+            if (!posJa || !ruleJa || !posZh || !ruleZh) return [];
+            return [
+              {
+                posJa,
+                posZh,
+                ruleJa,
+                ruleZh,
+                ...(typeof rec.highlight === 'boolean' ? { highlight: rec.highlight } : {}),
+              },
+            ];
+          })
+          .slice(0, 4)
+      : undefined;
     return {
       id: g.id,
       teacherTipZh:
@@ -308,6 +341,11 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
       ...(typeof match?.teacherTipTranslationZh === 'string' && match.teacherTipTranslationZh.trim()
         ? { teacherTipTranslationZh: match.teacherTipTranslationZh.trim().slice(0, 420) }
         : {}),
+      ...(meaningJa ? { meaningJa } : {}),
+      ...(structureJa ? { structureJa } : {}),
+      ...(pitfallZh ? { pitfallZh } : {}),
+      ...(pitfallJa ? { pitfallJa } : {}),
+      ...(ruleCards && ruleCards.length > 0 ? { ruleCards } : {}),
       examples: examples.length ? examples : [{ ja: g.exampleJa, zh: g.exampleZh }],
       minimalPairs: pairs,
     };
@@ -354,6 +392,7 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
           !isCleanJapaneseScript(rec.ja)
         )
           return [];
+        const focusNoteJa = cleanJaField(rec.focusNoteJa, 200);
         return [
           {
             ja: rec.ja.trim().slice(0, 260),
@@ -361,10 +400,12 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
             ...(typeof rec.focusNoteZh === 'string' && rec.focusNoteZh.trim()
               ? { focusNoteZh: rec.focusNoteZh.trim().slice(0, 200) }
               : {}),
+            ...(focusNoteJa ? { focusNoteJa } : {}),
           },
         ];
       })
       .slice(0, 4);
+    const registerTipJa = cleanJaField(wn.registerTipJa, 240);
     writtenNote = {
       labelZh: wn.labelZh.trim().slice(0, 80),
       ja: wn.ja.trim().slice(0, 480),
@@ -373,6 +414,7 @@ function parseRawDiscourse(raw: unknown, partition: UnitPartitionPlan): AnchorDi
       ...(typeof wn.registerTipZh === 'string' && wn.registerTipZh.trim()
         ? { registerTipZh: wn.registerTipZh.trim().slice(0, 240) }
         : {}),
+      ...(registerTipJa ? { registerTipJa } : {}),
     };
   } else if (ARCHETYPE_META[partition.archetype].needsWrittenNote && partition.grammarTargets[0]) {
     const fg = partition.grammarTargets[0];
@@ -752,7 +794,13 @@ export async function runJapaneseLessonHarness(opts: {
     // Check Gate B & minimal pair completeness; perform 1 targeted Stage-2 refinement if needed.
     const missingPairs = discourse.grammarGuides.filter((g) => g.minimalPairs.length < 2);
     const lexCheck = auditLexicalCompliance(
-      discourse.lines.map((l) => l.ja),
+      [
+        ...discourse.lines.map((l) => l.ja),
+        ...discourse.grammarGuides.flatMap((g) => [g.meaningJa, g.pitfallJa].filter((s): s is string => Boolean(s))),
+        ...(discourse.writtenNote?.paragraphs ?? [])
+          .map((p) => p.focusNoteJa)
+          .filter((s): s is string => Boolean(s)),
+      ],
       unit.level,
       curriculumRoot,
       allowedWords,

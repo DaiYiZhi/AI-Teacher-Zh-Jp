@@ -1792,6 +1792,12 @@
   display: flex;
   gap: 16px;
   align-items: center;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.bigKanjiCard[data-focused='true'] {
+  background: rgba(217, 119, 36, 0.16);
+  border-color: #f3a153;
+  box-shadow: 0 0 0 3px rgba(243, 161, 83, 0.28);
 }
 .bigKanjiGlyph {
   width: 72px;
@@ -1851,10 +1857,29 @@
   border: 1.5px solid rgba(173, 218, 195, 0.24);
   border-radius: 12px;
   padding: 13px 16px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
 }
 .bigConnBox[data-highlight='true'] {
   background: rgba(217, 119, 36, 0.22);
   border-color: #f39c4b;
+}
+.bigConnBox[data-focused='true'] {
+  border-color: #f3a153;
+  box-shadow: 0 0 0 3px rgba(243, 161, 83, 0.28);
+  background: rgba(217, 119, 36, 0.22);
+}
+.bigConnBox small {
+  display: block;
+  margin-top: 6px;
+  font-size: clamp(12.5px, 1vw, 14.5px);
+  color: #bcd7c8;
+  font-weight: 500;
+}
+.bigSubZh {
+  margin-top: 4px;
+  font-size: clamp(13px, 1.05vw, 15.5px);
+  font-weight: 500;
+  color: #bcd7c8;
 }
 .bigConnBox strong {
   display: block;
@@ -1882,6 +1907,11 @@
   border-radius: 8px;
   font-size: clamp(15px, 1.3vw, 18.5px);
   color: #ffe4ca;
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+.bigPitfallBanner[data-focused='true'] {
+  background: rgba(217, 119, 36, 0.3);
+  box-shadow: 0 0 0 3px rgba(243, 161, 83, 0.34);
 }
 .bigExampleList {
   display: grid;
@@ -1892,10 +1922,11 @@
   border: 1.5px solid rgba(154, 228, 191, 0.28);
   border-radius: 14px;
   padding: 16px 20px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .bigExampleCard[data-focused='true'] {
-  border-color: #55d899;
-  box-shadow: 0 0 0 3px rgba(85, 216, 153, 0.25);
+  border-color: #f3a153;
+  box-shadow: 0 0 0 3px rgba(243, 161, 83, 0.28);
 }
 .bigExampleJa {
   font-size: clamp(22px, 2.15vw, 33px);
@@ -2147,6 +2178,12 @@
   background: rgba(217, 119, 36, 0.28);
   border-color: #f3a153;
   color: #ffe0bf;
+}
+.beatBanner[data-kind='hold'] {
+  background: rgba(88, 138, 128, 0.22);
+  border-color: rgba(154, 212, 190, 0.48);
+  color: #d7efe5;
+  font-weight: 600;
 }
 .podiumSubtitles {
   display: grid;

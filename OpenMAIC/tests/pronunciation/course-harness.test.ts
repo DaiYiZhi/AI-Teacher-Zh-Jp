@@ -999,5 +999,43 @@ describe('Japanese AI Course Generation & Verification Harness', () => {
     expect(n010Res.course.program?.topology?.archetype).toBe('beginner_onboarding');
     const n010Slides = buildLectureSlides(n010Res.course);
     expect(n010Slides.some((s) => s.kind === 'inflection_board')).toBe(true);
+
+    // Verify 2-act grammar boards, paginated kanji/contrast boards, clean JA cues, and <=60 min pacing
+    for (const res of [n002Res, n010Res]) {
+      const builtSlides = buildLectureSlides(res.course);
+      expect(res.artifact.scorecard.pacing.totalEstimatedMinutes).toBeLessThanOrEqual(60);
+      for (const pt of res.course.grammar.points) {
+        const boards = builtSlides.filter((s) => s.kind === 'grammar_board' && s.board.id === pt.id);
+        expect(boards.some((b) => b.kind === 'grammar_board' && b.act === 'rules')).toBe(true);
+        const exBoards = boards.filter((b) => b.kind === 'grammar_board' && b.act === 'examples');
+        expect(exBoards.length).toBeGreaterThanOrEqual(1);
+        for (const eb of exBoards) {
+          if (eb.kind !== 'grammar_board') continue;
+          expect((eb.exampleSlice ?? []).length).toBeLessThanOrEqual(2);
+          (eb.exampleSlice ?? []).forEach((_, idx) => {
+            expect(eb.cues.some((c) => c.focusIndex === idx && c.pauseKind === 'repeat')).toBe(true);
+          });
+        }
+      }
+      for (const s of builtSlides) {
+        if (s.kind === 'kanji_board') {
+          expect(s.cards.length).toBeLessThanOrEqual(4);
+          s.cards.forEach((_, idx) => {
+            expect(s.cues.some((c) => c.focusIndex === idx)).toBe(true);
+          });
+        }
+        if (s.kind === 'contrast_board') {
+          expect(s.rows.length).toBeLessThanOrEqual(3);
+          s.rows.forEach((_, idx) => {
+            expect(s.cues.some((c) => c.focusIndex === idx)).toBe(true);
+          });
+        }
+        for (const c of s.cues) {
+          expect(/[词动义语译讲题课这们吗呢宾场]/u.test(c.jaOnlyText), `${s.id}: ${c.jaOnlyText}`).toBe(
+            false,
+          );
+        }
+      }
+    }
   });
 });
